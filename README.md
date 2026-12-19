@@ -319,9 +319,12 @@ Wi-Fi remote (`wifi_remote = true`: fm1-base's docs/wifi/REMOTE.md, [pull reques
 2. Join that network from the Mac's Wi-Fi menu, with that password. The Mac has no internet over Wi-Fi while it's
    on the FM-1's network: use Ethernet for the internet, or join your own network again afterwards.
 3. FM-1 Big Screen finds the FM-1 by itself. The first time (after each time the FM-1 is switched on), the FM-1
-   shows **WI-FI CODE** and four numbers at the bottom of its screen, and the app opens a box for them: type the four
-   numbers and press Return. Until then the FM-1 takes nothing from this Mac, so no one else on its network can play
-   it or watch it without seeing the FM-1's screen.
+shows **WI-FI CODE** and four numbers at the bottom of its screen, and the app opens a box for them: type the four
+   numbers and press Return. The first time (after each time the FM-1 is switched on), the FM-1 shows **WI-FI: PRESS PLAY** at the bottom
+   of its screen, and the app says, big and out loud, **Press PLAY on the FM-1**. Press PLAY once: this Mac is let in
+   (that press doesn't start the music). Until then the FM-1 takes nothing from this Mac, so no one else on its
+   network can play it or watch it without being at the FM-1. (Or type the code shown under it in the app's box and
+   press Return.)
 4. A small **green light marked Wi-Fi** beside the FM-1's screen says the screen comes over Wi-Fi; the keys, knobs,
    buttons and your MIDI keyboard play the FM-1 over it too.
 
