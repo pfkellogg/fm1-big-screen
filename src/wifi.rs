@@ -57,32 +57,53 @@ enum Answer {
     No,
 }
 
-/// The code typed, sent and its answer waited for (a second and a half). The socket back while still pairing.
+/// While pairing (every 0.3 s): what the FM-1 sent meanwhile is read first (its "type the code" answers pile up while
+/// the person reads the code, and a "paired" must not wait behind them), then the code typed, if any, is sent and its
+/// answer waited for (a second and a half). Nothing typed: the mirror asked for again, which keeps the code on the
+/// FM-1's screen and the Mac's Wi-Fi awake, and is answered with the screen once paired (an answer missed is not
+/// waited for forever). The socket back while still pairing.
 fn send_code(s: UdpSocket) -> Result<UdpSocket, Option<UdpSocket>> {
+    let mut buf = [0u8; 2048];
+    let paired = |s: UdpSocket| {
+        PAIR_ASK.store(false, Ordering::Relaxed);
+        PAIR_WRONG.store(false, Ordering::Relaxed);
+        let _ = s.send(&crate::fm1base::request(1));
+        Ok(s)
+    };
+    // what came meanwhile
+    let _ = s.set_nonblocking(true);
+    while let Ok(n) = s.recv(&mut buf) {
+        match pair_answer(&buf[..n]) {
+            Some(1) | None if n > 1 => {
+                let _ = s.set_nonblocking(false);
+                return paired(s);
+            }
+            Some(2) => PAIR_WRONG.store(true, Ordering::Relaxed),
+            _ => {}
+        }
+    }
+    let _ = s.set_nonblocking(false);
     let Some(code) = PAIR_CODE.lock().unwrap().take() else {
-        let _ = s.send(&[0]); // (a byte while the person types: the Mac's Wi-Fi awake, the code kept on the FM-1's screen)
+        let _ = s.send(&crate::fm1base::request(1));
         return Err(Some(s));
     };
     let _ = s.send(&crate::install::frame(PAIR, &code.to_le_bytes()));
     let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
-    let mut buf = [0u8; 2048];
-    for _ in 0..6 {
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(1500) {
         if let Ok(n) = s.recv(&mut buf) {
             match pair_answer(&buf[..n]) {
-                Some(1) => {
-                    PAIR_ASK.store(false, Ordering::Relaxed);
-                    PAIR_WRONG.store(false, Ordering::Relaxed);
-                    let _ = s.send(&crate::fm1base::request(1));
-                    return Ok(s);
-                }
+                Some(1) => return paired(s),
+                None if n > 1 => return paired(s),
                 Some(2) => {
                     PAIR_WRONG.store(true, Ordering::Relaxed);
                     return Err(Some(s));
                 }
-                _ => {}
+                _ => {}                                   // ("type the code": one sent before the code arrived)
             }
+        } else {
+            let _ = s.send(&[0]);
         }
-        let _ = s.send(&[0]);
     }
     Err(Some(s))
 }

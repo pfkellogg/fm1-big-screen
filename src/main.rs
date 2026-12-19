@@ -1630,7 +1630,7 @@ impl App {
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
                 ui.style_mut().override_text_style = Some(egui::TextStyle::Heading);
                 ui.label("The FM-1 shows WI-FI CODE and four numbers at the bottom of its screen.");
-                ui.label("Type the four numbers:");
+                ui.label("Type the four numbers. (After a minute the FM-1 shows a new code: type the one it shows now.)");
                 if wrong {
                     ui.label(egui::RichText::new("That code didn't match. Look at the FM-1's screen and try again.").color(Color32::from_rgb(255, 140, 120)));
                 }
@@ -1638,7 +1638,7 @@ impl App {
                     .font(egui::FontId::proportional(40.0)).char_limit(4));
                 r.request_focus();
                 self.pair_text.retain(|c| c.is_ascii_digit());
-                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter)); // (the box keeps the focus: Return is for it)
                 let go = ui.add_enabled(self.pair_text.len() == 4, egui::Button::new("Connect")).clicked();
                 if (go || enter) && self.pair_text.len() == 4 {
                     if let Ok(c) = self.pair_text.parse::<u16>() {
