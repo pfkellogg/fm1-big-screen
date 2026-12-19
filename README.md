@@ -311,21 +311,25 @@ big screen** button of its own.
 ## Over Wi-Fi (beta, Mac)
 
 **A beta, on the `wifi-bigscreen-test` branch, not in a release yet.** No cable and no router: the FM-1 makes
-its own Wi-Fi network, and the Mac joins it. It needs an fm1-base firmware built with Wi-Fi and the mirror
-(fm1-base's [docs/wifi/MIRROR.md](https://github.com/charlesvestal/fm1-base); so far only test builds).
+its own Wi-Fi network, and the Mac joins it. It needs an fm1-base firmware built with Wi-Fi, the mirror and the
+Wi-Fi remote (`wifi_remote = true`: fm1-base's docs/wifi/REMOTE.md, [pull request #132](https://github.com/charlesvestal/fm1-base/pull/132); so far only test builds).
 
 1. Switch the FM-1 on. As it starts, its screen shows its network's name (**FM1-** and four letters) and its
    password for a moment.
 2. Join that network from the Mac's Wi-Fi menu, with that password. The Mac has no internet over Wi-Fi while it's
    on the FM-1's network: use Ethernet for the internet, or join your own network again afterwards.
-3. FM-1 Big Screen finds the FM-1 by itself. A small **green light marked Wi-Fi** beside the FM-1's screen says the
-   screen comes over Wi-Fi; the keys, knobs, buttons and your MIDI keyboard play the FM-1 over it too.
+3. FM-1 Big Screen finds the FM-1 by itself. The first time (after each time the FM-1 is switched on), the FM-1
+   shows **WI-FI CODE** and four numbers at the bottom of its screen, and the app opens a box for them: type the four
+   numbers and press Return. Until then the FM-1 takes nothing from this Mac, so no one else on its network can play
+   it or watch it without seeing the FM-1's screen.
+4. A small **green light marked Wi-Fi** beside the FM-1's screen says the screen comes over Wi-Fi; the keys, knobs,
+   buttons and your MIDI keyboard play the FM-1 over it too.
 
 - **The cable wins:** plug the FM-1 in and the app moves to USB; unplug it and Wi-Fi takes over within about 10 seconds.
 - **Switched off:** the FM-1 disappears from the app. Switched on again within 3 minutes, the Mac rejoins its network
   by itself (macOS otherwise goes back to your home network and stays there).
-- **Several at once:** the FM-1 serves up to three screens over Wi-Fi, plus one on its cable (this Mac and a tablet
-  watch the same FM-1).
+- **Several at once:** the FM-1 serves up to four paired devices over Wi-Fi, plus one on its cable (this Mac and a
+  tablet watch the same FM-1; each types the code once).
 - **The Mac's Wi-Fi dozes** when it has nothing to send, and then misses the FM-1's answers; the app keeps it awake
   with a 1-byte message five times a second. Every key release is sent twice, and the FM-1 lets go of every key if
   the app goes quiet for 3 seconds.

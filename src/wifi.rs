@@ -8,6 +8,12 @@
 //! stream (a message may span two): the slices are put back together into whole messages here. A gap in the numbers:
 //! the message being put together is dropped and the whole screen asked for again (at most twice a second); a number
 //! already had (the radio sent it again): ignored.
+//!
+//! Pairing (fm1-base's Wi-Fi remote, wifi_remote = true): the FM-1 takes nothing from a computer it hasn't paired. It
+//! answers the first ask with a pairing frame (cmd 0x58, status 0) and shows "WI-FI CODE" and four digits at the
+//! bottom of its screen; the app asks for them (PAIR_ASK, main.rs's box), sends them (cmd 0x58, the code as a 16-bit
+//! number), and on status 1 goes on as before. Status 2: a wrong code (after three, the FM-1 shows a new one). The FM-1
+//! keeps the pairing until it powers off: switched off and on, it asks again.
 
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,6 +30,62 @@ pub static USB_HERE: AtomicBool = AtomicBool::new(false);
 
 /// Whether the bridge is up (this computer on an FM-1's network).
 pub static UP: AtomicBool = AtomicBool::new(false);
+
+/// The pairing command (fm1-base device/wifi_remote.c WR_PAIR).
+const PAIR: u8 = 0x58;
+/// The FM-1 asks for the code its screen shows (main.rs shows a box for it).
+pub static PAIR_ASK: AtomicBool = AtomicBool::new(false);
+/// The last code typed was wrong.
+pub static PAIR_WRONG: AtomicBool = AtomicBool::new(false);
+/// The code typed, for the bridge's thread to send (taken when sent).
+pub static PAIR_CODE: Mutex<Option<u16>> = Mutex::new(None);
+
+/// A datagram that is a pairing answer (the only datagrams an FM-1 sends a computer it hasn't paired): its status.
+fn pair_answer(d: &[u8]) -> Option<u8> {
+    if d.first() != Some(&0xF0) {
+        return None;
+    }
+    crate::install::parse(d).filter(|(c, p)| *c == PAIR && p.len() == 1).map(|(_, p)| p[0])
+}
+
+/// What an ask to the FM-1 found.
+enum Answer {
+    /// It answered: the socket it answered (the link goes on with it).
+    Yes(UdpSocket),
+    /// It wants the code its screen shows first.
+    Code(UdpSocket),
+    No,
+}
+
+/// The code typed, sent and its answer waited for (a second and a half). The socket back while still pairing.
+fn send_code(s: UdpSocket) -> Result<UdpSocket, Option<UdpSocket>> {
+    let Some(code) = PAIR_CODE.lock().unwrap().take() else {
+        let _ = s.send(&[0]); // (a byte while the person types: the Mac's Wi-Fi awake, the code kept on the FM-1's screen)
+        return Err(Some(s));
+    };
+    let _ = s.send(&crate::install::frame(PAIR, &code.to_le_bytes()));
+    let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
+    let mut buf = [0u8; 2048];
+    for _ in 0..6 {
+        if let Ok(n) = s.recv(&mut buf) {
+            match pair_answer(&buf[..n]) {
+                Some(1) => {
+                    PAIR_ASK.store(false, Ordering::Relaxed);
+                    PAIR_WRONG.store(false, Ordering::Relaxed);
+                    let _ = s.send(&crate::fm1base::request(1));
+                    return Ok(s);
+                }
+                Some(2) => {
+                    PAIR_WRONG.store(true, Ordering::Relaxed);
+                    return Err(Some(s));
+                }
+                _ => {}
+            }
+        }
+        let _ = s.send(&[0]);
+    }
+    Err(Some(s))
+}
 /// One more each time the ports are made again: a link opened on older ones is on ports that are gone, though the
 /// name is the same (main.rs drops it).
 pub static GEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -35,6 +97,7 @@ pub fn start() {
         .name("FM-1 Wi-Fi".into())
         .spawn(|| {
             let mut bridge: Option<unix::Bridge> = None;
+            let mut pairing: Option<UdpSocket> = None; // waiting for the code the FM-1's screen shows
             let mut off = 0u32; // looks in a row that found no FM-1 network (a Wi-Fi hiccup is not leaving it)
             let mut rejoin = Rejoin::default();
             let mut last = (9u32, false, false);
@@ -52,12 +115,36 @@ pub fn start() {
                     bridge = None;                     // the FM-1 stopped answering (switched off), or it's on USB
                 }
                 if off == 0 && !USB_HERE.load(Ordering::Relaxed) && bridge.as_ref().is_none_or(|b| b.dead()) {
-                    bridge = answers().and_then(unix::Bridge::open);
+                    let sock = match pairing.take() {
+                        Some(s) => match send_code(s) {
+                            Ok(s) => Some(s),
+                            Err(s) => {
+                                pairing = s;
+                                None
+                            }
+                        },
+                        None => match answers() {
+                            Answer::Yes(s) => Some(s),
+                            Answer::Code(s) => {
+                                PAIR_ASK.store(true, Ordering::Relaxed);
+                                pairing = Some(s);
+                                None
+                            }
+                            Answer::No => None,
+                        },
+                    };
+                    bridge = sock.and_then(unix::Bridge::open);
                     if bridge.is_some() {
                         GEN.fetch_add(1, Ordering::Relaxed);
                     }
-                } else if off >= 3 {
-                    bridge = None;
+                } else if off >= 3 || USB_HERE.load(Ordering::Relaxed) {
+                    if off >= 3 {
+                        bridge = None;
+                    }
+                    pairing = None;
+                }
+                if pairing.is_none() {
+                    PAIR_ASK.store(false, Ordering::Relaxed);
                 }
                 UP.store(bridge.is_some(), Ordering::Relaxed);
                 if std::env::var_os("FM1_WIFI_LOG").is_some() {
@@ -67,7 +154,8 @@ pub fn start() {
                         last = st;
                     }
                 }
-                std::thread::sleep(Duration::from_secs(2));
+                // (quicker while pairing: the code typed goes at once)
+                std::thread::sleep(if pairing.is_some() { Duration::from_millis(300) } else { Duration::from_secs(2) });
             }
         })
         .ok();
@@ -160,20 +248,19 @@ mod mac {
 /// ports stand for an FM-1 only while there is one: switched off, it's gone from the app as when unplugged.
 /// The FM-1 answers: the socket it answered (the bridge goes on with it: the FM-1 counts each socket that asks as a
 /// viewer, and sends each one everything).
-fn answers() -> Option<UdpSocket> {
-    let s = UdpSocket::bind("0.0.0.0:0").ok()?;
-    s.connect(FM1).ok()?;
+fn answers() -> Answer {
+    let Some(s) = UdpSocket::bind("0.0.0.0:0").ok().filter(|s| s.connect(FM1).is_ok()) else { return Answer::No };
     let _ = s.send(&crate::fm1base::request(1));
     let mut buf = [0u8; 2048];
     // (a byte the FM-1 ignores every 0.2 s meanwhile: the Mac's Wi-Fi kept awake for the answer, as in Bridge)
     let _ = s.set_read_timeout(Some(Duration::from_millis(200)));
     for _ in 0..5 {
-        if s.recv(&mut buf).is_ok() {
-            return Some(s);
+        if let Ok(n) = s.recv(&mut buf) {
+            return if pair_answer(&buf[..n]) == Some(0) { Answer::Code(s) } else { Answer::Yes(s) };
         }
         let _ = s.send(&[0]);
     }
-    None
+    Answer::No
 }
 
 /// This computer has an address on the FM-1's network (the way to 192.168.4.1 leaves from 192.168.4.x).
@@ -322,6 +409,9 @@ mod unix {
                                 continue;
                             }
                         };
+                        if pair_answer(&buf[..n]) == Some(0) {
+                            break;                            // (the FM-1 restarted and forgot this computer: pair again)
+                        }
                         *wr.lock().unwrap() = None;       // (the FM-1 is there)
                         let mut out = from_fm1.lock().unwrap();
                         let log = std::env::var_os("FM1_WIFI_LOG").is_some();
@@ -363,6 +453,15 @@ mod unix {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairing_answers() {
+        for st in 0..3u8 {
+            assert_eq!(pair_answer(&crate::install::frame(PAIR, &[st])), Some(st));
+        }
+        assert_eq!(pair_answer(&crate::install::frame(0x50, &[1])), None); // (a hello: not a pairing answer)
+        assert_eq!(pair_answer(&[0, 0, 0xF0, 1, 0xF7]), None); // (a numbered mirror datagram)
+    }
 
     #[test]
     fn whole_messages_across_datagrams_gaps_and_repeats() {

@@ -550,6 +550,8 @@ struct App {
     main_at: Option<Pos2>,
     /// "Mellotron sounds": the list online (None while it's being fetched), a message, a sound just downloaded.
     sounds_open: bool,
+    /// The digits typed in the Wi-Fi code box (wifi.rs pairing).
+    pair_text: String,
     sounds_list: Arc<Mutex<Option<Result<Vec<mellotron::Pack>, String>>>>,
     sounds_note: Arc<Mutex<Option<String>>>,
     sounds_ready: Arc<Mutex<Option<String>>>,
@@ -724,6 +726,7 @@ impl App {
             main_at: None,
             bar_h: 0.0,
             sounds_open: false,
+            pair_text: String::new(),
             sounds_list: Arc::default(),
             sounds_note: Arc::default(),
             sounds_ready: Arc::default(),
@@ -1614,6 +1617,38 @@ impl App {
             *list.lock().unwrap() = Some(mellotron::list());
             ctx.request_repaint();
         });
+    }
+
+    /// The FM-1 over Wi-Fi asks for the code its screen shows (wifi.rs pairing): a box to type it in, on top.
+    fn pair_window(&mut self, ctx: &egui::Context) {
+        if !wifi::PAIR_ASK.load(std::sync::atomic::Ordering::Relaxed) {
+            self.pair_text.clear();
+            return;
+        }
+        let wrong = wifi::PAIR_WRONG.load(std::sync::atomic::Ordering::Relaxed);
+        egui::Window::new("FM-1 Wi-Fi code").collapsible(false).resizable(false).constrain(true)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+                ui.style_mut().override_text_style = Some(egui::TextStyle::Heading);
+                ui.label("The FM-1 shows WI-FI CODE and four numbers at the bottom of its screen.");
+                ui.label("Type the four numbers:");
+                if wrong {
+                    ui.label(egui::RichText::new("That code didn't match. Look at the FM-1's screen and try again.").color(Color32::from_rgb(255, 140, 120)));
+                }
+                let r = ui.add(egui::TextEdit::singleline(&mut self.pair_text).desired_width(160.0)
+                    .font(egui::FontId::proportional(40.0)).char_limit(4));
+                r.request_focus();
+                self.pair_text.retain(|c| c.is_ascii_digit());
+                let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+                let go = ui.add_enabled(self.pair_text.len() == 4, egui::Button::new("Connect")).clicked();
+                if (go || enter) && self.pair_text.len() == 4 {
+                    if let Ok(c) = self.pair_text.parse::<u16>() {
+                        wifi::PAIR_WRONG.store(false, std::sync::atomic::Ordering::Relaxed);
+                        *wifi::PAIR_CODE.lock().unwrap() = Some(c);
+                    }
+                    self.pair_text.clear();
+                }
+            });
+        ctx.request_repaint_after(Duration::from_millis(300));
     }
 
     fn sounds_window(&mut self, ctx: &egui::Context) {
@@ -2968,6 +3003,7 @@ impl eframe::App for App {
             self.main_at = Some(r.min);
         }
         self.sounds_window(ctx);
+        self.pair_window(ctx);
         // The Lookout: new synths and keyboards; the FM-1 coming after the start flashes too
         self.lookout.look();
         if self.link.is_some() && !self.had_link && self.started.elapsed() > Duration::from_secs(4) {
