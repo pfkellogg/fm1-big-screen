@@ -320,9 +320,9 @@ Wi-Fi remote (`wifi_remote = true`: fm1-base's docs/wifi/REMOTE.md, [pull reques
    on the FM-1's network: use Ethernet for the internet, or join your own network again afterwards.
 3. FM-1 Big Screen finds the FM-1 by itself. The first time (after each time the FM-1 is switched on), the FM-1
 shows **WI-FI CODE** and four numbers at the bottom of its screen, and the app opens a box for them: type the four
-   numbers and press Return. The first time (after each time the FM-1 is switched on), the FM-1 shows **WI-FI: PRESS PLAY** at the bottom
-   of its screen, and the app says, big and out loud, **Press PLAY on the FM-1**. Press PLAY once: this Mac is let in
-   (that press doesn't start the music). Until then the FM-1 takes nothing from this Mac, so no one else on its
+   numbers and press Return. The first time (after each time the FM-1 is switched on), the FM-1 shows **WI-FI: HOLD PLAY** at the bottom
+   of its screen, and the app says, big and out loud, **Hold PLAY on the FM-1 for 2 seconds**. Hold PLAY for 2 seconds: this Mac is let in
+   (a quick press still plays the music, so a stray device on the network can't take PLAY away mid-set). Until then the FM-1 takes nothing from this Mac, so no one else on its
    network can play it or watch it without being at the FM-1. (Or type the code shown under it in the app's box and
    press Return.)
 4. A small **green light marked Wi-Fi** beside the FM-1's screen says the screen comes over Wi-Fi; the keys, knobs,

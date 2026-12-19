@@ -1632,16 +1632,16 @@ impl App {
         if !self.pair_said {
             // (said once: no reading needed)
             self.pair_said = true;
-            speak::say("To connect over Wi-Fi, press PLAY on the FM-1.");
+            speak::say("To connect over Wi-Fi, hold PLAY on the FM-1 for two seconds.");
         }
         let wrong = wifi::PAIR_WRONG.load(std::sync::atomic::Ordering::Relaxed);
         egui::Window::new("FM-1 Wi-Fi code").collapsible(false).resizable(false).constrain(true)
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
                 ui.style_mut().override_text_style = Some(egui::TextStyle::Heading);
-                ui.label(egui::RichText::new("Press PLAY on the FM-1").size(44.0).strong().color(Color32::from_rgb(255, 210, 90)));
-                ui.label("That lets this computer in, until the FM-1 is switched off. The press doesn't start the music.");
+                ui.label(egui::RichText::new("Hold PLAY on the FM-1 for 2 seconds").size(44.0).strong().color(Color32::from_rgb(255, 210, 90)));
+                ui.label("That lets this computer in, until the FM-1 is switched off. A quick press still plays the music as always.");
                 ui.add_space(8.0);
-                ui.label("Or type the code the FM-1 shows under WI-FI: PRESS PLAY (it changes after a minute):");
+                ui.label("Or type the code the FM-1 shows under WI-FI: HOLD PLAY (it changes after a minute):");
                 if wrong {
                     ui.label(egui::RichText::new("That code didn't match. Look at the FM-1's screen and try again.").color(Color32::from_rgb(255, 140, 120)));
                 }
