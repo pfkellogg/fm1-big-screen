@@ -552,6 +552,8 @@ struct App {
     sounds_open: bool,
     /// The digits typed in the Wi-Fi code box (wifi.rs pairing).
     pair_text: String,
+    /// The Wi-Fi box's line said out loud already.
+    pair_said: bool,
     sounds_list: Arc<Mutex<Option<Result<Vec<mellotron::Pack>, String>>>>,
     sounds_note: Arc<Mutex<Option<String>>>,
     sounds_ready: Arc<Mutex<Option<String>>>,
@@ -727,6 +729,7 @@ impl App {
             bar_h: 0.0,
             sounds_open: false,
             pair_text: String::new(),
+            pair_said: false,
             sounds_list: Arc::default(),
             sounds_note: Arc::default(),
             sounds_ready: Arc::default(),
@@ -1623,14 +1626,22 @@ impl App {
     fn pair_window(&mut self, ctx: &egui::Context) {
         if !wifi::PAIR_ASK.load(std::sync::atomic::Ordering::Relaxed) {
             self.pair_text.clear();
+            self.pair_said = false;
             return;
+        }
+        if !self.pair_said {
+            // (said once: no reading needed)
+            self.pair_said = true;
+            speak::say("To connect over Wi-Fi, press PLAY on the FM-1.");
         }
         let wrong = wifi::PAIR_WRONG.load(std::sync::atomic::Ordering::Relaxed);
         egui::Window::new("FM-1 Wi-Fi code").collapsible(false).resizable(false).constrain(true)
             .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
                 ui.style_mut().override_text_style = Some(egui::TextStyle::Heading);
-                ui.label("The FM-1 shows WI-FI CODE and four numbers at the bottom of its screen.");
-                ui.label("Type the four numbers. (After a minute the FM-1 shows a new code: type the one it shows now.)");
+                ui.label(egui::RichText::new("Press PLAY on the FM-1").size(44.0).strong().color(Color32::from_rgb(255, 210, 90)));
+                ui.label("That lets this computer in, until the FM-1 is switched off. The press doesn't start the music.");
+                ui.add_space(8.0);
+                ui.label("Or type the code the FM-1 shows under WI-FI: PRESS PLAY (it changes after a minute):");
                 if wrong {
                     ui.label(egui::RichText::new("That code didn't match. Look at the FM-1's screen and try again.").color(Color32::from_rgb(255, 140, 120)));
                 }
