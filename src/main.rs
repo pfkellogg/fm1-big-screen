@@ -5249,7 +5249,7 @@ impl eframe::App for App {
                 });
             ctx.request_repaint_after(Duration::from_secs(1));
         }
-        let side_by_side = self.side_by_side && !self.others.is_empty() && !showing_help;
+        let side_by_side = (self.side_by_side || simple) && !self.others.is_empty() && !showing_help;   // (simple view, several FM-1s: their screens in a grid, as on the wooden Big Screen)
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ctx, |ui| {
             let area = ui.max_rect();
             let p = ui.painter();
@@ -5328,7 +5328,7 @@ impl eframe::App for App {
             } else {
                 p.text(area.center(), Align2::CENTER_CENTER, "…", FontId::proportional(40.0), Color32::WHITE);
             }
-            if !showing_help && !side_by_side {
+            if !showing_help {   // (always there, so the simple view never leaves you without the bar)
                 if figure_button(ui, area, self.simple_view) {
                     self.simple_view = !self.simple_view;
                     self.store();
