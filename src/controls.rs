@@ -308,7 +308,12 @@ impl Controls {
 }
 
 const YELLOW: Color32 = Color32::from_rgb(255, 210, 31);
-const DIM: Color32 = Color32::from_gray(120);
+/// The wooden Big Screen's plain buttons and tabs: gray, light-gray words; lit: yellow, dark words.
+const PILL: Color32 = Color32::from_rgb(0x2a, 0x2c, 0x31);
+const PILL_ON: Color32 = Color32::from_rgb(0xf5, 0xd7, 0x6e);
+const PILL_INK: Color32 = Color32::from_rgb(0xd6, 0xd9, 0xe0);
+/// The Ready box's words
+const READY: Color32 = Color32::from_rgb(0xf5, 0xd7, 0x6e);
 /// Narrower than this, the room beside the screen is left empty.
 pub const ROOM: f32 = 120.0;
 const FRESH: Duration = Duration::from_millis(1500);
@@ -333,17 +338,29 @@ fn slider(ui: &mut egui::Ui, r: Rect, label: &str, v: Option<f32>, centre: bool,
     let resp = ui.interact(r.expand2(vec2(8.0, 4.0)), ui.id().with(("control", id)), Sense::click_and_drag());
     let set = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()).map(|q| ((r.bottom() - q.y) / r.height()).clamp(0.0, 1.0));
     let p = ui.painter();
-    let w = if centre { r.width() * 0.8 } else { 10.0 };
-    let rail = Rect::from_center_size(r.center(), vec2(w, r.height()));
-    p.rect_filled(rail, 6.0, Color32::from_gray(45));
-    let at = v.unwrap_or(0.5);
-    let y = r.bottom() - 8.0 - at * (r.height() - 16.0);
-    let on = if v.is_some() { YELLOW } else { DIM };
-    if v.is_some() && !centre {
-        p.rect_filled(Rect::from_min_max(egui::pos2(rail.left(), y), rail.right_bottom()), 6.0, YELLOW.gamma_multiply(0.5));
+    // as on the wooden Big Screen: a MiniLab fader, a dark well with tick marks, a black slot, a rubber cap with a white line
+    let _ = centre;
+    let w = r.width();
+    p.rect_filled(r.expand2(vec2(0.0, 12.0)), 9.0, Color32::from_rgb(0x1b, 0x1c, 0x20));
+    p.rect_filled(Rect::from_center_size(r.center(), vec2(9.0, r.height())), 4.5, Color32::BLACK);
+    for i in 0..=10 {
+        let ty = r.top() + i as f32 * r.height() / 10.0;
+        for x0 in [r.center().x - w * 0.37, r.center().x + w * 0.22] {
+            p.rect_filled(Rect::from_min_size(egui::pos2(x0, ty - 0.75), vec2(w * 0.15, 1.5)), 0.0, Color32::from_rgb(0x3a, 0x3c, 0x42));
+        }
     }
-    p.rect_filled(Rect::from_center_size(egui::pos2(r.center().x, y), vec2(r.width(), 14.0)), 5.0, if resp.hovered() || resp.dragged() { Color32::WHITE } else { on });
-    p.text(egui::pos2(r.center().x, r.bottom() + 5.0), Align2::CENTER_TOP, label, FontId::proportional(16.0), Color32::from_gray(200));
+    let ch = (r.height() * 0.2).clamp(14.0, 34.0);
+    let at = v.unwrap_or(0.5);
+    let y = r.bottom() - ch / 2.0 - at * (r.height() - ch);
+    let cap = Rect::from_center_size(egui::pos2(r.center().x, y), vec2(w * 0.82, ch));
+    p.rect_filled(cap.translate(vec2(0.0, 4.0)), 7.0, Color32::from_black_alpha(140));                      // its shadow
+    let lit = resp.hovered() || resp.dragged();
+    p.rect_filled(cap, 7.0, Color32::from_rgb(0x1c, 0x1d, 0x21));
+    p.rect_filled(Rect::from_min_max(cap.min, egui::pos2(cap.right(), cap.center().y)), egui::CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 },
+        if lit { Color32::from_rgb(0x58, 0x59, 0x60) } else { Color32::from_rgb(0x3c, 0x3d, 0x42) });
+    p.rect_filled(Rect::from_center_size(cap.center(), vec2(cap.width(), 3.0)), 0.0,
+        if v.is_some() { Color32::from_rgb(0xf2, 0xf2, 0xee) } else { Color32::from_gray(130) });
+    p.text(egui::pos2(r.center().x, r.bottom() + 18.0), Align2::CENTER_TOP, label, FontId::proportional(16.0), Color32::from_rgb(0xc9, 0xce, 0xd9));
     (set, resp.drag_stopped() || resp.clicked())
 }
 
@@ -386,19 +403,20 @@ fn track_row(ui: &mut egui::Ui, k: &Controls, r: Rect, ask: &mut Vec<Ask>) {
         let g = p.layout_no_wrap(s.to_string(), FontId::proportional(size), Color32::WHITE);
         size * (r.width() / g.size().x).min(1.0)
     };
-    p.text(r.center_top(), Align2::CENTER_TOP, &says, FontId::proportional(fit(&says, 14.0)), Color32::from_rgb(236, 206, 140));
+    let _ = (&says, &fit);   // (the lit button says which track: as on the wooden Big Screen, no line over them)
     let mut choices: Vec<(u8, String)> = vec![(1, "1".into()), (2, "2".into()), (3, "3".into()), (10, "Dr".into())];
     if !app.is_empty() {
         choices.push((crate::keys::APP_SOUND, app.split_whitespace().next().unwrap_or(&app).to_string()));
     }
     let n = choices.len() as f32;
-    let gap = 4.0;
-    let w = (r.width() - gap * (n - 1.0)) / n;
+    let gap = 10.0;
+    let w = ((r.width() - gap * (n - 1.0)) / n).min(r.width() * 0.2);   // (small, as on the wooden Big Screen)
     for (i, (c, txt)) in choices.into_iter().enumerate() {
-        let b = Rect::from_min_size(egui::pos2(r.left() + i as f32 * (w + gap), r.top() + 22.0), vec2(w, 36.0));
+        let b = Rect::from_min_size(egui::pos2(r.left() + i as f32 * (w + gap), r.top() + 14.0), vec2(w, 34.0));
         let on = cur == Some(c);
         let size = if txt.len() > 3 { 12.0 } else { 16.0 };
-        let btn = egui::Button::new(egui::RichText::new(&txt).size(size).strong()).selected(on).wrap_mode(egui::TextWrapMode::Truncate);
+        let btn = egui::Button::new(egui::RichText::new(&txt).size(size).strong().color(if on { Color32::from_rgb(0x1a, 0x1a, 0x1a) } else { PILL_INK }))
+            .fill(if on { PILL_ON } else { PILL }).stroke(Stroke::NONE).corner_radius(8.0).wrap_mode(egui::TextWrapMode::Truncate);
         let tip = match c { 10 => tr("The FM-1's drum track").to_string(), crate::keys::APP_SOUND => trf("{}, played by this computer", &[&app]), c => trf("The FM-1's track {}", &[&c]) };
         if ui.scope(|ui| { ui.spacing_mut().button_padding.x = 1.0; ui.put(b, btn) }).inner.on_hover_text(tip).clicked() {
             ask.push(Ask::Track(k.port.clone(), if on { None } else { Some(c) }));
@@ -495,32 +513,32 @@ fn set(k: &mut Controls, cc: u8, v: f32, ask: &mut Vec<Ask>) {
 fn wheels(ui: &mut egui::Ui, k: &mut Controls, a: Rect, ask: &mut Vec<Ask>) {
     // the transport buttons only when there's room for them under the sliders (sliders 40 high at least)
     let buttons = k.layout == Layout::Keystation && a.height() >= 40.0 + 34.0 + 40.0;
-    let h = (a.height() - if buttons { 34.0 + 40.0 + 8.0 } else { 34.0 }).clamp(30.0, 260.0);
-    let at = |i: usize| Rect::from_center_size(egui::pos2(a.left() + a.width() * (0.5 + i as f32) / 3.0, a.top() + h / 2.0), vec2((a.width() / 3.0 - 12.0).min(44.0), h));
-    if let (Some(v), _) = slider(ui, at(0), tr("Volume"), k.value(7), false, 7) {
+    let h = (a.height() - 12.0 - if buttons { 46.0 + 40.0 + 8.0 } else { 46.0 }).clamp(30.0, 260.0);
+    let at = |i: usize| Rect::from_center_size(egui::pos2(a.left() + a.width() * (0.5 + i as f32) / 3.0, a.top() + h / 2.0), vec2((a.width() / 3.0 - 16.0).min(92.0), h));
+    if let (Some(v), _) = slider(ui, at(0).translate(vec2(0.0, 12.0)), tr("Volume"), k.value(7), false, 7) {
         set(k, 7, v, ask);
     }
-    let (v, gone) = slider(ui, at(1), tr("Pitch"), Some((k.bend + 1.0) / 2.0), true, 200);
+    let (v, gone) = slider(ui, at(1).translate(vec2(0.0, 12.0)), tr("Pitch"), Some((k.bend + 1.0) / 2.0), true, 200);
     if let Some(v) = if gone { Some(0.5) } else { v } { // (let go, it springs back)
         let w = (v * 16383.0).round() as u16;
         let m = [0xE0, (w & 127) as u8, (w >> 7) as u8];
         k.feed(&m, false);
         ask.push(Ask::Send(m));
     }
-    if let (Some(v), _) = slider(ui, at(2), tr("Mod"), k.value(1), true, 1) {
+    if let (Some(v), _) = slider(ui, at(2).translate(vec2(0.0, 12.0)), tr("Mod"), k.value(1), true, 1) {
         set(k, 1, v, ask);
     }
     if !buttons {
         return;
     }
-    let top = a.top() + h + 34.0;
+    let top = a.top() + 12.0 + h + 46.0;
     let lit = k.button.filter(|(_, t)| t.elapsed() < FRESH).map(|(n, _)| n);
-    let w = (a.width() - 12.0) / 3.0;
+    let w = ((a.width() - 12.0) / 3.0).min(a.width() * 0.2);   // (small, as on the wooden Big Screen)
     for (i, name) in ["Stop", "Play", "Rec"].into_iter().enumerate() {
-        let r = Rect::from_min_size(egui::pos2(a.left() + i as f32 * (w + 6.0), top), vec2(w, (a.bottom() - top).clamp(24.0, 46.0)));
-        let b = egui::Button::new(egui::RichText::new(tr(name)).size(15.0).color(if lit == Some(name) { Color32::BLACK } else { Color32::WHITE }))
-            .wrap_mode(egui::TextWrapMode::Extend)
-            .fill(if lit == Some(name) { YELLOW } else { Color32::from_gray(55) });
+        let r = Rect::from_min_size(egui::pos2(a.left() + i as f32 * (w + 10.0), top), vec2(w, (a.bottom() - top).clamp(24.0, 34.0)));
+        let b = egui::Button::new(egui::RichText::new(tr(name)).size(15.0).strong().color(if lit == Some(name) { Color32::from_rgb(0x1a, 0x1a, 0x1a) } else { PILL_INK }))
+            .wrap_mode(egui::TextWrapMode::Extend).stroke(Stroke::NONE).corner_radius(8.0)
+            .fill(if lit == Some(name) { PILL_ON } else { PILL });
         let r = r.expand(1.0);
         if ui.scope(|ui| { ui.spacing_mut().button_padding.x = 2.0; ui.put(r, b) }).inner.clicked() {
             k.press(name);
@@ -531,31 +549,28 @@ fn wheels(ui: &mut egui::Ui, k: &mut Controls, a: Rect, ask: &mut Vec<Ask>) {
 
 /// The keyboard's name over its panel, in a brass frame (as on the bar).
 fn brass_name(p: &egui::Painter, top: Pos2, name: &str, room: f32) {
-    let brass = Color32::from_rgb(201, 160, 72);
-    let mut size = 16.0;
-    let mut g = p.layout_no_wrap(name.to_string(), FontId::proportional(size), Color32::WHITE);
-    if g.size().x > room - 24.0 {
-        size *= (room - 24.0) / g.size().x;
-        g = p.layout_no_wrap(name.to_string(), FontId::proportional(size), Color32::WHITE);
+    // as on the wooden Big Screen: a plain gray tab, nearly the panel's width, the name in light gray
+    let mut size = 15.0;
+    let g = p.layout_no_wrap(name.to_string(), FontId::proportional(size), Color32::WHITE);
+    if g.size().x > room - 30.0 {
+        size *= (room - 30.0) / g.size().x;
     }
-    let r = Rect::from_center_size(egui::pos2(top.x, top.y + 13.0), g.size() + vec2(16.0, 6.0));
-    p.rect_filled(r, 6.0, Color32::from_rgb(34, 28, 16));
-    p.rect_stroke(r, 6.0, Stroke::new(1.5_f32, brass), egui::StrokeKind::Inside);
-    p.text(r.center(), Align2::CENTER_CENTER, name, FontId::proportional(size), Color32::from_rgb(236, 206, 140));
+    let r = Rect::from_center_size(egui::pos2(top.x, top.y + 13.0), vec2(room * 0.82, 26.0));
+    p.rect_filled(r, 7.0, PILL);
+    p.text(r.center(), Align2::CENTER_CENTER, name, FontId::proportional(size), PILL_INK);
 }
 
 /// The little screen, small: under a panel while both keyboards are shown.
 fn little_strip(ui: &egui::Ui, k: &Controls, r: Rect) {
     let p = ui.painter();
     let fresh = k.at.is_some_and(|t| t.elapsed() < FRESH);
-    p.rect_filled(r, 10.0, Color32::from_gray(12));
-    p.rect_stroke(r, 10.0, Stroke::new(3.0_f32, if fresh { YELLOW } else { Color32::from_gray(90) }), egui::StrokeKind::Inside);
+    p.rect_stroke(r, 10.0, Stroke::new(2.0_f32, if fresh { READY } else { Color32::from_gray(85) }), egui::StrokeKind::Inside);
     let fit = |s: &str, size: f32| {
         let g = p.layout_no_wrap(s.to_string(), FontId::proportional(size), Color32::WHITE);
         size * ((r.width() - 16.0) / g.size().x).min(1.0)
     };
     if k.at.is_none() {
-        p.text(r.center(), Align2::CENTER_CENTER, tr("Ready"), FontId::proportional(fit(tr("Ready"), 26.0)), YELLOW);
+        p.text(r.center(), Align2::CENTER_CENTER, tr("Ready"), FontId::proportional(fit(tr("Ready"), 22.0)), READY);
     } else {
         let line = if k.value.is_empty() { k.head.clone() } else { format!("{}  {}", k.head, k.value) };
         p.text(r.center(), Align2::CENTER_CENTER, &line, FontId::proportional(fit(&line, 30.0)), YELLOW);

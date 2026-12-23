@@ -236,19 +236,29 @@ pub fn knobs_ui(ui: &mut egui::Ui, k: &mut Knobs, send: &mut dyn FnMut(&[u8])) {
         }
         let p = ui.painter();
         let lit = resp.hovered() || resp.dragged();
-        p.circle_filled(c, r, Color32::from_gray(if lit { 70 } else { 52 }));
-        p.circle_stroke(c, r, Stroke::new(2.0_f32, Color32::from_gray(110)));
+        // as on the wooden Big Screen: a dark knob lit from the upper left, a round gold pointer, a gold ring when picked
+        let (hi, lo) = if lit { ([0x6c, 0x6e, 0x75], [0x1e, 0x1f, 0x23]) } else { ([0x5a, 0x5c, 0x62], [0x16, 0x17, 0x1a]) };
+        let steps = 14;
+        for j in 0..steps {
+            let t = j as f32 / (steps - 1) as f32;   // 0 = the rim (dark) .. 1 = the light spot
+            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
+            p.circle_filled(c + vec2(-0.3, -0.4) * r * t * 0.9, r * (1.0 - t * 0.88), Color32::from_rgb(mix(lo[0], hi[0]), mix(lo[1], hi[1]), mix(lo[2], hi[2])));
+        }
         if k.shuttle == Some(i) {
-            p.circle_stroke(c, r + 5.0, Stroke::new(4.0_f32, Color32::from_rgb(255, 214, 10)));
+            p.circle_stroke(c, r + 5.0, Stroke::new(3.0_f32, Color32::from_rgb(0xf5, 0xd7, 0x6e)));
         }
         let a = k.angle[i] - std::f32::consts::FRAC_PI_2;
-        p.line_segment([c + vec2(a.cos(), a.sin()) * r * 0.25, c + vec2(a.cos(), a.sin()) * r * 0.9],
-            Stroke::new((r * 0.12).max(3.0), Color32::from_rgb(255, 200, 90)));
+        let (u, w) = (vec2(a.cos(), a.sin()), (r * 0.175).max(3.0));
+        let (from, to) = (c + u * r * 0.35, c + u * r * 0.85);
+        let gold = Color32::from_rgb(0xf5, 0xb8, 0x3d);
+        p.line_segment([from, to], Stroke::new(w, gold));
+        p.circle_filled(from, w / 2.0, gold);
+        p.circle_filled(to, w / 2.0, gold);
         let fs = (r * 0.32).clamp(11.0, 18.0);
-        p.text(Pos2::new(c.x, c.y + r + 6.0), Align2::CENTER_TOP, NAMES[i], FontId::proportional(fs), Color32::from_gray(200));
+        p.text(Pos2::new(c.x, c.y + r + 6.0), Align2::CENTER_TOP, NAMES[i], FontId::proportional(fs), Color32::from_rgb(0xc9, 0xce, 0xd9));
         if let Some((name, v)) = &k.labels[i] {     // what it does now (from the firmware): big and yellow, under it
             p.text(Pos2::new(c.x, c.y + r + 8.0 + fs), Align2::CENTER_TOP, format!("{name} {v}"), FontId::proportional(fs),
-                Color32::from_rgb(255, 214, 10));
+                Color32::from_rgb(0xf5, 0xb8, 0x3d));
         }
     }
     let extra = if k.labels.iter().any(|l| l.is_some()) { 22.0 } else { 0.0 };
