@@ -50,6 +50,14 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.0: a new look, as on the wooden Big Screen
+
+- **Four groups:** the buttons at the bottom are sorted into Screen, Sound, FM-1, and Language and help, each with its name in gold.
+- **Switches you can see:** a switch that's on is lit teal with a small green light, and switches never change size.
+- **Real-looking controls:** faders like a MiniLab's, dark knobs with gold pointers, and buttons that light up yellow.
+- **The figure button** (top right of the screen): just the FM-1's screen, as big as it goes, or the whole app. With several FM-1s, the simple view shows all their screens in a grid.
+- Everything else works as in 1.3.75, with the same settings. Want the old look back? Download [1.3.75](https://github.com/pfkellogg/fm1-big-screen/releases/tag/v1.3.75).
+
 ### New in 1.3.75: 14 Guitars, Sieve, and effects that stop when you switch them off
 
 **Guitars** (**Studio Effects** > **🎸 Guitars**): the FM-1's sound as a lead guitar, in the style of 14 players, each with its own drawn guitar: Jimmy (Jimi Hendrix), Carlos (Carlos Santana), Jeff (Jeff Beck), George (George Harrison), Keith (Keith Richards), Page (Jimmy Page), Edge (U2's The Edge), Buddy (Buddy Holly), Chuck (Chuck Berry), Eric (Eric Clapton), Stevie (Stevie Ray Vaughan), Segovia (Andrés Segovia), B.B. (B.B. King) and Pete (Pete Townshend). We call it a baker's dozen. Pick one, or several at once (B.B. and George together, say); **Pedals** under a guitar opens its sliders. Best with a lead sound, one note at a time. The guitar styles are our own code, inspired by each player; no recordings of the artists are used.
