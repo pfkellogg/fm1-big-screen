@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-15-intel   # (Intel: macOS arm64 machines were full on 2026-12-23; the app is still built for both kinds of Mac)
             name: mac
           - os: windows-latest
             name: windows
