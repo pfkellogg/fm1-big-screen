@@ -400,6 +400,7 @@ pub fn pretty(id: &str) -> String {
         "pulsebass" => return "Pulse Bass".into(),
         "rubberbass" => return "Rubber Bass".into(),
         "fatbass" => return "Fat Bass".into(),
+        "berlinbass" => return "Berlin Bass".into(),
         "tajmahal" => return "Taj Mahal Flute".into(),
         "rich" => return "Rich".into(),
         _ => {}
