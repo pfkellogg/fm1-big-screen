@@ -5,19 +5,21 @@
 family	SHRUB
 match	SHRUB
 group	Learn: lessons 1 to 4
-macro	1. Wavetables, Steve Duda, Serum and SHRUB	safe	OSC A, then KNOB 1 (WT POS) moves through the wavetable and back. Hold a key to hear it.
+macro	1. Get SHRUB on your FM-1	safe	GLO three times (VOICING, MAIN OUT, GLOBAL): the GLOBAL page, where INFO shows the SHRUB version.
+  tap HOME
+  tap GLO
+  wait 1200
+  tap GLO
+  wait 1200
+  tap GLO
+macro	2. Wavetables, Steve Duda, Serum and SHRUB	safe	OSC A, then KNOB 1 (WT POS) moves through the wavetable and back. Hold a key to hear it.
   tap HOME
   tap EDIT
   wait 1200
   turn KNOB 1 6
   wait 900
   turn KNOB 1 -6
-macro	2. Get SHRUB on your FM-1	safe	GLO twice: the GLOBAL page, where INFO shows the SHRUB version.
-  tap HOME
-  tap GLO
-  wait 1200
-  tap GLO
-macro	3. Find your way around	safe	A tour of every page: OSC A, OSC B, SUB/NOISE, FILTER, envelopes, LFOs, effects, scale, voicing, global, and HOME again.
+macro	3. Find your way around	safe	A tour of every page: OSC A, OSC B, SUB/NOISE, FILTER, envelopes, LFOs, effects, scale, voicing, main out, global, and HOME again.
   tap HOME
   wait 1500
   tap EDIT
@@ -40,6 +42,8 @@ macro	3. Find your way around	safe	A tour of every page: OSC A, OSC B, SUB/NOISE
   tap SEL
   wait 1500
   tap HOME
+  tap GLO
+  wait 1500
   tap GLO
   wait 1500
   tap GLO
@@ -89,8 +93,10 @@ macro	10. The effects rack and bus routing	safe	FX: the FX RACK, its seven slots
   tap HOME
   tap FX
 group	Learn: lesson 11
-macro	11. Voicing and global settings	safe	GLO once for VOICING (MONO, LEGATO, GLIDE, ALWAYS), then GLO again for GLOBAL.
+macro	11. Voicing and global settings	safe	GLO once for VOICING (MONO, LEGATO, GLIDE, ALWAYS), again for MAIN OUT, and a third time for GLOBAL.
   tap HOME
+  tap GLO
+  wait 1800
   tap GLO
   wait 1800
   tap GLO
@@ -110,8 +116,10 @@ macro	14. The drum machine	safe	The drum machine: hold SEQ, press HOME.
   tap HOME
   release SEQ
 group	Learn: lessons 15 and 16
-macro	15. MIDI, the web editor and Serum	safe	GLO twice: GLOBAL, where the MIDI settings are (MIDI OUT, CC, PROGRAM).
+macro	15. MIDI, the web editor and Serum	safe	GLO three times (VOICING, MAIN OUT, GLOBAL): GLOBAL, where the MIDI settings are (MIDI OUT, CC, PROGRAM).
   tap HOME
+  tap GLO
+  wait 1200
   tap GLO
   wait 1200
   tap GLO
