@@ -50,6 +50,13 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.7: click a key and SHRUB plays
+
+- **The keyboard under the screen plays on SHRUB:** click a key with the mouse and you hear it. SHRUB takes the app's buttons and knobs but not its key presses, so for SHRUB the keys now send plain notes (following OCT- and OCT+).
+- **Tube** in Studio Effects: a vari-mu tube compressor of our own, in the style of the RCA BA-6A (1951) broadcast limiter. Input, Recovery, Warmth, Mix, Level, and a needle meter.
+- **Sound menu:** Berlin Bass (an FM fretless) under Basses, and four physically modelled bowed strings under Modeled strings: violin, viola, cello and double bass.
+- **SHRUB macros:** "17. Song mode: arrange a whole song", for the new lesson of [FM-1 Academy's SHRUB course](https://aikellogg.com/#/shrub-course).
+
 ### New in 1.4.6: SHRUB's lesson macros follow the course
 
 - **SHRUB macros, fixed:** the macros for lessons 1, 3, 11 and 15 now press GLO three times to reach GLOBAL (SHRUB's GLO goes VOICING, MAIN OUT, then GLOBAL: they stopped on MAIN OUT before). Thanks to John Ghadimi for spotting it.
@@ -355,7 +362,7 @@ open FM-1 Big Screen.
 
 **On Android:** see [FM-1 Big Screen + Spyglass](https://github.com/pfkellogg/fm1-big-screen-android).
 
-## The sounds (40, and Rich)
+## The sounds (45, and Rich)
 
 **Sound › Get sounds…** lists every sound, each to download on its own, or **Get all** flute, strings, choir, shakuhachi, flugelhorn, trumpet, violin, brass, sitar, French horn, harmonica, alto sax, clarinet, oboe, accordion, vibraphone, triangle, Tibetan bells (tingsha) and Triangle Bells (FM: the triangle frequency-modulated by the Tibetan bells), five more FM sounds: FM Electric Piano, FM Tubular Bells, Glass Choir (the choir modulated by the Tibetan bells), Crystal Strings (the strings by the vibraphone) and Glass Harmonica (the flute by the vibraphone), the Taj Mahal Flute, six woodwinds (Alto Flute, Bass Flute, Contrabass Flute, Low Flutes: the three big flutes an octave apart, Cor Anglais and Bassoon) and eight analog-style synth basses (Model Bass, Funk Pluck, Sub Bass, Squelch Bass, Growl Bass, Pulse Bass, Rubber Bass, Fat Bass: up to three oscillators into a Moog-style ladder filter; play them with the FM-1 an octave or two down), all
 Mellotron-style tape sounds made from scratch by programs (no recordings: free to use in your own music), the **AIK Grand Piano**
