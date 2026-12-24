@@ -50,6 +50,11 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.4: the Juno Chorus
+
+- **Juno Chorus** (Studio Effects, or press **J**): the famous stereo chorus of the Roland Juno-60 synthesizer (1982), on the FM-1's own sound, with any firmware. The Juno-60's three buttons: **I** (slow and wide), **II** (faster and deeper) and **I+II** (a quick shimmer). **Mix** sets how much chorus you hear and **Dry** how much of the plain sound; **Reset** goes back. It hears the FM-1's sound over its USB cable and plays it in stereo from the computer, so plug the FM-1 in with USB. Best: turn the FM-1's own volume down and listen to the computer alone. Kept for next time.
+- On Android too: **1.7.6** has it in the Sound menu, with an **Amount** slider, on an Android tablet, a Fire Stick or an onn TV stick.
+
 ### New in 1.4.3: lesson macros for SHRUB, and a debugger under the bug
 
 - **Macros for SHRUB, one for each lesson:** the Macros panel now has SHRUB's macros, named like the 16 lessons of FM-1 Academy's SHRUB course ("7. The filter", "3. Find your way around"), in three kinds: **Learn** (one per lesson), **Play** (play or stop, arp on or off, drums, live drum pads, octave down and up) and **Perform** (a filter sweep, a macro rise, start the beat). One click does the presses: each one glows gold, and with Speak on it's said out loud. No macro ever presses SAVE, and the knobs a macro turns go back where they were.
