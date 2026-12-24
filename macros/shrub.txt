@@ -115,7 +115,7 @@ macro	14. The drum machine	safe	The drum machine: hold SEQ, press HOME.
   hold SEQ
   tap HOME
   release SEQ
-group	Learn: lessons 15 and 16
+group	Learn: lessons 15 to 17
 macro	15. MIDI, the web editor and Serum	safe	GLO three times (VOICING, MAIN OUT, GLOBAL): GLOBAL, where the MIDI settings are (MIDI OUT, CC, PROGRAM).
   tap HOME
   tap GLO
@@ -124,6 +124,17 @@ macro	15. MIDI, the web editor and Serum	safe	GLO three times (VOICING, MAIN OUT
   wait 1200
   tap GLO
 macro	16. Going bigger: FM-1 Big Screen and Serum 2	safe	HOME: the page the Big Screen shows biggest, the preset and its four knobs.
+  tap HOME
+macro	17. Song mode: arrange a whole song	safe	SONG: hold SEQ, press ARP. It opens, then closes again the same way, and HOME. Turn ALGORITHM yourself to switch the song on.
+  tap HOME
+  hold SEQ
+  tap ARP
+  release SEQ
+  wait 2500
+  hold SEQ
+  tap ARP
+  release SEQ
+  wait 600
   tap HOME
 group	Play
 macro	Play or stop	safe	PLAY: starts the sequencer and drums, or stops them.
