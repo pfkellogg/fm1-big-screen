@@ -111,7 +111,8 @@ pub fn wanted(choice: &str, declined: bool, sources: &[String]) -> Option<String
     match choice {
         "-" => None,
         "" => crate::keys::keyboard_first(sources),
-        name => sources.iter().find(|n| *n == name).cloned(),
+        // the one chosen, or (it isn't there: the IAC Driver off, unplugged) the first keyboard there, not none
+        name => sources.iter().find(|n| *n == name).cloned().or_else(|| crate::keys::keyboard_first(sources)),
     }
 }
 
@@ -493,7 +494,7 @@ fn minilab(ui: &mut egui::Ui, k: &mut Controls, a: Rect, ask: &mut Vec<Ask>) {
     }
     for (i, &cc) in faders.iter().enumerate() {
         let x = a.left() + a.width() * (0.5 + i as f32) / 4.0;
-        let at = Rect::from_center_size(egui::pos2(x, top + h / 2.0), vec2((a.width() / 4.0 - 10.0).min(40.0), h));
+        let at = Rect::from_center_size(egui::pos2(x, top + h / 2.0), vec2((a.width() / 4.0 - 10.0).min(30.0), h));   // (thin: was 40)
         if let (Some(v), _) = slider(ui, at, &(i + 1).to_string(), k.value(cc), false, cc) {
             set(k, cc, v, ask);
         }
@@ -514,7 +515,7 @@ fn wheels(ui: &mut egui::Ui, k: &mut Controls, a: Rect, ask: &mut Vec<Ask>) {
     // the transport buttons only when there's room for them under the sliders (sliders 40 high at least)
     let buttons = k.layout == Layout::Keystation && a.height() >= 40.0 + 34.0 + 40.0;
     let h = (a.height() - 12.0 - if buttons { 46.0 + 40.0 + 8.0 } else { 46.0 }).clamp(30.0, 260.0);
-    let at = |i: usize| Rect::from_center_size(egui::pos2(a.left() + a.width() * (0.5 + i as f32) / 3.0, a.top() + h / 2.0), vec2((a.width() / 3.0 - 16.0).min(92.0), h));
+    let at = |i: usize| Rect::from_center_size(egui::pos2(a.left() + a.width() * (0.5 + i as f32) / 3.0, a.top() + h / 2.0), vec2((a.width() / 3.0 - 16.0).min(46.0), h));   // (thin, the user's ask 2026-12-23: was 92 wide)
     if let (Some(v), _) = slider(ui, at(0).translate(vec2(0.0, 12.0)), tr("Volume"), k.value(7), false, 7) {
         set(k, 7, v, ask);
     }

@@ -37,6 +37,7 @@ mod i18n;
 mod install;
 mod keys;
 mod lookout;
+mod announce;
 mod knobs;
 mod listen;
 mod mellotron;
@@ -45,6 +46,7 @@ mod rich;
 mod scope;
 mod shuttle;
 mod screen;
+mod shrubpages;
 mod smooth;
 mod sweeten;
 mod voicefx;
@@ -255,6 +257,8 @@ struct Shared {
     v2: bigscreen2::Viewer,
     /// Key Lights: the FM-1's lit keys and buttons, when its firmware sends them (knobs.rs).
     lights: Option<knobs::Lights>,
+    /// When the SHRUB page's button was last worked out (shrubpages.rs): at most twice a second besides each header row.
+    shrub_looked: Option<Instant>,
     /// The v2 panel's knob names and values (knobs.rs knob_label), when the firmware sends them.
     knob_labels: [Option<(String, String)>; 8],
     /// The v2 panel: real knob clicks turned by hand not drawn yet (0..6), and the real MASTER's last place.
@@ -680,6 +684,12 @@ struct App {
     panel_held: u64,
     /// The buttons' height when last shown: kept while they're hidden, so nothing moves.
     bar_h: f32,
+    /// The settings (the four cards under the keys) shown; folded by default so the FM-1's square screen is big.
+    settings_open: bool,
+    /// Filming: press / turn lines from FM1_DEMO waiting for the pretend pointer, and the pointer.
+    demo_q: std::collections::VecDeque<String>,
+    demo_ptr: Option<announce::Pointer>,
+    demo_busy: Option<(String, Instant)>,
     /// Where the main window is (its top left, in points), kept so it opens there next time (the same screen).
     main_at: Option<Pos2>,
     /// "Mellotron sounds": the list online (None while it's being fetched), a message, a sound just downloaded.
@@ -980,6 +990,10 @@ impl App {
             },
             main_at: None,
             bar_h: 0.0,
+            settings_open: false,
+            demo_q: Default::default(),
+            demo_ptr: None,
+            demo_busy: None,
             sounds_open: false,
             sounds_list: Arc::default(),
             sounds_note: Arc::default(),
@@ -3249,7 +3263,7 @@ impl App {
 
     /// For recording videos only: with FM1_DEMO=FILE set at start, commands written into FILE run (one a line), then
     /// the file goes: double, shimmer, leslie, floyd, sieve, studio, smooth (each switches), guitar K (picks guitar K),
-    /// effects / guitars / close (the drawers), mix N (the guitars' mix). Without FM1_DEMO: nothing.
+    /// effects / guitars / close (the drawers), mix N (the guitars' mix), press NAME, turn NAME N. Without FM1_DEMO: nothing.
     fn demo_commands(&mut self, ctx: &egui::Context) {
         static FILE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
         let Some(f) = FILE.get_or_init(|| std::env::var_os("FM1_DEMO").map(PathBuf::from)) else { return };
@@ -3257,6 +3271,13 @@ impl App {
         let Ok(text) = std::fs::read_to_string(f) else { return };
         let _ = std::fs::remove_file(f);
         for line in text.lines() {
+            // press NAME (a button, as knobs::BUTTONS; never SAVE) / turn NAME N (a knob, as knobs::NAMES with no space:
+            // KNOB1; N clicks, minus to the left): through the app, so it goes gold and is said (Speak on)
+            let words: Vec<&str> = line.split_whitespace().collect();
+            if matches!(words.first(), Some(&"press") | Some(&"turn")) {
+                self.demo_q.push_back(line.to_string());   // (the pointer goes there first: demo_pointer)
+                continue;
+            }
             let mut w = line.split_whitespace();
             match (w.next(), w.next().and_then(|n| n.parse::<usize>().ok())) {
                 (Some("double"), _) => self.toggle_double(),
@@ -3275,6 +3296,70 @@ impl App {
             }
         }
         ctx.request_repaint();
+    }
+
+    /// Filming: one press / turn, now that the pointer is on it.
+    fn demo_do(&mut self, line: &str) {
+        let words: Vec<&str> = line.split_whitespace().collect();
+            if let ["press", name] = words[..] {
+                if let Some(id) = knobs::BUTTONS.iter().position(|b| b.eq_ignore_ascii_case(name)).filter(|&id| knobs::BUTTONS[id] != "SAVE") {
+                    let id = id as u8;
+                    for l in self.link.iter() {
+                        l.send_remote(&knobs::press(id, true), |p| p.press(id, true));
+                        l.send_remote(&knobs::press(id, false), |p| p.press(id, false));
+                    }
+                    announce::pressed(id);
+                }
+                return;
+            }
+            if let ["turn", name, n] = words[..] {
+                if let (Some(k), Ok(n)) = (knobs::NAMES.iter().position(|k| k.replace(' ', "").eq_ignore_ascii_case(name)), n.parse::<i32>()) {
+                    let m = self.knobs.nudge(k, n);
+                    for l in self.link.iter() {
+                        l.send_remote(&m, |panel| match m.get(4) {
+                            Some(4) => panel.turn(m[5], if m[6] >= 64 { m[6] as i32 - 128 } else { m[6] as i32 }),
+                            Some(6) => panel.master(m[5] as u16 | (m[6] as u16) << 7),
+                            _ => {}
+                        });
+                    }
+                    announce::turned(k, n);
+                }
+                return;
+            }
+    }
+
+    /// Filming: the pretend pointer glides to the next control in the queue, then it's clicked or turned (gold, said).
+    fn demo_pointer(&mut self, ctx: &egui::Context) {
+        if self.demo_q.is_empty() && self.demo_busy.is_none() && self.demo_ptr.as_ref().is_none_or(|p| p.clicked.is_none_or(|c| c.elapsed() > Duration::from_secs(3))) {
+            return;
+        }
+        ctx.request_repaint_after(Duration::from_millis(16));
+        let screen = ctx.screen_rect();
+        let ptr = self.demo_ptr.get_or_insert_with(|| announce::Pointer::new(screen.center_bottom() - vec2(0.0, 80.0)));
+        let there = ptr.step();
+        if let Some((line, at)) = self.demo_busy.clone() {
+            if there && ptr.clicked.is_none() {
+                ptr.clicked = Some(Instant::now());
+                self.demo_do(&line);
+            } else if self.demo_ptr.as_ref().is_some_and(|p| p.clicked.is_some_and(|c| c.elapsed() > Duration::from_millis(1100))) || at.elapsed() > Duration::from_secs(5) {
+                self.demo_busy = None;
+            }
+        } else if let Some(line) = self.demo_q.pop_front() {
+            let words: Vec<&str> = line.split_whitespace().collect();
+            let id = match words[..] {
+                ["press", n] => knobs::BUTTONS.iter().position(|b| b.eq_ignore_ascii_case(n)).map(|i| i as u16),
+                ["turn", n, _] => knobs::NAMES.iter().position(|k| k.replace(' ', "").eq_ignore_ascii_case(n)).map(|i| 100 + i as u16),
+                _ => None,
+            };
+            if let Some(to) = id.and_then(announce::spot_of) {
+                ptr.clicked = None;
+                ptr.go(to + vec2(2.0, 4.0));
+                self.demo_busy = Some((line, Instant::now()));
+            }
+        }
+        if let Some(p) = &self.demo_ptr {
+            p.draw(&ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("demo_pointer"))));
+        }
     }
 
     fn toggle_smooth(&mut self) {
@@ -4571,6 +4656,21 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
                     bigscreen2::Got::Nothing => {}
                 }
                 if s.screen.apply(m) {
+                    // SHRUB sends no Key Lights: light the button of the page on its screen (shrubpages.rs), read
+                    // from the header each time a header row comes in
+                    let y = m[5] as usize | (m[6] as usize) << 7;
+                    let due = y <= 19 || s.shrub_looked.is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
+                    if due && std::env::var("FM1_SHRUB_LOG").is_ok() {
+                        eprintln!("shrub: identity {:?} button {:?}", s.identity, shrubpages::button(&s.screen.pixels));
+                    }
+                    if due && s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o))) {
+                        s.shrub_looked = Some(Instant::now());
+                        let btns = shrubpages::button(&s.screen.pixels).map_or(0u16, |id| 1 << id);
+                        let l = knobs::Lights { btns, ..s.lights.unwrap_or_default() };
+                        if s.lights != Some(l) {
+                            s.lights = Some(l);
+                        }
+                    }
                     s.screen_since.get_or_insert_with(Instant::now);
                     s.last = Some(Instant::now());
                     s.changed = true;
@@ -4727,6 +4827,53 @@ impl App {
     /// The spyglass's top line: the Mellotron's or a tuning's when on, else the FM-1's sound; "+ Double" when on.
     fn glass_sound(&self, shared: &Mutex<Shared>) -> Option<String> {
         lookout::header(mellotron::label().or_else(lookout::label).or_else(|| shared.lock().unwrap().sound.clone().map(|s| format!("FM-1 \u{00B7} {s}"))).map(|s| if double::is_on() { format!("{s} + Double") } else { s }).map(|s| if shimmer::is_on() { format!("{s} + Shimmer") } else { s }).map(|s| if leslie::is_on() { format!("{s} + Leslie") } else { s }).map(|s| if melancholy::is_on() { format!("{s} + Melancholy") } else { s }).map(|s| if studio::is_on() { format!("{s} + Studio") } else { s }).map(|s| if tapeecho::is_on() { format!("{s} + Floyd") } else { s }).map(|s| if sieve::is_on() { format!("{s} + Sieve") } else { s }).map(|s| match guitar::label() { Some(g) => format!("{s} + {g}"), None => s }))
+    }
+
+    /// The real FM-1's controls beside its screen: left MASTER SELECT / PRESETS ALGORITHM, then OCT- OCT+; right KNOB 1 2 /
+    /// KNOB 3 4, then the twelve buttons in two rows (lit as the FM-1's). Returns the room left under them on each side.
+    fn fm1_side_controls(&mut self, ui: &mut egui::Ui, left: Rect, right: Rect) -> (Rect, Rect) {
+        // breathing room (the user's ask): away from the screen and the window's edges
+        let (left, right) = (left.shrink2(vec2(18.0, 0.0)), right.shrink2(vec2(18.0, 0.0)));
+        let links: Vec<&Link> = { let mut v: Vec<&Link> = self.link.iter().collect(); if self.locked { v.extend(self.others.iter().filter_map(|u| u.link.as_ref())); } v };
+        let send = &mut |m: &[u8]| {
+            for l in &links {
+                l.send_remote(m, |panel| match m.get(4) {
+                    Some(4) => panel.turn(m[5], if m[6] >= 64 { m[6] as i32 - 128 } else { m[6] as i32 }),
+                    Some(6) => panel.master(m[5] as u16 | (m[6] as u16) << 7),
+                    _ => {}
+                });
+            }
+        };
+        // left: two knobs a row, a label under each
+        let lw = left.width().min(320.0);
+        let cell = (lw / 2.0).min(130.0);
+        let r = (cell * 0.26).clamp(16.0, 34.0);
+        let row_h = r * 2.0 + 40.0;
+        let lx = left.center().x;
+        let ly = left.top() + 30.0 + r;
+        knobs::knobs_at(ui, &mut self.knobs, &[(7, Pos2::new(lx - cell / 2.0, ly)), (0, Pos2::new(lx + cell / 2.0, ly)),
+            (6, Pos2::new(lx - cell / 2.0, ly + row_h)), (1, Pos2::new(lx + cell / 2.0, ly + row_h))], r, send);
+        let oct = Rect::from_center_size(Pos2::new(lx, left.top() + 30.0 + row_h * 2.0 + 18.0), vec2(cell * 1.7, 46.0));
+        // right: KNOB 1 2 / KNOB 3 4, two by two as on the left (the user's ask), the buttons under them
+        let rx = right.center().x;
+        knobs::knobs_at(ui, &mut self.knobs, &[(2, Pos2::new(rx - cell / 2.0, ly)), (3, Pos2::new(rx + cell / 2.0, ly)),
+            (4, Pos2::new(rx - cell / 2.0, ly + row_h)), (5, Pos2::new(rx + cell / 2.0, ly + row_h))], r, send);
+        // (inside the side, a margin clear of the screen's frame on the left: the user's ask)
+        let rw = (right.width() - 30.0).min(440.0);
+        let grid = Rect::from_min_size(Pos2::new(right.right() - 8.0 - rw, left.top() + 30.0 + row_h * 2.0), vec2(rw, 100.0));
+        if self.lights_on {
+            let played = self.played.lock().unwrap().keys_down();
+            let got = self.shared.lock().unwrap().lights;
+            let (l, seen) = (got.unwrap_or_default(), got.is_some());
+            let clamped = self.shared.lock().unwrap().vol_clamp.flatten().is_some();
+            knobs::lights_part(ui, l, knobs::played_keys(&played), seen, clamped, &mut self.panel_held, &mut |id, down| {
+                for lk in &links {
+                    lk.send_remote(&knobs::press(id, down), |p| p.press(id, down));
+                }
+            }, knobs::Part::Buttons(oct, grid));
+        }
+        let foot = |r: Rect| r.with_max_y(r.max.y - 14.0);   // (clear of the keys' bed)
+        (foot(left.with_min_y(oct.bottom() + 36.0)), foot(right.with_min_y(grid.bottom() + 36.0)))
     }
 
     /// The spyglass over the screen area: the first time in the room beside the FM-1's (square,
@@ -4898,6 +5045,12 @@ impl eframe::App for App {
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.demo_commands(ctx);
+        self.demo_pointer(ctx);
+        // (FM1_ANNOUNCE=1: said without Speak's reading of the screen, for filming a demo)
+        announce::ON.store(self.speaker.on || std::env::var("FM1_ANNOUNCE").is_ok_and(|v| v == "1"), std::sync::atomic::Ordering::Relaxed);
+        if announce::tick() {
+            ctx.request_repaint_after(Duration::from_millis(100));
+        }
         if i18n::current() == "ja" {
             add_cjk_font(ctx);   // (Japanese only: the big font is loaded when it's needed, not at every start)
         }
@@ -4931,7 +5084,8 @@ impl eframe::App for App {
         // the keyboard played last (of those open): the panel beside the screen and the spyglass show it
         let open: Vec<&str> = self.keys.iter().chain(self.more_keys.iter()).map(|k| k.name.as_str()).collect();
         let playing: Option<String> = keys::LAST_PLAYED.lock().unwrap().clone().filter(|n| open.contains(&n.as_str()))
-            .or_else(|| self.keys.as_ref().map(|k| k.name.clone()));
+            .or_else(|| self.keys.as_ref().map(|k| k.name.clone()))
+            .or_else(|| open.first().map(|n| n.to_string()));   // (the chosen one gone, e.g. the IAC Driver off: another open keyboard's panel, not none)
         // two keyboards played in the last few seconds: both panels, the first opened on the left (it stays put)
         const BOTH_FOR: Duration = Duration::from_secs(8);
         let recent: Vec<String> = keys::PLAYED_AT.lock().unwrap().iter()
@@ -5140,10 +5294,25 @@ impl eframe::App for App {
         } else if !simple {
             // the bar: always on (it used to hide after a few seconds; then the screen's level slider and a Buttons button
             // sat in its dark room)
-            let shown = egui::TopBottomPanel::bottom("buttons")
-                .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 24, right: 24, top: 12, bottom: 12 }))   /* (the sides' margins doubled)*/
-                .show(ctx, |ui| self.buttons(ui, ctx));
-            self.bar_h = shown.response.rect.height();
+            // folded by default (the user's ask 2026-12-23: the FM-1's screen is the main attraction): one Settings button
+            if self.settings_open {
+                let shown = egui::TopBottomPanel::bottom("buttons")
+                    .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 24, right: 24, top: 12, bottom: 12 }))   /* (the sides' margins doubled)*/
+                    .show(ctx, |ui| self.buttons(ui, ctx));
+                self.bar_h = shown.response.rect.height();
+            } else if self.bar_h <= 0.0 {
+                self.bar_h = 260.0;   // (the effects' sliders take the bar's room when asked; a height before it was ever shown)
+            }
+            egui::TopBottomPanel::bottom("settings_fold").exact_height(60.0).show_separator_line(false)
+                .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 24, right: 24, top: 8, bottom: 14 }))
+                .show(ctx, |ui| {
+                    ui.vertical_centered(|ui| {
+                        let label = if self.settings_open { tr("Hide settings") } else { tr("Settings") };
+                        if ui.add_sized([200.0, 34.0], egui::Button::new(egui::RichText::new(label).size(18.0))).clicked() {
+                            self.settings_open = !self.settings_open;
+                        }
+                    });
+                });
         }
         if self.effects_open && !showing_help && self.bar_h > 0.0 {
             let mut close = false;
@@ -5194,6 +5363,10 @@ impl eframe::App for App {
                     });
                 });
         }
+        // as on the real FM-1 (the user's ask 2026-12-23): its knobs and buttons beside its screen, the keys alone under
+        // it, so the screen is bigger; whenever the screen is shown big with room at its sides
+        let fm1_sides = !showing_help && !stale && !simple && self.mirror_on && self.texture.is_some() && !(self.glass_on && !self.glass_float)
+            && !(self.side_by_side && !self.others.is_empty());
         if self.knobs_on && !showing_help && !stale && !simple {
             let links: Vec<&Link> = { let mut v: Vec<&Link> = self.link.iter().collect(); if self.locked { v.extend(self.others.iter().filter_map(|u| u.link.as_ref())); } v };
             {
@@ -5211,7 +5384,7 @@ impl eframe::App for App {
             }
             let tall = if self.knobs.labels.iter().any(|l| l.is_some()) { 152.0 } else { 130.0 };
             let knobs = &mut self.knobs;
-            egui::TopBottomPanel::bottom("knobs").exact_height(tall).show_separator_line(false)
+            if !fm1_sides { egui::TopBottomPanel::bottom("knobs").exact_height(tall).show_separator_line(false)
                 .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 12, right: 12, top: 6, bottom: 6 }))
                 .show(ctx, |ui| knobs::knobs_ui(ui, knobs, &mut |m| {
                     // to the FM-1 picked, or every one while locked
@@ -5223,7 +5396,7 @@ impl eframe::App for App {
                             _ => {}
                         });
                     }
-                }));
+                })); }
         }
         if self.lights_on && !showing_help && !stale && !simple {
             let played = self.played.lock().unwrap().keys_down();
@@ -5232,13 +5405,14 @@ impl eframe::App for App {
             let got = self.shared.lock().unwrap().lights;
             let (l, seen) = (got.unwrap_or_default(), got.is_some());
             let clamped = self.shared.lock().unwrap().vol_clamp.flatten().is_some();   // (PLAY's glow drawn red, as on the FM-1)
-            egui::TopBottomPanel::bottom("lights").exact_height(150.0).show_separator_line(false)
+            let part = if fm1_sides { knobs::Part::Keys } else { knobs::Part::All };
+            egui::TopBottomPanel::bottom("lights").exact_height(if fm1_sides { 132.0 } else { 150.0 }).show_separator_line(false)
                 .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 12, right: 12, top: 6, bottom: 6 }))
-                .show(ctx, |ui| knobs::lights_ui(ui, l, knobs::played_keys(&played), seen, clamped, held, &mut |id, down| {
+                .show(ctx, |ui| knobs::lights_part(ui, l, knobs::played_keys(&played), seen, clamped, held, &mut |id, down| {
                     for lk in &links {
                         { if down && id >= 14 { birds::key(id - 14) } lk.send_remote(&knobs::press(id, down), |p| p.press(id, down)); }
                     }
-                }));
+                }, part));
         }
         if self.multi_install_note.is_some_and(|t| t.elapsed() < Duration::from_secs(12)) {
             egui::TopBottomPanel::top("multi_install").show_separator_line(false)
@@ -5266,17 +5440,23 @@ impl eframe::App for App {
                 self.spyglass(ui, ctx, area);
             } else if let Some(tex) = &self.texture {
                 let in_here = self.glass_on && !self.glass_float;
+                // square always (stretched to 2/3 of the width it looked fat); a frame round it, as the real FM-1's bezel, except
+                // in the simple (full size) view
+                let scr = |a: Rect| if simple { fit(a.with_max_y(a.max.y - 28.0).with_min_y(a.min.y + 6.0)) } else { fit(a.shrink(16.0)) };   // (full size: room at the foot, the window's round corners cut it)
                 if self.mirror_on {
                     if !simple {   // as on the wooden Big Screen: the sides dark gray, the FM-1's screen in a thin gray frame
                         p.rect_filled(area, 0.0, Color32::from_rgb(0x15, 0x16, 0x1a));
-                        p.rect_filled(fit(area).expand(5.0), 4.0, Color32::from_rgb(0x2e, 0x2f, 0x34));
-                        p.rect_filled(fit(area), 0.0, Color32::BLACK);
+                        p.rect_filled(scr(area).expand(13.0), 16.0, Color32::from_rgb(0x08, 0x08, 0x0a));
+                        p.rect_stroke(scr(area).expand(13.0), 16.0, egui::Stroke::new(2.0_f32, Color32::from_rgb(0x4a, 0x4c, 0x54)), egui::StrokeKind::Inside);
+                        p.rect_filled(scr(area), 0.0, Color32::BLACK);
                     }
-                    p.image(tex.id(), fit(area), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), self.dim_tint);
+                    // rounded corners (the user's ask 2026-12-23): bigger at full size
+                    egui::Image::from_texture((tex.id(), scr(area).size())).corner_radius(if simple { 18 } else { 8 }).tint(self.dim_tint)
+                        .paint_at(ui, scr(area));
                     // B3 ORGAN's switches, clickable on the big screen (PERC, 3RD, FAST, SOFT, LES, OD, KEYS, vibrato)
                     let b3 = self.shared.lock().unwrap().sound.as_deref().is_some_and(|n| n.starts_with("B3 ORGAN"));
                     if b3 {
-                        let r = fit(area);
+                        let r = scr(area);
                         let resp = ui.interact(r, ui.id().with("screen_switches"), egui::Sense::click());
                         let at = |pos: Pos2| knobs::b3_hotspot((pos.x - r.left()) / r.width() * 240.0, (pos.y - r.top()) / r.height() * 240.0);
                         if resp.hover_pos().is_some_and(|q| at(q).is_some()) {
@@ -5295,7 +5475,7 @@ impl eframe::App for App {
                     self.spyglass(ui, ctx, area);
                 } else if self.mirror_on && !simple {
                     // the keyboard's own controls and its little screen, in the room at the FM-1's sides
-                    let r = fit(area);
+                    let r = scr(area);
                     let left = Rect::from_min_max(area.min, egui::pos2(r.left(), area.bottom()));
                     let right = Rect::from_min_max(egui::pos2(r.right(), area.top()), area.max);
                     *controls::APP_SOUND_NAME.lock().unwrap() = if self.mellotron_sound.is_empty() { String::new() } else { mellotron::label_of(&self.mellotron_sound) };
@@ -5304,6 +5484,8 @@ impl eframe::App for App {
                         keys::KB_CHANNEL.lock().unwrap().retain(|_, c| *c != keys::APP_SOUND);
                     }
                     let (left, right) = (left.with_min_x(left.min.x + 12.0), right.with_max_x(right.max.x - 12.0));   // (the sides' margins doubled)
+                    // the FM-1's own knobs and buttons at the top of the sides, as on the real one; the keyboard's under them
+                    let (left, right) = if fm1_sides { self.fm1_side_controls(ui, left, right) } else { (left, right) };
                     for a in controls::ui(ui, left, right) {
                         if let controls::Ask::Track(port, c) = a {
                             match c { Some(c) => { keys::KB_CHANNEL.lock().unwrap().insert(port, c); } None => { keys::KB_CHANNEL.lock().unwrap().remove(&port); } }

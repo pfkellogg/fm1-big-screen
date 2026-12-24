@@ -204,6 +204,22 @@ pub fn knobs_ui(ui: &mut egui::Ui, k: &mut Knobs, send: &mut dyn FnMut(&[u8])) {
     let x0 = area.center().x - cell * n / 2.0;
     for i in 0..NAMES.len() {
         let c = Pos2::new(x0 + cell * (i as f32 + 0.5), area.top() + r + 6.0);
+        knob(ui, k, i, c, r, cell, send);
+    }
+    let extra = if k.labels.iter().any(|l| l.is_some()) { 22.0 } else { 0.0 };
+    ui.advance_cursor_after_rect(Rect::from_min_size(area.min, vec2(area.width(), (r * 2.0 + 34.0 + extra).min(area.height()))));
+}
+
+/// Knobs placed where the real FM-1 has them (beside its screen): each (knob, centre), all of radius `r`.
+pub fn knobs_at(ui: &mut egui::Ui, k: &mut Knobs, at: &[(usize, Pos2)], r: f32, send: &mut dyn FnMut(&[u8])) {
+    for &(i, c) in at {
+        knob(ui, k, i, c, r, r * 2.6, send);
+    }
+}
+
+/// One knob, centre `c`, radius `r`, its drag room `cell` wide.
+fn knob(ui: &mut egui::Ui, k: &mut Knobs, i: usize, c: Pos2, r: f32, cell: f32, send: &mut dyn FnMut(&[u8])) {
+    {
         let hit = Rect::from_center_size(c, vec2(cell, cell));
         let resp = ui.interact(hit, ui.id().with(("knob", i)), Sense::drag()).on_hover_text(format!("{}\n\n{}", crate::i18n::tr(KNOB_TIPS[i]), if i == MASTER {
             crate::i18n::tr("Drag up or right (or scroll) to turn MASTER up. The FM-1's own MASTER knob takes over when you move it.")
@@ -217,6 +233,7 @@ pub fn knobs_ui(ui: &mut egui::Ui, k: &mut Knobs, send: &mut dyn FnMut(&[u8])) {
         if i == MASTER {
             if d != 0.0 {
                 k.master = (k.master + d * 2.5).clamp(0.0, 1023.0);
+                crate::announce::turned(i, if d > 0.0 { 1 } else { -1 });
             }
             let v = k.master.round() as u16;
             let due = k.master_sent.is_none_or(|(sent, at)| sent != v && at.elapsed() >= Duration::from_millis(30));
@@ -232,6 +249,7 @@ pub fn knobs_ui(ui: &mut egui::Ui, k: &mut Knobs, send: &mut dyn FnMut(&[u8])) {
                 k.left[i] -= clicks as f32 * DRAG_PER_CLICK;
                 send(&turn(i as u8, clicks));
                 k.angle[i] += clicks as f32 * 18f32.to_radians();
+                crate::announce::turned(i, clicks);
             }
         }
         let p = ui.painter();
@@ -243,6 +261,10 @@ pub fn knobs_ui(ui: &mut egui::Ui, k: &mut Knobs, send: &mut dyn FnMut(&[u8])) {
             let t = j as f32 / (steps - 1) as f32;   // 0 = the rim (dark) .. 1 = the light spot
             let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
             p.circle_filled(c + vec2(-0.3, -0.4) * r * t * 0.9, r * (1.0 - t * 0.88), Color32::from_rgb(mix(lo[0], hi[0]), mix(lo[1], hi[1]), mix(lo[2], hi[2])));
+        }
+        crate::announce::spot(100 + i as u16, c);
+        if crate::announce::gold(100 + i as u16) {   // just turned (Speak on): gold, as the voice says it
+            p.circle_stroke(c, r + 5.0, Stroke::new(4.0_f32, Color32::from_rgb(0xf5, 0xb8, 0x3d)));
         }
         if k.shuttle == Some(i) {
             p.circle_stroke(c, r + 5.0, Stroke::new(3.0_f32, Color32::from_rgb(0xf5, 0xd7, 0x6e)));
@@ -261,8 +283,6 @@ pub fn knobs_ui(ui: &mut egui::Ui, k: &mut Knobs, send: &mut dyn FnMut(&[u8])) {
                 Color32::from_rgb(0xf5, 0xb8, 0x3d));
         }
     }
-    let extra = if k.labels.iter().any(|l| l.is_some()) { 22.0 } else { 0.0 };
-    ui.advance_cursor_after_rect(Rect::from_min_size(area.min, vec2(area.width(), (r * 2.0 + 34.0 + extra).min(area.height()))));
 }
 
 /// The 27 keys (bit k = key k, F3 .. G5) the notes being played fall on: notes outside the FM-1's keys folded in by
@@ -304,7 +324,21 @@ pub fn b3_hotspot(x: f32, y: f32) -> Option<u8> {
 pub const TAP: std::time::Duration = std::time::Duration::from_millis(250);
 static TAPS: std::sync::Mutex<Vec<(u8, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
 
-pub fn lights_ui(ui: &mut egui::Ui, l: Lights, played: u32, seen: bool, clamped: bool, held: &mut u64, press: &mut dyn FnMut(u8, bool)) {
+/// Which of the strip to draw: all of it (the buttons in a row over the keys), the keys alone (the buttons beside the
+/// screen), or the buttons alone, as on the real FM-1: OCT- OCT+ in `oct`, the other twelve in two rows in `grid`.
+#[derive(Clone, Copy)]
+pub enum Part {
+    All,
+    Keys,
+    Buttons(Rect, Rect),
+}
+/// The real FM-1's buttons right of its screen: two rows of six.
+const GRID: [[usize; 6]; 2] = [[2, 3, 4, 5, 6, 7], [8, 9, 10, 11, 12, 13]];
+
+#[allow(clippy::too_many_arguments)]
+pub fn lights_part(ui: &mut egui::Ui, l: Lights, played: u32, seen: bool, clamped: bool, held: &mut u64, press: &mut dyn FnMut(u8, bool), part: Part) {
+    // the ids this part owns (0..14 buttons, 14..41 keys): the other part's presses are left alone
+    let mine: u64 = match part { Part::All => (1 << 41) - 1, Part::Keys => ((1u64 << 41) - 1) & !((1 << 14) - 1), Part::Buttons(..) => (1 << 14) - 1 };
     let mut now_held = 0u64;
     let now = std::time::Instant::now();
     let mut taps = TAPS.lock().unwrap();
@@ -322,26 +356,57 @@ pub fn lights_ui(ui: &mut egui::Ui, l: Lights, played: u32, seen: bool, clamped:
         }
     };
     let (keys, btns) = (l.keys, l.btns);
-    let area = ui.available_rect_before_wrap();
+    let mut area = ui.available_rect_before_wrap();
+    if matches!(part, Part::Keys) {
+        // the keys in their own rounded bed, as on the real FM-1 (the user's ask 2026-12-23)
+        ui.painter().rect_filled(area, 14.0, Color32::from_rgb(0x2a, 0x2b, 0x30));
+        ui.painter().rect_stroke(area, 14.0, Stroke::new(1.5_f32, Color32::from_rgb(0x44, 0x46, 0x4d)), egui::StrokeKind::Inside);
+        area = area.shrink2(vec2(14.0, 10.0));
+    }
     let p = ui.painter();
     let glow = Color32::from_rgb(255, 214, 120);
     let soft_white = Color32::from_rgb(245, 222, 170); // a white key glowing (dim)
     let soft_black = Color32::from_rgb(120, 85, 30); // a black key glowing
     let soft_btn = Color32::from_rgb(105, 85, 45);
-    // the buttons in one row
-    let bh = (area.height() * 0.22).clamp(18.0, 40.0);
+    // the buttons: in one row over the keys, or where the real FM-1 has them
+    let bh = match part { Part::All => (area.height() * 0.22).clamp(18.0, 40.0), Part::Keys => -6.0, Part::Buttons(_, g) => (g.height() / 2.0).min(56.0) };
     let bw = area.width() / BUTTON_ROW.len() as f32;
-    for (j, &id) in BUTTON_ROW.iter().enumerate() {
-        let r = Rect::from_min_size(Pos2::new(area.left() + bw * j as f32, area.top()), vec2(bw, bh)).shrink(3.0);
+    let spots: Vec<(usize, Rect)> = match part {
+        Part::All => BUTTON_ROW.iter().enumerate().map(|(j, &id)| (id, Rect::from_min_size(Pos2::new(area.left() + bw * j as f32, area.top()), vec2(bw, bh)))).collect(),
+        Part::Keys => Vec::new(),
+        Part::Buttons(oct, g) => {
+            // in rounded boxes, as on the real FM-1 (the user's ask): the twelve, and OCT- OCT+ on their own
+            for b in [g, oct] {
+                p.rect_filled(b.expand(8.0), 12.0, Color32::from_rgb(0x1c, 0x1d, 0x21));
+                p.rect_stroke(b.expand(8.0), 12.0, Stroke::new(1.5_f32, Color32::from_rgb(0x44, 0x46, 0x4d)), egui::StrokeKind::Inside);
+            }
+            let mut v = vec![(0, Rect::from_min_max(oct.min, Pos2::new(oct.center().x, oct.max.y))), (1, Rect::from_min_max(Pos2::new(oct.center().x, oct.min.y), oct.max))];
+            let (cw, ch) = (g.width() / 6.0, g.height() / 2.0);
+            for (row, ids) in GRID.iter().enumerate() {
+                for (c, &id) in ids.iter().enumerate() {
+                    v.push((id, Rect::from_min_size(Pos2::new(g.left() + cw * c as f32, g.top() + ch * row as f32), vec2(cw, ch))));
+                }
+            }
+            v
+        }
+    };
+    for (id, r) in spots {
+        let r = if matches!(part, Part::Buttons(..)) { r.shrink2(vec2(5.0, 6.0)) } else { r.shrink(3.0) };   // (breathing room between them)   // (beside the screen: more room between)
+        let bh = r.height() + 6.0;
         hit(ui.interact(r, ui.id().with(("btn", id)), Sense::click_and_drag()).on_hover_text(crate::i18n::tr(BUTTON_TIPS[id])),
             id as u8, &mut now_held);
-        let on = btns >> id & 1 == 1 || now_held >> id & 1 == 1;
+        crate::announce::spot(id as u16, r.center());
+        let on = btns >> id & 1 == 1 || now_held >> id & 1 == 1 || crate::announce::gold(id as u16);
         let dim = l.glow_btns >> id & 1 == 1;
         // Volume Clamping on: the FM-1's PLAY glows with its red LED (volclamp.rs); here too
         let red = clamped && id == PLAY_ID && !on;
-        p.rect_filled(r, 6.0, if red { CLAMP_RED } else if on { glow } else if dim { soft_btn } else { Color32::from_gray(45) });
-        p.text(r.center(), Align2::CENTER_CENTER, BUTTONS[id], FontId::proportional((bh * 0.42).clamp(10.0, 17.0)),
+        p.rect_filled(r, 6.0, if red { CLAMP_RED } else if on { glow } else if dim { soft_btn } else { Color32::from_gray(if matches!(part, Part::Buttons(..)) { 62 } else { 45 }) });
+        p.text(r.center(), Align2::CENTER_CENTER, BUTTONS[id], FontId::proportional((bh * 0.42).clamp(10.0, 17.0).min((r.width() * 0.3).max(12.5))),
             if on { Color32::BLACK } else if red { Color32::WHITE } else { Color32::from_gray(170) });
+    }
+    if matches!(part, Part::Buttons(..)) {
+        finish(ui, held, now_held, mine, press, taps.is_empty());
+        return;
     }
     // the keys: 16 white (F G A B C D E F G A B C D E F G), 11 black
     let top = area.top() + bh + 6.0;
@@ -392,17 +457,31 @@ pub fn lights_ui(ui: &mut egui::Ui, l: Lights, played: u32, seen: bool, clamped:
         }
     }
     let _ = seen; // (an FM-1 without lights: the app says so in the strip's place, main.rs stale)
+    let no_taps = taps.is_empty();
+    drop(taps);
+    finish(ui, held, now_held, mine, press, no_taps);
+    ui.advance_cursor_after_rect(Rect::from_min_max(area.min, Pos2::new(area.right(), top + kh)));
+}
+
+/// The presses and lets-go since last frame, of the ids this part owns (`mine`).
+fn finish(ui: &egui::Ui, held: &mut u64, now_held: u64, mine: u64, press: &mut dyn FnMut(u8, bool), no_taps: bool) {
+    let now_held = now_held & mine;
     for id in 0..41u8 {
+        if mine >> id & 1 == 0 {
+            continue;
+        }
         let (was, is) = (*held >> id & 1 == 1, now_held >> id & 1 == 1);
         if was != is {
             press(id, is);
+            if is && id < 14 {
+                crate::announce::pressed(id);
+            }
         }
     }
-    *held = now_held;
-    if !taps.is_empty() {
+    *held = (*held & !mine) | now_held;
+    if !no_taps {
         ui.ctx().request_repaint_after(TAP); // (to let a tap go)
     }
-    ui.advance_cursor_after_rect(Rect::from_min_max(area.min, Pos2::new(area.right(), top + kh)));
 }
 
 #[cfg(test)]

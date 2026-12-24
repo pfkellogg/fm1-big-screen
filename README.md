@@ -50,6 +50,15 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.1: laid out like the real FM-1, with a bigger screen
+
+- **As on the real FM-1:** MASTER, SELECT, PRESETS and ALGORITHM two by two left of the screen, with OCT- and OCT+ under them; KNOB 1 to 4 two by two on the right, with the twelve buttons under them in a rounded box, two rows of six. The piano keys sit alone under the screen, in their own rounded bed.
+- **A bigger screen:** the settings fold away behind one **Settings** button, so the FM-1's screen is about twice as big. It stays square, in a dark rounded frame like the FM-1's own; in the simple view it has rounded corners and room at the bottom.
+- **The buttons follow SHRUB:** SHRUB sends its screen but not its button lights, so the Big Screen now reads which page SHRUB shows and lights that page's button: GLO on VOICING or GLOBAL, EDIT on OSC A, OSC B or FILTER, and so on.
+- **Clicks said out loud:** with Speak on, each button you click and each knob you turn goes gold for a moment and is said: "GLO clicked", "ALGORITHM, right, 1 click".
+- **Thinner sliders** for your keyboard's Volume, Pitch and Mod.
+- **Your keyboard's panel stays:** if the keyboard you picked goes away (unplugged, or the IAC Driver switched off), another plugged-in keyboard's panel shows instead of none.
+
 ### New in 1.4.0: a new look, as on the wooden Big Screen
 
 - **Four groups:** the buttons at the bottom are sorted into Screen, Sound, FM-1, and Language and help, each with its name in gold.

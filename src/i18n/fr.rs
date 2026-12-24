@@ -164,6 +164,8 @@ pub const T: &[(&str, &str)] = &[
     ("Channel {}", "Canal {}"),
     ("As they come (each note on its own channel)", "Tel quel (chaque note sur son propre canal)"),
     ("Hide mirror", "Masquer l'écran"),
+    ("Settings", "Réglages"),
+    ("Hide settings", "Masquer les réglages"),
     ("Show mirror", "Afficher l'écran"),
     ("Smooth: on", "Lissage : oui"),
     ("Smooth: off", "Lissage : non"),
