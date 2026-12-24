@@ -53,6 +53,7 @@ Linux and Android, and iPhone and iPad are coming.
 ### New in 1.4.7: click a key and SHRUB plays
 
 - **The keyboard under the screen plays on SHRUB:** click a key with the mouse and you hear it. SHRUB takes the app's buttons and knobs but not its key presses, so for SHRUB the keys now send plain notes (following OCT- and OCT+).
+- **Knobs that look like SHRUB's:** a dark face in a black rim, an orange arc to where the knob points, and a white pointer line, the same size as before.
 - **Tube** in Studio Effects: a vari-mu tube compressor of our own, in the style of the RCA BA-6A (1951) broadcast limiter. Input, Recovery, Warmth, Mix, Level, and a needle meter.
 - **Sound menu:** Berlin Bass (an FM fretless) under Basses, and four physically modelled bowed strings under Modeled strings: violin, viola, cello and double bass.
 - **SHRUB macros:** "17. Song mode: arrange a whole song", for the new lesson of [FM-1 Academy's SHRUB course](https://aikellogg.com/#/shrub-course).

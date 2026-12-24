@@ -254,14 +254,36 @@ fn knob(ui: &mut egui::Ui, k: &mut Knobs, i: usize, c: Pos2, r: f32, cell: f32, 
         }
         let p = ui.painter();
         let lit = resp.hovered() || resp.dragged();
-        // as on the wooden Big Screen: a dark knob lit from the upper left, a round gold pointer, a gold ring when picked
-        let (hi, lo) = if lit { ([0x6c, 0x6e, 0x75], [0x1e, 0x1f, 0x23]) } else { ([0x5a, 0x5c, 0x62], [0x16, 0x17, 0x1a]) };
-        let steps = 14;
-        for j in 0..steps {
-            let t = j as f32 / (steps - 1) as f32;   // 0 = the rim (dark) .. 1 = the light spot
-            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
-            p.circle_filled(c + vec2(-0.3, -0.4) * r * t * 0.9, r * (1.0 - t * 0.88), Color32::from_rgb(mix(lo[0], hi[0]), mix(lo[1], hi[1]), mix(lo[2], hi[2])));
+        // as SHRUB draws its knobs: a black rim, a dark track round 270 degrees with an orange arc up to where the knob
+        // points, a dark face lit from the top, and a white pointer line (same size as before)
+        let sweep = 135f32.to_radians();
+        // where it points, folded into SHRUB's 270-degree sweep (the FM-1's encoders turn without end)
+        let span = 2.0 * sweep;
+        let at = (k.angle[i] + sweep).rem_euclid(span) - sweep;
+        let at = if i == MASTER { k.angle[i].clamp(-sweep, sweep) } else { at };
+        p.circle_filled(c, r, Color32::from_rgb(0x0b, 0x0c, 0x0e));
+        let arc = |from: f32, to: f32, rad: f32| -> Vec<Pos2> {
+            let n = (((to - from).abs() / 0.06).ceil() as usize).max(2);
+            (0..=n).map(|j| {
+                let a = from + (to - from) * j as f32 / n as f32 - std::f32::consts::FRAC_PI_2;
+                c + vec2(a.cos(), a.sin()) * rad
+            }).collect()
+        };
+        let (ring, tw) = (r * 0.86, (r * 0.12).max(2.0));
+        p.add(egui::Shape::line(arc(-sweep, sweep, ring), Stroke::new(tw, Color32::from_rgb(0x2c, 0x2f, 0x35))));
+        let orange = if lit { Color32::from_rgb(0xff, 0xa0, 0x40) } else { Color32::from_rgb(0xf0, 0x82, 0x1e) };
+        if at > -sweep + 0.01 {
+            p.add(egui::Shape::line(arc(-sweep, at, ring), Stroke::new(tw, orange)));
         }
+        let (hi, lo) = if lit { ([0x5e, 0x63, 0x6c], [0x22, 0x24, 0x29]) } else { ([0x50, 0x55, 0x5e], [0x1c, 0x1e, 0x22]) };
+        let face = r * 0.70;
+        let steps = 12;
+        for j in 0..steps {
+            let t = j as f32 / (steps - 1) as f32;   // 0 = the face's edge (dark) .. 1 = the light at the top
+            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
+            p.circle_filled(c + vec2(0.0, -0.35) * face * t * 0.8, face * (1.0 - t * 0.7), Color32::from_rgb(mix(lo[0], hi[0]), mix(lo[1], hi[1]), mix(lo[2], hi[2])));
+        }
+        p.circle_stroke(c, face, Stroke::new(1.0, Color32::from_rgb(0x0e, 0x0f, 0x11)));
         crate::announce::spot(100 + i as u16, c);
         if crate::announce::gold(100 + i as u16) {   // just turned (Speak on): gold, as the voice says it
             p.circle_stroke(c, r + 5.0, Stroke::new(4.0_f32, Color32::from_rgb(0xf5, 0xb8, 0x3d)));
@@ -269,13 +291,12 @@ fn knob(ui: &mut egui::Ui, k: &mut Knobs, i: usize, c: Pos2, r: f32, cell: f32, 
         if k.shuttle == Some(i) {
             p.circle_stroke(c, r + 5.0, Stroke::new(3.0_f32, Color32::from_rgb(0xf5, 0xd7, 0x6e)));
         }
-        let a = k.angle[i] - std::f32::consts::FRAC_PI_2;
-        let (u, w) = (vec2(a.cos(), a.sin()), (r * 0.175).max(3.0));
-        let (from, to) = (c + u * r * 0.35, c + u * r * 0.85);
-        let gold = Color32::from_rgb(0xf5, 0xb8, 0x3d);
-        p.line_segment([from, to], Stroke::new(w, gold));
-        p.circle_filled(from, w / 2.0, gold);
-        p.circle_filled(to, w / 2.0, gold);
+        let a = at - std::f32::consts::FRAC_PI_2;
+        let (u, w) = (vec2(a.cos(), a.sin()), (r * 0.10).max(2.0));
+        let (from, to) = (c + u * face * 0.30, c + u * face * 0.92);
+        p.line_segment([from, to], Stroke::new(w, Color32::WHITE));
+        p.circle_filled(from, w / 2.0, Color32::WHITE);
+        p.circle_filled(to, w / 2.0, Color32::WHITE);
         let fs = (r * 0.32).clamp(11.0, 18.0);
         p.text(Pos2::new(c.x, c.y + r + 6.0), Align2::CENTER_TOP, NAMES[i], FontId::proportional(fs), Color32::from_rgb(0xc9, 0xce, 0xd9));
         if let Some((name, v)) = &k.labels[i] {     // what it does now (from the firmware): big and yellow, under it
