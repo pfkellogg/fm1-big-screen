@@ -437,17 +437,23 @@ pub fn ui(ui: &mut egui::Ui, left: Rect, right: Rect) -> Vec<Ask> {
             }
             let a = at.shrink2(vec2(10.0, 10.0));
             let strip_h = if a.height() < 460.0 { 46.0 } else { 74.0 };   // (a small window: a slimmer little screen)
+            // tight (the FM-1's buttons above it, beside the screen): no little screen, so the sliders keep their height
+            let tight = a.height() - 34.0 - TRACK_H - strip_h - 14.0 < 190.0;
+            let strip_h = if tight { 0.0 } else { strip_h };
             let strip = Rect::from_min_max(egui::pos2(a.left(), a.bottom() - strip_h), a.max);
             let p = ui.painter().clone();
             brass_name(&p, a.center_top(), &k.name, a.width());
-            let tracks = Rect::from_min_max(egui::pos2(a.left(), strip.top() - 8.0 - TRACK_H), egui::pos2(a.right(), strip.top() - 8.0));
+            let gap = if tight { 0.0 } else { 8.0 };
+            let tracks = Rect::from_min_max(egui::pos2(a.left(), strip.top() - gap - TRACK_H), egui::pos2(a.right(), strip.top() - gap));
             let body = Rect::from_min_max(a.min + vec2(0.0, 34.0), egui::pos2(a.right(), tracks.top() - 6.0));
             match k.layout {
                 Layout::MiniLab => minilab(ui, k, body, &mut ask),
                 _ => wheels(ui, k, body, &mut ask),
             }
             track_row(ui, k, tracks, &mut ask);
-            little_strip(ui, k, strip);
+            if !tight {
+                little_strip(ui, k, strip);
+            }
             if k.button.is_some_and(|(_, t)| t.elapsed() < FRESH) || k.at.is_some_and(|t| t.elapsed() < FRESH) {
                 ui.ctx().request_repaint_after(Duration::from_millis(150));
             }
