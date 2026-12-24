@@ -820,12 +820,26 @@ impl App {
         style.spacing.button_padding = vec2(18.0, 10.0);
         style.spacing.item_spacing = vec2(12.0, 12.0);
         style.spacing.interact_size.y = 44.0;
-        // Rounded buttons, every one (the bar's, the panels', the dialogs')
-        let round = egui::CornerRadius::same(12);
+        // Flat buttons, every one, as SHRUB's editor draws them (shrub.audio: 2 px corners, no outline, slate fill,
+        // grey-blue Barlow-weight letters; the user's ask 2026-12-24)
+        let flat = egui::CornerRadius::same(2);
         for w in [&mut style.visuals.widgets.inactive, &mut style.visuals.widgets.hovered, &mut style.visuals.widgets.active,
                   &mut style.visuals.widgets.open, &mut style.visuals.widgets.noninteractive] {
-            w.corner_radius = round;
+            w.corner_radius = flat;
         }
+        for (w, f) in [(&mut style.visuals.widgets.inactive, [42, 51, 58]), (&mut style.visuals.widgets.hovered, [54, 64, 72]),
+                       (&mut style.visuals.widgets.active, [64, 75, 84]), (&mut style.visuals.widgets.open, [54, 64, 72])] {
+            w.weak_bg_fill = Color32::from_rgb(f[0], f[1], f[2]);
+            w.bg_fill = w.weak_bg_fill;
+            w.bg_stroke = egui::Stroke::NONE;
+            w.expansion = 0.0;
+        }
+        style.visuals.widgets.inactive.fg_stroke.color = Color32::from_rgb(143, 155, 166);
+        style.visuals.widgets.hovered.fg_stroke.color = Color32::from_rgb(228, 234, 239);
+        style.visuals.widgets.active.fg_stroke.color = Color32::from_rgb(228, 234, 239);
+        // on (selected): near black with SHRUB's yellow letters
+        style.visuals.selection.bg_fill = Color32::from_rgb(15, 20, 23);
+        style.visuals.selection.stroke = egui::Stroke::new(1.0_f32, Color32::from_rgb(252, 222, 103));
         ctx.set_style(style);
         let saved: Value = settings_path()
             .and_then(|p| std::fs::read_to_string(p).ok())

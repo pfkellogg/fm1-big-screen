@@ -269,21 +269,23 @@ fn knob(ui: &mut egui::Ui, k: &mut Knobs, i: usize, c: Pos2, r: f32, cell: f32, 
                 c + vec2(a.cos(), a.sin()) * rad
             }).collect()
         };
-        let (ring, tw) = (r * 0.86, (r * 0.12).max(2.0));
-        p.add(egui::Shape::line(arc(-sweep, sweep, ring), Stroke::new(tw, Color32::from_rgb(0x2c, 0x2f, 0x35))));
+        // as SHRUB's B POS knob (the user's picture): a thick black ring with a small dot at each end of the sweep,
+        // the orange arc in the ring only up to where it points, and a flat slate face
+        let (ring, tw) = (r * 0.80, (r * 0.13).max(2.0));
+        // the dark track in the black ring (lighter than the ring), and the orange arc on it up to where it points
+        p.add(egui::Shape::line(arc(-sweep, sweep, ring), Stroke::new(tw, Color32::from_rgb(0x22, 0x25, 0x2a))));
+        for e in [-sweep, sweep] {
+            let a = e - std::f32::consts::FRAC_PI_2;
+            p.circle_filled(c + vec2(a.cos(), a.sin()) * (r * 0.97), (r * 0.06).max(1.5), Color32::from_rgb(0x5a, 0x62, 0x6c));
+        }
         let orange = if lit { Color32::from_rgb(0xff, 0xa0, 0x40) } else { Color32::from_rgb(0xf0, 0x82, 0x1e) };
         if at > -sweep + 0.01 {
             p.add(egui::Shape::line(arc(-sweep, at, ring), Stroke::new(tw, orange)));
         }
-        let (hi, lo) = if lit { ([0x5e, 0x63, 0x6c], [0x22, 0x24, 0x29]) } else { ([0x50, 0x55, 0x5e], [0x1c, 0x1e, 0x22]) };
-        let face = r * 0.70;
-        let steps = 12;
-        for j in 0..steps {
-            let t = j as f32 / (steps - 1) as f32;   // 0 = the face's edge (dark) .. 1 = the light at the top
-            let mix = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * t) as u8;
-            p.circle_filled(c + vec2(0.0, -0.35) * face * t * 0.8, face * (1.0 - t * 0.7), Color32::from_rgb(mix(lo[0], hi[0]), mix(lo[1], hi[1]), mix(lo[2], hi[2])));
-        }
-        p.circle_stroke(c, face, Stroke::new(1.0, Color32::from_rgb(0x0e, 0x0f, 0x11)));
+        // FLAT top, one plain slate colour, with a distinct light line round its edge (as SHRUB's)
+        let face = r * 0.64;
+        p.circle_filled(c, face, if lit { Color32::from_rgb(80, 89, 100) } else { Color32::from_rgb(68, 76, 87) });
+        p.circle_stroke(c, face - 0.75, Stroke::new(1.5_f32.max(r * 0.035), Color32::from_rgb(0x82, 0x93, 0xa4)));
         crate::announce::spot(100 + i as u16, c);
         if crate::announce::gold(100 + i as u16) {   // just turned (Speak on): gold, as the voice says it
             p.circle_stroke(c, r + 5.0, Stroke::new(4.0_f32, Color32::from_rgb(0xf5, 0xb8, 0x3d)));
@@ -292,8 +294,8 @@ fn knob(ui: &mut egui::Ui, k: &mut Knobs, i: usize, c: Pos2, r: f32, cell: f32, 
             p.circle_stroke(c, r + 5.0, Stroke::new(3.0_f32, Color32::from_rgb(0xf5, 0xd7, 0x6e)));
         }
         let a = at - std::f32::consts::FRAC_PI_2;
-        let (u, w) = (vec2(a.cos(), a.sin()), (r * 0.10).max(2.0));
-        let (from, to) = (c + u * face * 0.30, c + u * face * 0.92);
+        let (u, w) = (vec2(a.cos(), a.sin()), (r * 0.12).max(2.0));
+        let (from, to) = (c + u * face * 0.20, c + u * face * 0.80);
         p.line_segment([from, to], Stroke::new(w, Color32::WHITE));
         p.circle_filled(from, w / 2.0, Color32::WHITE);
         p.circle_filled(to, w / 2.0, Color32::WHITE);
@@ -421,13 +423,13 @@ pub fn lights_part(ui: &mut egui::Ui, l: Lights, played: u32, seen: bool, clampe
         let dim = l.glow_btns >> id & 1 == 1;
         // Volume Clamping on: the FM-1's PLAY glows with its red LED (volclamp.rs); here too
         let red = clamped && id == PLAY_ID && !on;
-        // flat, as SHRUB draws its buttons: nearly square, a dark fill just above the panel's, a thin outline
-        p.rect_filled(r, 2.0, if red { CLAMP_RED } else if on { glow } else if dim { soft_btn } else { Color32::from_rgb(0x26, 0x28, 0x2d) });
-        if !on && !red {
-            p.rect_stroke(r, 2.0, Stroke::new(1.0_f32, Color32::from_rgb(0x4a, 0x4d, 0x55)), egui::StrokeKind::Inside);
-        }
+        // flat, as SHRUB's editor draws its buttons (shrub.audio): 2 px corners, no outline, a slate fill with grey-blue
+        // letters; on = near black with yellow letters
+        let shrub_yellow = Color32::from_rgb(252, 222, 103);
+        let fill = if red { CLAMP_RED } else if on { Color32::from_rgb(15, 20, 23) } else if dim { Color32::from_rgb(30, 34, 36) } else { Color32::from_rgb(42, 51, 58) };
+        p.rect_filled(r, 2.0, fill);
         p.text(r.center(), Align2::CENTER_CENTER, BUTTONS[id], FontId::proportional((bh * 0.42).clamp(10.0, 17.0).min((r.width() * 0.3).max(12.5))),
-            if on { Color32::BLACK } else if red { Color32::WHITE } else { Color32::from_gray(200) });
+            if red { Color32::WHITE } else if on { shrub_yellow } else if dim { Color32::from_rgb(190, 165, 80) } else { Color32::from_rgb(143, 155, 166) });
     }
     if matches!(part, Part::Buttons(..)) {
         finish(ui, held, now_held, mine, press, taps.is_empty());

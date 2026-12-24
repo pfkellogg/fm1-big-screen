@@ -50,6 +50,11 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.9: knobs and buttons as SHRUB draws them
+
+- **Knobs like SHRUB's:** a flat slate top with a light line round its edge, a thick black ring with a dark track, an orange arc up to where the knob points, a small dot at each end, and a white pointer. Same size as before.
+- **Buttons in SHRUB's own colours** (from its editor at shrub.audio): square corners, no outline, slate with grey-blue letters; on = near black with yellow letters.
+
 ### New in 1.4.8: flat buttons like SHRUB's
 
 - **The buttons are flat, as on SHRUB:** nearly square, dark, with a thin outline.
