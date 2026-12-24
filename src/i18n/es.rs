@@ -259,6 +259,8 @@ pub const T: &[(&str, &str)] = &[
     ("Strings and voices", "Cuerdas y voces"),
     ("Brass", "Metales"),
     ("Woodwinds", "Maderas"),
+    ("Basses", "Bajos"),
+    ("Modeled strings", "Cuerdas modeladas"),
     ("octave", "octava"),
     ("minor 2nd", "2.ª menor"),
     ("major 2nd", "2.ª mayor"),
