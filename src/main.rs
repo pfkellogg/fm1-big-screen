@@ -305,7 +305,32 @@ struct Link {
     caps: Arc<std::sync::atomic::AtomicU8>,
 }
 
+/// The FM-1's keys on the app's strip go out as plain notes (channel 1) instead of remote key presses: SHRUB takes
+/// remote buttons and knobs but not remote keys, and plays notes on channel 1 like the FM-1's own keys.
+static KEYS_AS_NOTES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The note a strip key plays: key 0 is F3 (53), moved by the FM-1's octave (OCT- / OCT+).
+fn strip_key_note(k: u8, octave: i8) -> u8 {
+    (53 + k as i32 + 12 * octave as i32).clamp(0, 127) as u8
+}
+
 impl Link {
+    /// Presses (or lets go of) an FM-1 button or key: a remote press, or for a key on SHRUB a plain note.
+    fn press(&self, id: u8, down: bool) {
+        if id >= 14 {
+            if down {
+                birds::key(id - 14);
+            }
+            if KEYS_AS_NOTES.load(std::sync::atomic::Ordering::Relaxed) {
+                let n = strip_key_note(id - 14, keys::FM1_OCTAVE.load(std::sync::atomic::Ordering::Relaxed));
+                let m = if down { [0x90, n, 100] } else { [0x80, n, 0] };
+                let _ = self.out.lock().unwrap().send(&m);
+                return;
+            }
+        }
+        self.send_remote(&knobs::press(id, down), |p| p.press(id, down));
+    }
+
     /// Sends a Big Knobs / Key Lights command: through fm1-base's remote when this FM-1 speaks it, as it is otherwise.
     fn send_remote(&self, plain: &[u8], remote: impl FnOnce(&mut fm1base::Remote)) {
         if self.fb.is_active() {
@@ -2157,7 +2182,7 @@ impl App {
                 tour::Cmd::Say(_) => {}
                 tour::Cmd::Press(id, down) => {
                     if let Some(l) = &self.link {
-                        { if down && id >= 14 { birds::key(id - 14) } l.send_remote(&knobs::press(id, down), |p| p.press(id, down)); }
+                        l.press(id, down);
                     }
                 }
                 tour::Cmd::Turn(k, n) => {
@@ -3976,7 +4001,7 @@ impl App {
     /// Presses (or lets go of) an FM-1 button or key, the way the Lights strip does.
     fn send_press(&self, id: u8, down: bool) {
         for l in self.targets() {
-            { if down && id >= 14 { birds::key(id - 14) } l.send_remote(&knobs::press(id, down), |p| p.press(id, down)); }
+            l.press(id, down);
         }
     }
 
@@ -5387,6 +5412,11 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        {
+            let s = self.shared.lock().unwrap();
+            let shrub = s.shrub_seen || s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o)));
+            KEYS_AS_NOTES.store(shrub, std::sync::atomic::Ordering::Relaxed);
+        }
         self.demo_commands(ctx);
         self.demo_pointer(ctx);
         // (FM1_ANNOUNCE=1: said without Speak's reading of the screen, for filming a demo)
@@ -5783,7 +5813,7 @@ impl eframe::App for App {
                 .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 12, right: 12, top: 6, bottom: 6 }))
                 .show(ctx, |ui| knobs::lights_part(ui, l, knobs::played_keys(&played), seen, clamped, held, &mut |id, down| {
                     for lk in &links {
-                        { if down && id >= 14 { birds::key(id - 14) } lk.send_remote(&knobs::press(id, down), |p| p.press(id, down)); }
+                        lk.press(id, down);
                     }
                 }, part));
         }
@@ -6031,6 +6061,17 @@ fn screen_key_msg(m: &[u8], felucca: bool) -> Vec<u8> {
         v[0] = (v[0] & 0xF0) | 15;
     }
     v
+}
+
+#[cfg(test)]
+mod strip_key_tests {
+    #[test]
+    fn strip_keys_follow_the_octave() {
+        assert_eq!(super::strip_key_note(0, 0), 53);    // F3
+        assert_eq!(super::strip_key_note(26, 0), 79);   // G5, the top key
+        assert_eq!(super::strip_key_note(0, -1), 41);
+        assert_eq!(super::strip_key_note(0, 3), 89);
+    }
 }
 
 #[cfg(test)]
