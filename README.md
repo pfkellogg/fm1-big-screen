@@ -50,6 +50,12 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.6: SHRUB's lesson macros follow the course
+
+- **SHRUB macros, fixed:** the macros for lessons 1, 3, 11 and 15 now press GLO three times to reach GLOBAL (SHRUB's GLO goes VOICING, MAIN OUT, then GLOBAL: they stopped on MAIN OUT before). Thanks to John Ghadimi for spotting it.
+- **"1. Get SHRUB on your FM-1"** is now the first lesson macro, as it is the first lesson of [FM-1 Academy's SHRUB course](https://aikellogg.com/#/shrub-course) (installing comes before the history).
+- Also on Android **1.7.8**.
+
 ### New in 1.4.5: six woodwinds and eight synth basses in the Sound menu
 
 - **Six woodwinds** (Sound › Get sounds…, then under **Woodwinds**): Alto Flute, Bass Flute, Contrabass Flute, **Low Flutes** (the three big flutes an octave apart on every key, for deep, dark chords), Cor Anglais and Bassoon. Made from scratch by a program, not one recording. Video: [6 New Woodwinds](https://youtu.be/8VSDkwWfaUw).
