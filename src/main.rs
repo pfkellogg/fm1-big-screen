@@ -13,7 +13,6 @@ mod birds;
 mod chord;
 mod controls;
 mod debug;
-#[cfg(feature = "debugger")]
 mod debugui;
 mod double;
 mod shimmer;
@@ -247,6 +246,9 @@ struct Shared {
     changed: bool,
     /// What the FM-1 said it is when asked ("FM-1_015", "FM-1_8000014"…).
     identity: Option<String>,
+    /// A SHRUB page header seen on its screen (shrubpages.rs): SHRUB doesn't answer "what are you?", so this is how
+    /// it's known (its button lights, its macros).
+    shrub_seen: bool,
     /// The firmware build it reports (updater capability), to offer a newer Big Screen.
     build: Option<String>,
     /// What a Felucca-family firmware says it is ("FELUCCA SLOOP 2.8.4"): its USB name may only say "Felucca".
@@ -596,8 +598,9 @@ struct App {
     lights_auto: bool,
     knobs: knobs::Knobs,
     /// The MIDI debugger's window (debugui.rs).
-    #[cfg(feature = "debugger")]
     dbg: debugui::DebugUi,
+    /// The bug button: the debugger in this window, in place of the Big Screen (debugui.rs), till "Back".
+    dbg_here: bool,
     /// A Contour ShuttleXpress/ShuttlePRO as a remote (shuttle.rs): the knob it turns (0..7, knobs::NAMES), the
     /// ring's position and when it turns next, its buttons' presses, what it shows big, and if it speaks.
     shuttle: shuttle::Shuttle,
@@ -690,6 +693,9 @@ struct App {
     demo_q: std::collections::VecDeque<String>,
     demo_ptr: Option<announce::Pointer>,
     demo_busy: Option<(String, Instant)>,
+    /// A pretend press held down: its button and when it went down (let go 120 ms later, as a finger does: SHRUB can
+    /// miss a press and release sent together).
+    demo_release: Option<(u8, Instant)>,
     /// Where the main window is (its top left, in points), kept so it opens there next time (the same screen).
     main_at: Option<Pos2>,
     /// "Mellotron sounds": the list online (None while it's being fetched), a message, a sound just downloaded.
@@ -850,8 +856,8 @@ impl App {
             lights_on: saved["lights"].as_bool().unwrap_or(false),
             lights_auto: { lookout::TUNING.store(saved["flavor"].as_u64().unwrap_or(0).min(lookout::TUNINGS.len() as u64 - 1) as u8, std::sync::atomic::Ordering::Relaxed); controls::remember(&saved["keyboard_controls"]); if let Some(o) = saved["kb_channel"].as_object() { let mut m = keys::KB_CHANNEL.lock().unwrap(); for (k, v) in o { if let Some(c) = v.as_u64() { m.insert(k.clone(), if c == keys::APP_SOUND as u64 { keys::APP_SOUND } else { c.min(16) as u8 }); } } } *keys::LAST_PLAYED.lock().unwrap() = saved["last_played"].as_str().map(String::from); lookout::A4.store(saved["a4"].as_u64().unwrap_or(440).clamp(400, 480) as u16, std::sync::atomic::Ordering::Relaxed); false },
             knobs: knobs::Knobs::default(),
-            #[cfg(feature = "debugger")]
             dbg: debugui::DebugUi::default(),
+            dbg_here: false,
             shuttle: { let c = ctx.clone(); shuttle::Shuttle::start(move || c.request_repaint()) },
             sh_knob: 2,
             sh_ring: 0,
@@ -994,6 +1000,7 @@ impl App {
             demo_q: Default::default(),
             demo_ptr: None,
             demo_busy: None,
+            demo_release: None,
             sounds_open: false,
             sounds_list: Arc::default(),
             sounds_note: Arc::default(),
@@ -1015,8 +1022,7 @@ impl App {
         app.start_mellotron();   // the sound it played last time
         app.apply_fm1_light();
         // FM1_DEBUG=1 opens the debugger at start; FM1_DEBUG=hello also stops when the firmware says hello
-        #[cfg(feature = "debugger")]
-        debugui::set_dark(saved["debugger_dark"].as_bool().unwrap_or(false));
+        debugui::set_dark(!saved["debugger_light"].as_bool().unwrap_or(false));
         #[cfg(feature = "debugger")]
         if let Ok(v) = std::env::var("FM1_DEBUG") {
             app.dbg.open = true;
@@ -1129,10 +1135,7 @@ impl App {
         let mut s = json!({ "look": self.look.key(), "screen_bright": self.screen_bright, "match_fm1": self.match_fm1, "keys": self.keys_choice, "all_keys": self.all_keys, "keys_channel": self.keys_channel, "kb_channel": keys::KB_CHANNEL.lock().unwrap().clone(), "minilab_declined": self.minilab_declined, "spyglass": self.glass_on, "mirror": self.mirror_on, "smooth": self.smooth_on, "spyglass_float": self.glass_float, "simple_view": self.simple_view, "mellotron": self.mellotron_sound, "fm1_with_mellotron": self.fm1_with_mellotron, "sweeten": self.sweeten, "knobs": self.knobs_on, "lights": self.lights_on && !self.lights_auto, "keyboard_controls": controls::remembered(), "last_played": *keys::LAST_PLAYED.lock().unwrap(), "flavor": lookout::TUNING.load(std::sync::atomic::Ordering::Relaxed), "a4": lookout::A4.load(std::sync::atomic::Ordering::Relaxed), "rich_pick": *rich::PICK.lock().unwrap(), "last_firmware": self.last_firmware, "side_by_side": self.side_by_side, "unit_looks": self.unit_looks.iter().map(|(k, l)| (k.clone(), json!({ "color": l.color, "border": l.border, "name": l.name }))).collect::<serde_json::Map<String, serde_json::Value>>(), "fm1_port": self.port, "locked": self.locked, "language": i18n::choice(), "voice": self.sh_speak, "speak": self.speaker.on, "voice_level": voicefx::LEVEL.load(std::sync::atomic::Ordering::Relaxed), "double_sliders": [double::DELAY.load(std::sync::atomic::Ordering::Relaxed), double::DRIFT.load(std::sync::atomic::Ordering::Relaxed), double::LEVEL.load(std::sync::atomic::Ordering::Relaxed), double::WIDTH.load(std::sync::atomic::Ordering::Relaxed)], "shimmer_sliders": [shimmer::SPACE.load(std::sync::atomic::Ordering::Relaxed), shimmer::SHIMMER.load(std::sync::atomic::Ordering::Relaxed), shimmer::ECHO.load(std::sync::atomic::Ordering::Relaxed), shimmer::LEVEL.load(std::sync::atomic::Ordering::Relaxed)], "leslie_sliders": [leslie::DRIVE.load(std::sync::atomic::Ordering::Relaxed), leslie::LEVEL.load(std::sync::atomic::Ordering::Relaxed), leslie::WIDTH.load(std::sync::atomic::Ordering::Relaxed)], "leslie_fast": leslie::FAST.load(std::sync::atomic::Ordering::Relaxed), "brass_knobs": (brass::KNOBS.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<u32>>()), "tape_sliders": ([&tapeecho::SPEED, &tapeecho::SWELL, &tapeecho::WEAR, &tapeecho::ECHO, &tapeecho::LEVEL].iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).chain(tapeecho::HEADS.iter().map(|h| h.load(std::sync::atomic::Ordering::Relaxed) as u32)).collect::<Vec<u32>>()), "sieve_sliders": (sieve::sliders().iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).chain(sieve::switches().iter().map(|s| s.load(std::sync::atomic::Ordering::Relaxed) as u32)).collect::<Vec<u32>>()), "studio_sliders": ([&studio::TAPE, &studio::COMPRESS, &studio::CHAMBER, &studio::ECHO, &studio::LEVEL].map(|a| a.load(std::sync::atomic::Ordering::Relaxed))), "melancholy_sliders": ([&melancholy::NOSTALGIA, &melancholy::FRAGILE, &melancholy::DISTANCE, &melancholy::MEMORY, &melancholy::LEVEL].map(|a| a.load(std::sync::atomic::Ordering::Relaxed))) });
         s["guitar_mix"] = json!(guitar::MIX.load(std::sync::atomic::Ordering::Relaxed));
         s["guitar_sliders"] = json!(guitar::SLIDERS.iter().map(|row| row.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<u32>>()).collect::<Vec<_>>());
-        #[cfg(feature = "debugger")]
-        {
-            s["debugger_dark"] = json!(debugui::is_dark());
-        }
+        s["debugger_light"] = json!(!debugui::is_dark());
         if let Some(at) = self.main_at {
             s["window_x"] = json!(at.x);
             s["window_y"] = json!(at.y);
@@ -1213,6 +1216,7 @@ impl App {
                     {
                         let mut s = self.shared.lock().unwrap();
                         s.identity = None;
+                        s.shrub_seen = false;
                         s.build = None;
                         s.firmware = None;
                         s.sound = None;
@@ -2371,23 +2375,43 @@ impl App {
         self.store();
     }
 
+    /// What the FM-1 runs, for its macros: what it says it runs, else SHRUB by its identity (SHRUB doesn't say), else
+    /// the USB name.
+    fn macro_firmware(&self) -> String {
+        let s = self.shared.lock().unwrap();
+        s.firmware.clone()
+            .or_else(|| (s.shrub_seen || s.identity.as_deref().is_some_and(|id| id.starts_with("FM-1_901"))).then(|| "SHRUB".to_string()))
+            .unwrap_or_else(|| self.port.clone())
+    }
+
     /// Macros (macros.rs): the panel (its jobs for the firmware on the FM-1), and the one running, sent on time.
     fn macros_frame(&mut self, ctx: &egui::Context) {
-        let send = |link: &Option<Link>, c: macros::Cmd| {
+        // each step sent is marked in the debugger's log with its macro and what it does (debug::label)
+        let send = |link: &Option<Link>, name: &str, c: macros::Cmd| {
             let Some(l) = link else { return };
             match c {
-                macros::Cmd::Press(id, down) => l.send_remote(&knobs::press(id, down), |p| p.press(id, down)),
-                macros::Cmd::Turn(k, n) => l.send_remote(&knobs::turn(k, n), |p| p.turn(k, n)),
+                macros::Cmd::Press(id, down) => {
+                    debug::label(Some(format!("macro {}: {} {}", name, if down { "press" } else { "let go" }, knobs::BUTTONS.get(id as usize).copied().unwrap_or("key"))));
+                    l.send_remote(&knobs::press(id, down), |p| p.press(id, down));
+                    if down { announce::pressed(id) }   // (gold, and said, when the voice is on)
+                }
+                macros::Cmd::Turn(k, n) => {
+                    debug::label(Some(format!("macro {}: turn {} {:+}", name, knobs::NAMES.get(k as usize).copied().unwrap_or("knob"), n)));
+                    l.send_remote(&knobs::turn(k, n), |p| p.turn(k, n));
+                    announce::turned(k as usize, n);
+                }
                 macros::Cmd::Raw(m) => {
+                    debug::label(Some(format!("macro {}: set", name)));
                     if debug::check(&l.name, debug::Dir::Out, &m, "macro", false) {
                         let _ = l.out.lock().unwrap().send(&m);
                     }
                 }
             }
+            debug::label(None);
         };
         if let Some(r) = self.macro_run.as_mut() {
             for c in r.tick(Instant::now()) {
-                send(&self.link, c);
+                send(&self.link, &r.name, c);
             }
             if r.done() {
                 let name = r.name.clone();
@@ -2401,10 +2425,7 @@ impl App {
         if !self.macros_open {
             return;
         }
-        let firmware = {
-            let s = self.shared.lock().unwrap();
-            s.firmware.clone().unwrap_or_else(|| self.port.clone())
-        };
+        let firmware = self.macro_firmware();
         let family = macros::for_firmware(&firmware);
         let mut open = true;
         let mut start: Option<macros::Macro> = None;
@@ -2424,14 +2445,14 @@ impl App {
                 open = false;
             }
             egui::CentralPanel::default().show(ctx, |ui| {
-                ui.style_mut().text_styles.iter_mut().for_each(|(_, f)| f.size = f.size.max(17.0));
+                ui.style_mut().text_styles.iter_mut().for_each(|(_, f)| f.size = f.size.max(16.0));
                 if self.link.is_none() {
                     ui.label(tr("Plug in the FM-1 first."));
                     return;
                 }
                 let Some(f) = &family else {
                     ui.label(trf("No macros yet for {}.", &[&firmware]));
-                    ui.label(tr("They're written for each firmware: SLOOP has them now."));
+                    ui.label(tr("They're written for each firmware: SLOOP and SHRUB have them now."));
                     return;
                 };
                 ui.label(egui::RichText::new(trf("{}: one click each", &[&f.name])).strong());
@@ -2461,26 +2482,54 @@ impl App {
                     });
                     return;
                 }
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                // the list scrolls (its bar always shown, so it's plain there's more), with room under the last one, so
+                // nothing sits cut off at the window's bottom
+                ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();   // a bar you can see, not a faint hairline
+                ui.spacing_mut().scroll.bar_width = 10.0;
+                ui.spacing_mut().item_spacing.y = 5.0;
+                let out = egui::ScrollArea::vertical().auto_shrink([false, false])
+                    .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
+                    .show(ui, |ui| {
                     let mut heading = "";
+                    let running = self.macro_run.as_ref().map(|r| r.name.clone());
                     for m in &f.macros {
                         if m.group != heading {
                             heading = &m.group;
                             ui.add_space(6.0);
-                            ui.label(egui::RichText::new(heading).strong().size(15.0));
+                            ui.label(egui::RichText::new(heading).strong().size(14.0).color(egui::Color32::from_rgb(0xd9, 0xb4, 0x6a)));
                         }
                         let label = if m.confirm { format!("{}  ⚠", m.name) } else { m.name.clone() };
-                        if ui.add_sized([260.0, 30.0], egui::Button::new(label)).on_hover_text(&m.about).clicked() {
+                        let mut text = egui::RichText::new(label).size(15.0);
+                        if running.as_deref() == Some(m.name.as_str()) {
+                            text = text.color(egui::Color32::from_rgb(0xf5, 0xd7, 0x6e)).strong();   // the one running: gold
+                        }
+                        let b = egui::Button::new(text).wrap_mode(egui::TextWrapMode::Wrap).min_size(egui::vec2(ui.available_width() - 4.0, 26.0));
+                        if ui.add(b).on_hover_text(&m.about).clicked() {
                             if m.confirm { self.macro_ask = Some(m.clone()) } else { start = Some(m.clone()) }
                         }
                     }
+                    ui.add_space(24.0);
                 });
+                // more below: a fade over the bottom edge and a "more" mark, so a half-shown button reads as "scroll"
+                let more = out.content_size.y - out.state.offset.y - out.inner_rect.height();
+                if more > 4.0 {
+                    let r = out.inner_rect;
+                    let p = ui.painter_at(r);
+                    let steps = 12;
+                    for i in 0..steps {
+                        let y0 = r.bottom() - 48.0 + i as f32 * 4.0;
+                        let a = (i as f32 / steps as f32 * 230.0) as u8;
+                        p.rect_filled(egui::Rect::from_min_max(egui::pos2(r.left(), y0), egui::pos2(r.right() - 12.0, y0 + 4.0)), 0.0, egui::Color32::from_rgba_unmultiplied(27, 27, 27, a));
+                    }
+                    p.text(egui::pos2(r.center().x - 6.0, r.bottom() - 14.0), egui::Align2::CENTER_CENTER, tr("more below"),
+                        egui::FontId::proportional(13.0), egui::Color32::from_rgb(0xd9, 0xb4, 0x6a));
+                }
             });
         });
         if stop {
             if let Some(mut r) = self.macro_run.take() {
                 for c in r.stop() {
-                    send(&self.link, c);
+                    send(&self.link, &r.name, c);
                 }
                 shuttle::say("Stopped");
             }
@@ -3263,7 +3312,8 @@ impl App {
 
     /// For recording videos only: with FM1_DEMO=FILE set at start, commands written into FILE run (one a line), then
     /// the file goes: double, shimmer, leslie, floyd, sieve, studio, smooth (each switches), guitar K (picks guitar K),
-    /// effects / guitars / close (the drawers), mix N (the guitars' mix), press NAME, turn NAME N. Without FM1_DEMO: nothing.
+    /// effects / guitars / close (the drawers), mix N (the guitars' mix), press NAME, turn NAME N, macro NAME (or its
+    /// lesson number: macro 7), debug / back (the bug button's debugger, and back). Without FM1_DEMO: nothing.
     fn demo_commands(&mut self, ctx: &egui::Context) {
         static FILE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
         let Some(f) = FILE.get_or_init(|| std::env::var_os("FM1_DEMO").map(PathBuf::from)) else { return };
@@ -3274,7 +3324,7 @@ impl App {
             // press NAME (a button, as knobs::BUTTONS; never SAVE) / turn NAME N (a knob, as knobs::NAMES with no space:
             // KNOB1; N clicks, minus to the left): through the app, so it goes gold and is said (Speak on)
             let words: Vec<&str> = line.split_whitespace().collect();
-            if matches!(words.first(), Some(&"press") | Some(&"turn")) {
+            if matches!(words.first(), Some(&"press") | Some(&"turn") | Some(&"macro")) {
                 self.demo_q.push_back(line.to_string());   // (the pointer goes there first: demo_pointer)
                 continue;
             }
@@ -3292,6 +3342,8 @@ impl App {
                 (Some("effects"), _) => { self.effects_open = true; self.guitars_open = false; }
                 (Some("guitars"), _) => { self.guitars_open = true; self.effects_open = false; }
                 (Some("close"), _) => { self.guitars_open = false; self.effects_open = false; }
+                (Some("debug"), _) => { self.dbg_here = true; debug::set_on(true, ctx); }
+                (Some("back"), _) => { self.dbg_here = false; debug::set_on(self.dbg.open, ctx); }
                 _ => eprintln!("demo: what's {line:?}?"),
             }
         }
@@ -3306,8 +3358,8 @@ impl App {
                     let id = id as u8;
                     for l in self.link.iter() {
                         l.send_remote(&knobs::press(id, true), |p| p.press(id, true));
-                        l.send_remote(&knobs::press(id, false), |p| p.press(id, false));
                     }
+                    self.demo_release = Some((id, Instant::now()));   // (let go in demo_pointer)
                     announce::pressed(id);
                 }
                 return;
@@ -3330,6 +3382,16 @@ impl App {
 
     /// Filming: the pretend pointer glides to the next control in the queue, then it's clicked or turned (gold, said).
     fn demo_pointer(&mut self, ctx: &egui::Context) {
+        if let Some((id, at)) = self.demo_release {
+            if at.elapsed() >= Duration::from_millis(120) {
+                for l in self.link.iter() {
+                    l.send_remote(&knobs::press(id, false), |p| p.press(id, false));
+                }
+                self.demo_release = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(16));
+            }
+        }
         if self.demo_q.is_empty() && self.demo_busy.is_none() && self.demo_ptr.as_ref().is_none_or(|p| p.clicked.is_none_or(|c| c.elapsed() > Duration::from_secs(3))) {
             return;
         }
@@ -3345,6 +3407,20 @@ impl App {
                 self.demo_busy = None;
             }
         } else if let Some(line) = self.demo_q.pop_front() {
+            // `macro NAME`: the Macros panel opens and that macro runs (its presses glow and are said)
+            if let Some(name) = line.strip_prefix("macro ") {
+                let firmware = self.macro_firmware();
+                if let Some(m) = macros::for_firmware(&firmware).and_then(|f| f.macros.into_iter().find(|m| m.name.eq_ignore_ascii_case(name.trim()) || m.name.starts_with(&format!("{}.", name.trim())))) {
+                    self.macros_open = true;
+                    self.macro_ask = None;
+                    if self.macro_run.is_none() {
+                        self.macro_run = Some(macros::Run::new(&m, Instant::now()));
+                    }
+                } else {
+                    eprintln!("demo: no macro {name:?} for {firmware:?}");
+                }
+                return;
+            }
             let words: Vec<&str> = line.split_whitespace().collect();
             let id = match words[..] {
                 ["press", n] => knobs::BUTTONS.iter().position(|b| b.eq_ignore_ascii_case(n)).map(|i| i as u16),
@@ -4438,6 +4514,29 @@ fn figure_button(ui: &mut egui::Ui, area: Rect, simple: bool) -> bool {
     resp.clicked()
 }
 
+/// The bug button, under the figure button: the debugger in place of the Big Screen. True when clicked.
+fn bug_button(ui: &mut egui::Ui, area: Rect) -> bool {
+    let r = Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 64.0), vec2(46.0, 46.0));
+    let resp = ui.interact(r, ui.id().with("bug_button"), egui::Sense::click())
+        .on_hover_text(tr("The debugger: every message to and from the FM-1, decoded, macros traced step by step. Back with Esc"));
+    let p = ui.painter();
+    p.rect_filled(r, 12.0, if resp.hovered() { Color32::from_rgb(0x36, 0x38, 0x3f) } else { Color32::from_rgb(0x23, 0x25, 0x2a) });
+    p.rect_stroke(r, 12.0, egui::Stroke::new(1.5_f32, Color32::from_rgb(0xd9, 0xb4, 0x6a)), egui::StrokeKind::Inside);
+    let ink = Color32::from_rgb(0xf5, 0xd7, 0x6e);
+    let leg = egui::Stroke::new(2.0_f32, ink);
+    let c = r.center() + vec2(0.0, 3.0);
+    for dy in [-5.0, 1.0, 7.0] {                                                     // six legs
+        p.line_segment([c + vec2(-6.0, dy), c + vec2(-13.0, dy - 3.0)], leg);
+        p.line_segment([c + vec2(6.0, dy), c + vec2(13.0, dy - 3.0)], leg);
+    }
+    p.line_segment([c + vec2(-3.0, -12.0), c + vec2(-7.0, -18.0)], leg);            // antennae
+    p.line_segment([c + vec2(3.0, -12.0), c + vec2(7.0, -18.0)], leg);
+    p.circle_filled(c + vec2(0.0, -10.0), 4.5, ink);                                 // the head
+    p.add(egui::Shape::ellipse_filled(c + vec2(0.0, 1.5), vec2(7.0, 10.0), ink));    // the body
+    p.line_segment([c + vec2(0.0, -7.0), c + vec2(0.0, 11.0)], egui::Stroke::new(1.5_f32, Color32::from_rgb(0x23, 0x25, 0x2a)));
+    resp.clicked()
+}
+
 /// The wooden Big Screen's dark background, behind the knobs, the keys and the bar.
 const LID_BG: Color32 = Color32::from_rgb(0x0b, 0x0c, 0x0f);
 
@@ -4569,6 +4668,8 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
                 let mut s = shared.lock().unwrap();
                 // macOS can deliver several SysEx messages in one buffer: take them one by one.
                 for m in screen::messages(buffer) {
+                // the protocol analyzer (debugger on): a picture's checksum before and after, to count those that change nothing
+                let pic_sum = (debug::is_on() && debug::classify(debug::Dir::In, m).picture()).then(|| debug::sum(&s.screen.pixels));
                 match install::parse(m) {
                     Some((17, id)) if id.len() == 27 => {
                         s.identity = Some(String::from_utf8_lossy(&id).trim_end_matches('\0').to_string());
@@ -4663,7 +4764,10 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
                     if due && std::env::var("FM1_SHRUB_LOG").is_ok() {
                         eprintln!("shrub: identity {:?} button {:?}", s.identity, shrubpages::button(&s.screen.pixels));
                     }
-                    if due && s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o))) {
+                    if due && !s.shrub_seen && s.firmware.is_none() && shrubpages::button(&s.screen.pixels).is_some() {
+                        s.shrub_seen = true;
+                    }
+                    if due && (s.shrub_seen || s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o)))) {
                         s.shrub_looked = Some(Instant::now());
                         let btns = shrubpages::button(&s.screen.pixels).map_or(0u16, |id| 1 << id);
                         let l = knobs::Lights { btns, ..s.lights.unwrap_or_default() };
@@ -4698,6 +4802,9 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
                         ctx.request_repaint();
                     }
                     fm1base::Got::Nothing => {}
+                }
+                if let Some(h) = pic_sum {
+                    debug::picture_done(m, debug::sum(&s.screen.pixels) != h);
                 }
                 }
             },
@@ -5238,6 +5345,25 @@ impl eframe::App for App {
         // No FM-1 with the spyglass in this window: no panel over it, the spyglass goes on with the keyboard.
         self.dim_sync(ctx);
         self.clamp_sync(ctx);
+        // the bug button: the debugger takes this window, with a way back on top (Esc too)
+        if self.dbg_here {
+            egui::TopBottomPanel::top("dbg_back").frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(8)))
+                .show(ctx, |ui| {
+                    ui.horizontal(|ui| {
+                        let back = ui.add_sized([230.0, 38.0], egui::Button::new(egui::RichText::new(tr("◀ Back to the Big Screen")).size(18.0))).clicked();
+                        ui.add_space(12.0);
+                        ui.label(egui::RichText::new(tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log.")).size(15.0).color(Color32::from_gray(200)));
+                        if back || escape {
+                            self.dbg_here = false;
+                            debug::set_on(self.dbg.open, ctx);
+                        }
+                    });
+                });
+            if self.dbg_here {
+                self.debug_ui(ctx);
+                return;
+            }
+        }
         let no_fm1 = self.link.is_none() && self.install.is_none();
         let spyglass_alone = no_fm1 && self.glass_on && !self.glass_float;
         let showing_help = (need.is_some() || self.install.is_some()) && !spyglass_alone;
@@ -5514,6 +5640,10 @@ impl eframe::App for App {
                 if figure_button(ui, area, self.simple_view) {
                     self.simple_view = !self.simple_view;
                     self.store();
+                }
+                if bug_button(ui, area) {
+                    self.dbg_here = true;
+                    debug::set_on(true, ctx);
                 }
             }
         });

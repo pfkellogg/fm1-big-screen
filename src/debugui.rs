@@ -6,18 +6,19 @@ use crate::debug::{self, Breakpoint, Dir, Event, Kind, Step, What};
 use eframe::egui::{self, Color32, RichText};
 use std::time::Instant;
 
-// Two looks: black on white (the usual) or white on black (the switch at the top; remembered)
-static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+// Two looks: white on the Big Screen's near-black with its gold (the usual) or black on white (the switch at the top;
+// remembered)
+static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 fn dark() -> bool { DARK.load(std::sync::atomic::Ordering::Relaxed) }
 pub fn is_dark() -> bool { dark() }
 pub fn set_dark(on: bool) { DARK.store(on, std::sync::atomic::Ordering::Relaxed) }
 fn pick(light: (u8, u8, u8), dk: (u8, u8, u8)) -> Color32 { let (r, g, b) = if dark() { dk } else { light }; Color32::from_rgb(r, g, b) }
 fn ink() -> Color32 { pick((22, 24, 28), (236, 238, 242)) }
-fn paper() -> Color32 { pick((255, 255, 255), (14, 16, 20)) }
-fn amber() -> Color32 { pick((150, 82, 0), (255, 196, 60)) }      // highlights (yellow can't be read on white)
+fn paper() -> Color32 { pick((255, 255, 255), (0x16, 0x17, 0x1b)) }   // dark: the Big Screen's panels
+fn amber() -> Color32 { pick((150, 82, 0), (0xf5, 0xd7, 0x6e)) }      // highlights (yellow can't be read on white)
 fn grey() -> Color32 { pick((88, 98, 112), (150, 160, 175)) }
-fn line() -> Color32 { pick((214, 218, 224), (52, 58, 68)) }
-fn hilite() -> Color32 { pick((255, 238, 168), (92, 70, 0)) }    // behind what changed / where it stopped
+fn line() -> Color32 { pick((214, 218, 224), (0x36, 0x38, 0x3f)) }
+fn hilite() -> Color32 { pick((255, 238, 168), (0x4a, 0x3c, 0x10)) }    // behind what changed / where it stopped
 fn blue() -> Color32 { pick((25, 90, 180), (110, 170, 255)) }
 fn red() -> Color32 { pick((196, 36, 36), (210, 50, 50)) }
 fn green() -> Color32 { pick((18, 122, 58), (30, 140, 70)) }
@@ -50,6 +51,28 @@ pub struct DebugUi {
     send: String,
     send_to: String,
     note: String,
+    /// The protocol analyzer: the last look (when, the totals then, the screen then), the live line, and the screen
+    /// pixels changed since the debugger came on (looked at every 2 s).
+    an_prev: Option<(Instant, Totals, Vec<u16>)>,
+    an_line: String,
+    an_changed: u64,
+}
+
+/// The analyzer's totals: bytes and messages each way, the screen's pictures, and those that changed nothing.
+#[derive(Clone, Copy, Default)]
+struct Totals { out_bytes: u64, out_msgs: u64, in_bytes: u64, in_msgs: u64, pics: u64, pic_bytes: u64, same: u64, same_bytes: u64 }
+
+fn totals() -> Totals {
+    let mut t = Totals::default();
+    for (k, d, f) in debug::traffic() {
+        if d == Dir::Out { t.out_bytes += f.bytes; t.out_msgs += f.msgs } else { t.in_bytes += f.bytes; t.in_msgs += f.msgs }
+        if d == Dir::In && k.picture() { t.pics += f.msgs; t.pic_bytes += f.bytes; t.same += f.same; t.same_bytes += f.same_bytes }
+    }
+    t
+}
+
+fn kb(b: u64) -> String {
+    if b >= 10_240 { format!("{:.0} KB", b as f64 / 1024.0) } else if b >= 1024 { format!("{:.1} KB", b as f64 / 1024.0) } else { format!("{b} B") }
 }
 
 impl Default for DebugUi {
@@ -58,6 +81,7 @@ impl Default for DebugUi {
             open: false, pick: 0, pattern: "F0 7D 46 53 ??".into(), port: String::new(), dir: 0, skip: String::new(), log_only: false,
             selected: None, hide_pictures: true, filter: String::new(), follow: true, before: vec![], at_stop: vec![], shown_stop: None, now_state: vec![],
             send: "F0 7D 46 4C 01 F7".into(), send_to: String::new(), note: String::new(),
+            an_prev: None, an_line: String::new(), an_changed: 0,
         }
     }
 }
@@ -104,6 +128,100 @@ impl crate::App {
         v
     }
 
+    /// Every 2 s: the analyzer's line from what changed since the last look.
+    fn analyze(&mut self) {
+        let now = totals();
+        let px = self.shared.lock().unwrap().screen.pixels.clone();
+        let due = self.dbg.an_prev.as_ref().is_none_or(|(at, _, _)| at.elapsed().as_secs_f32() >= 2.0);
+        if !due {
+            return;
+        }
+        if let Some((at, was, old)) = self.dbg.an_prev.take() {
+            let secs = at.elapsed().as_secs_f64().max(0.1);
+            let changed = if old.len() == px.len() { old.iter().zip(&px).filter(|(a, b)| a != b).count() as u64 } else { px.len() as u64 };
+            self.dbg.an_changed += changed;
+            let (o, i) = (now.out_bytes - was.out_bytes, now.in_bytes - was.in_bytes);
+            let (pics, same) = (now.pics - was.pics, now.same - was.same);
+            let pct = if px.is_empty() { 0.0 } else { 100.0 * changed as f64 / px.len() as f64 };
+            let per = if changed > 0 { format!("{:.1} B per changed pixel", (now.pic_bytes - was.pic_bytes) as f64 / changed as f64) } else if pics > 0 { "screen still: every picture byte unneeded".into() } else { "screen still".into() };
+            self.dbg.an_line = format!("ANALYZER {:.0} s · to FM-1 {}/s · from FM-1 {}/s · {} pictures, {} changed nothing ({} same checksum) · screen changed {:.1}% · {}",
+                secs, kb((o as f64 / secs) as u64), kb((i as f64 / secs) as u64), pics, same, kb(now.same_bytes - was.same_bytes), pct, per);
+        } else {
+            self.dbg.an_line = "ANALYZER: measuring (a look every 2 s)…".into();
+        }
+        self.dbg.an_prev = Some((Instant::now(), now, px));
+    }
+
+    /// The analyzer's table: each kind of message each way, its bytes and share, and for the screen's pictures what
+    /// changed nothing; then the totals, and a report to copy.
+    fn analyzer_table(&mut self, ui: &mut egui::Ui) {
+        let flows = debug::traffic();
+        let t = totals();
+        let all = (t.out_bytes + t.in_bytes).max(1);
+        let mut report = String::from("FM-1 protocol analyzer\nkind\tway\tmessages\tbytes\tshare\tchanged nothing\twasted\n");
+        egui::Grid::new("dbg_analyzer").striped(true).spacing([10.0, 3.0]).show(ui, |ui| {
+            for h in ["Kind", "Way", "Msgs", "Bytes", "Share", "No change"] {
+                ui.label(RichText::new(h).color(grey()).size(12.0));
+            }
+            ui.end_row();
+            for (k, d, f) in &flows {
+                let way = if *d == Dir::In { "from" } else { "to" };
+                let share = 100.0 * f.bytes as f64 / all as f64;
+                let nochange = if *d == Dir::In && k.picture() { format!("{} ({})", f.same, kb(f.same_bytes)) } else { "".into() };
+                ui.label(k.name());
+                ui.label(way);
+                ui.label(f.msgs.to_string());
+                ui.label(kb(f.bytes));
+                ui.label(format!("{share:.0}%"));
+                ui.label(RichText::new(&nochange).color(if f.same > 0 { amber() } else { ink() }));
+                ui.end_row();
+                report += &format!("{}\t{}\t{}\t{}\t{:.1}%\t{}\t{}\n", k.name(), way, f.msgs, f.bytes, share, if *d == Dir::In && k.picture() { f.same.to_string() } else { String::new() }, if *d == Dir::In && k.picture() { f.same_bytes.to_string() } else { String::new() });
+            }
+        });
+        ui.add_space(4.0);
+        let waste = if t.pic_bytes > 0 { 100.0 * t.same_bytes as f64 / t.pic_bytes as f64 } else { 0.0 };
+        let per = if self.dbg.an_changed > 0 { format!("{:.1} bytes of pictures per changed pixel", t.pic_bytes as f64 / self.dbg.an_changed as f64) } else { "no screen change seen yet".into() };
+        let sum = format!("To the FM-1: {} in {} messages. From it: {} in {} messages.\nScreen pictures: {} in {}; {} of them ({:.0}% of their bytes) changed nothing.\n{}.",
+            kb(t.out_bytes), t.out_msgs, kb(t.in_bytes), t.in_msgs, t.pics, kb(t.pic_bytes), t.same, waste, per);
+        ui.label(RichText::new(&sum).color(ink()).size(13.0));
+        report += &format!("\n{sum}\n{}\n", self.dbg.an_line);
+        // what to do about it: the screen from what was measured; flash, pool and sounds through FM-1 Squeeze
+        ui.add_space(6.0);
+        ui.label(RichText::new("Suggestions").strong().color(amber()));
+        let mut tips: Vec<String> = Vec::new();
+        if t.same > 0 {
+            tips.push(format!("Screen: {} of the {} picture bytes ({waste:.0}%) changed nothing. A firmware that sends a row only when its checksum changed would save that.", kb(t.same_bytes), kb(t.pic_bytes)));
+        } else if t.pics > 0 {
+            tips.push("Screen: every picture so far changed something. Nothing to save here.".into());
+        }
+        tips.push("Flash, RAM pool and sounds: this app sees only the MIDI messages, not inside the firmware. Run FM-1 Squeeze on the firmware's folder: it shows how full the code space (about 560 KB), the RAM (96 KB) and the pool (336 KB) are, and what's biggest in them, such as sound tables and samples.".into());
+        tips.push("Public builds don't need the developer stuff: USB serial console, debug stats, crash history. The player never sees them. FM-1 Squeeze turns them off, compiles for size (the sound engine untouched) and stops at the first build that fits.".into());
+        for tip in &tips {
+            ui.add(egui::Label::new(RichText::new(format!("• {tip}")).color(ink()).size(13.0)).wrap());
+            report += &format!("- {tip}\n");
+        }
+        report += "FM-1 Squeeze: https://aikellogg.com/#/squeeze · python3 fm1squeeze.py report .\n";
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Copy the Squeeze command").on_hover_text("python3 fm1squeeze.py report .  (run it in the firmware's folder)").clicked() {
+                ui.ctx().copy_text("python3 fm1squeeze.py report .".into());
+            }
+            ui.hyperlink_to("Squeeze guide", "https://aikellogg.com/#/squeeze");
+            ui.hyperlink_to("Video: FM-1 Squeeze, Two Ways", "https://youtu.be/FVoRWq0BM4E");
+        });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui.button("Copy report").on_hover_text("The table and totals as text, to paste anywhere").clicked() {
+                ui.ctx().copy_text(report);
+            }
+            if ui.button("Start again").on_hover_text("Clears the counts (and the log)").clicked() {
+                debug::clear_log();
+                self.dbg.an_prev = None;
+                self.dbg.an_changed = 0;
+            }
+        });
+    }
+
+    #[cfg_attr(not(feature = "debugger"), allow(dead_code))]
     pub fn debug_window(&mut self, ctx: &egui::Context) {
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND | egui::Modifiers::SHIFT, egui::Key::D)) {
             self.dbg.open = !self.dbg.open;
@@ -123,7 +241,7 @@ impl crate::App {
         });
     }
 
-    fn debug_ui(&mut self, ctx: &egui::Context) {
+    pub(crate) fn debug_ui(&mut self, ctx: &egui::Context) {
         let stop = debug::stopped();
 
         // a new stop: keep what the state was at the last one, to show what changed
@@ -206,10 +324,15 @@ impl crate::App {
                     ui.add(egui::Label::new(RichText::new(t).color(grey()).size(12.0)).wrap());
                 }
             }
+            // the protocol analyzer's live line: the last 2 s, the screen's checksum telling what changed
+            self.analyze();
+            ui.add(egui::Label::new(RichText::new(&self.dbg.an_line).monospace().color(amber()).size(13.0)).wrap())
+                .on_hover_text("Protocol analyzer: bytes each way in the last 2 s, the screen pictures that changed nothing (their checksum the same before and after), and how much of the screen changed for the bytes it took");
             ui.add_space(4.0);
         });
 
         egui::SidePanel::left("dbg_bps").resizable(true).default_width(340.0).frame(panel()).show(ctx, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {   // (the analyzer can be long)
             compact(ui);
             ui.heading("Breakpoints");
             ui.horizontal_wrapped(|ui| {
@@ -282,6 +405,9 @@ impl crate::App {
                 ui.add(egui::Label::new(RichText::new(&self.dbg.note).color(amber())).wrap());
             }
             ui.separator();
+            egui::CollapsingHeader::new(RichText::new("Protocol analyzer").strong()).default_open(true).show(ui, |ui| {
+                self.analyzer_table(ui);
+            });
             ui.collapsing("How many of each", |ui| {
                 egui::Grid::new("dbg_counts").striped(true).show(ui, |ui| {
                     for (k, n) in debug::counts() {
@@ -291,6 +417,7 @@ impl crate::App {
                     }
                 });
             });
+        });
         });
 
         // the log, at the bottom

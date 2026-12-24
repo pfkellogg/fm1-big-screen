@@ -236,10 +236,47 @@ struct Inner {
     /// The stopped message's id, and what to do with it once released (true: skip it).
     released: Option<(u64, bool)>,
     counts: HashMap<Kind, u64>,
+    /// The protocol analyzer (`traffic`): per kind and way, its messages and bytes, and of the screen's pictures how
+    /// many (and how many bytes) changed nothing on the screen (the same checksum before and after).
+    traffic: HashMap<(Kind, Dir), Flow>,
     ctx: Option<egui::Context>,
     last_by_port: HashMap<(String, Kind), f64>,
     /// ports the app has said hello to, not yet answered
     awaiting: std::collections::HashSet<String>,
+}
+
+/// One kind of message, one way, in the protocol analyzer.
+#[derive(Clone, Copy, Default, Debug)]
+pub struct Flow {
+    pub msgs: u64,
+    pub bytes: u64,
+    /// screen pictures that changed nothing (checksum the same), and their bytes: what an optimisation could save
+    pub same: u64,
+    pub same_bytes: u64,
+}
+
+/// Every kind of message each way so far (since the debugger came on or Clear), biggest first.
+pub fn traffic() -> Vec<(Kind, Dir, Flow)> {
+    let g = DBG.0.lock().unwrap();
+    let mut v: Vec<_> = g.traffic.iter().map(|((k, d), f)| (*k, *d, *f)).collect();
+    v.sort_by(|a, b| b.2.bytes.cmp(&a.2.bytes));
+    v
+}
+
+/// The screen's checksum (FNV-1a over its pixels): the same sum, the same picture.
+pub fn sum(pixels: &[u16]) -> u64 {
+    pixels.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, p| (h ^ *p as u64).wrapping_mul(0x0100_0000_01b3))
+}
+
+/// A screen picture from the FM-1 was drawn: did it change the screen? (its checksum before and after)
+pub fn picture_done(m: &[u8], changed: bool) {
+    if !ON.load(Ordering::Relaxed) || changed {
+        return;
+    }
+    let mut g = DBG.0.lock().unwrap();
+    let f = g.traffic.entry((classify(Dir::In, m), Dir::In)).or_default();
+    f.same += 1;
+    f.same_bytes += m.len() as u64;
 }
 
 /// Turn the debugger on (its window is open) or off (every stopped thread goes on at once).
@@ -263,6 +300,13 @@ pub fn is_on() -> bool {
 
 /// Every message, before the app acts on it (In) or sends it (Out). `may_stop`: false on the UI thread.
 /// Returns false when the message is to be skipped (the debugger's Skip).
+/// What's sending now, when it's more than its thread says (a macro's step: "macro 7. The filter: press EDIT"): its
+/// messages are marked with it in the log, so a macro can be traced step by step. Set before sending, None after.
+static LABEL: Mutex<Option<String>> = Mutex::new(None);
+pub fn label(what: Option<String>) {
+    *LABEL.lock().unwrap() = what;
+}
+
 pub fn check(port: &str, dir: Dir, bytes: &[u8], thread: &'static str, may_stop: bool) -> bool {
     if !ON.load(Ordering::Relaxed) {
         return true;
@@ -273,13 +317,18 @@ pub fn check(port: &str, dir: Dir, bytes: &[u8], thread: &'static str, may_stop:
     let id = g.next;
     g.next += 1;
     let t = T0.elapsed().as_secs_f64();
-    let mut ev = Event { id, t, port: port.to_string(), dir, kind, len: bytes.len(), bytes: bytes[..bytes.len().min(KEEP_BYTES)].to_vec(), mark: None, answers_hello: false };
+    let mut ev = Event { id, t, port: port.to_string(), dir, kind, len: bytes.len(), bytes: bytes[..bytes.len().min(KEEP_BYTES)].to_vec(), mark: LABEL.lock().unwrap().clone(), answers_hello: false };
     if dir == Dir::Out && matches!(kind, Kind::HelloV1 | Kind::HelloV2 | Kind::BaseRequest) {
         g.awaiting.insert(port.to_string());
     } else if dir == Dir::In && g.awaiting.remove(port) {
         ev.answers_hello = true;
     }
     *g.counts.entry(kind).or_default() += 1;
+    {
+        let f = g.traffic.entry((kind, dir)).or_default();
+        f.msgs += 1;
+        f.bytes += bytes.len() as u64;
+    }
     // the breakpoints and the step
     let mut why = None;
     for bp in g.bps.iter_mut() {
@@ -381,6 +430,7 @@ pub fn clear_log() {
     let mut g = DBG.0.lock().unwrap();
     g.log.clear();
     g.counts.clear();
+    g.traffic.clear();
 }
 
 /// The log as text: every line, oldest first.
@@ -410,7 +460,9 @@ fn note(n: u8) -> String {
     format!("{}{} ({n})", NOTE[n as usize % 12], n as i32 / 12 - 1)
 }
 const ENC: [&str; 7] = ["SELECT", "ALGORITHM", "KNOB 1", "KNOB 2", "KNOB 3", "KNOB 4", "PRESETS"];
-const BTN: [&str; 14] = ["FX", "SEL", "ENV", "LFO", "EDIT", "GLOBAL", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT-", "OCT+"];
+/// Big Screen v1 press ids (F0 7D 'F' 'S' 07 id): the same order as the app sends them (knobs::BUTTONS), OCT- first.
+/// (fm1-base's remote numbers its buttons FX first: that is its own message, not this one.)
+const BTN: [&str; 14] = crate::knobs::BUTTONS;
 fn s7(b: u8) -> i32 {
     if b & 64 != 0 { b as i32 - 128 } else { b as i32 }
 }
@@ -668,5 +720,13 @@ mod tests {
         assert!(t.join().unwrap());
         with_breakpoints(|b| b.clear());
         set_on(false, &ctx);
+    }
+
+    #[test]
+    fn a_v1_press_is_named_in_the_v1_order() {
+        let (_, f) = decode(Dir::Out, &[0xF0, 0x7D, b'F', b'S', 0x07, 12, 1, 0xF7]);
+        assert!(f.iter().any(|(k, v)| k == "button" && v == "PLAY"), "{f:?}");
+        let (_, f) = decode(Dir::Out, &[0xF0, 0x7D, b'F', b'S', 0x07, 0, 1, 0xF7]);
+        assert!(f.iter().any(|(k, v)| k == "button" && v == "OCT-"), "{f:?}");
     }
 }

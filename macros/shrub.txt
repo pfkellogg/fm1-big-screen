@@ -1,0 +1,194 @@
+# SHRUB (Steve Duda / Xfer Records) on the FM-1, one macro for each lesson of the FM-1 Academy SHRUB course
+# (aikellogg.com/#/shrub-course), named as the lesson is. Pages from SHRUB V2.73. Each macro starts from HOME,
+# because SHRUB's ENV / LFO / FX buttons open the page used last. Knob turns go back where they were.
+# Three jobs: Learn (one per lesson), Play and Perform. No macro saves anything: SAVE is never pressed.
+family	SHRUB
+match	SHRUB
+group	Learn: lessons 1 to 4
+macro	1. Wavetables, Steve Duda, Serum and SHRUB	safe	OSC A, then KNOB 1 (WT POS) moves through the wavetable and back. Hold a key to hear it.
+  tap HOME
+  tap EDIT
+  wait 1200
+  turn KNOB 1 6
+  wait 900
+  turn KNOB 1 -6
+macro	2. Get SHRUB on your FM-1	safe	GLO twice: the GLOBAL page, where INFO shows the SHRUB version.
+  tap HOME
+  tap GLO
+  wait 1200
+  tap GLO
+macro	3. Find your way around	safe	A tour of every page: OSC A, OSC B, SUB/NOISE, FILTER, envelopes, LFOs, effects, scale, voicing, global, and HOME again.
+  tap HOME
+  wait 1500
+  tap EDIT
+  wait 1500
+  tap EDIT
+  wait 1500
+  tap EDIT
+  wait 1500
+  tap EDIT
+  wait 1500
+  tap HOME
+  tap ENV
+  wait 1500
+  tap HOME
+  tap LFO
+  wait 1500
+  tap HOME
+  tap FX
+  wait 1500
+  tap SEL
+  wait 1500
+  tap HOME
+  tap GLO
+  wait 1500
+  tap GLO
+  wait 1500
+  tap HOME
+macro	4. Presets, macros, favorites and saving	safe	HOME, then HOME again: the four MACRO knobs. KNOB 1 (MACRO 1) turns and comes back.
+  tap HOME
+  wait 800
+  tap HOME
+  wait 1200
+  turn KNOB 1 6
+  wait 900
+  turn KNOB 1 -6
+group	Learn: lessons 5 to 7
+macro	5. Oscillators and wavetables	safe	OSC A, then OSC B: EDIT once, then EDIT again.
+  tap HOME
+  tap EDIT
+  wait 1800
+  tap EDIT
+macro	6. Sub, noise and the 303 bass voice	safe	EDIT three times: the SUB/NOISE page.
+  tap HOME
+  tap EDIT
+  tap EDIT
+  tap EDIT
+macro	7. The filter	safe	EDIT four times: the FILTER page. KNOB 1 (CUTOFF) closes and opens again. Hold a key to hear it.
+  tap HOME
+  tap EDIT
+  tap EDIT
+  tap EDIT
+  tap EDIT
+  wait 1200
+  turn KNOB 1 -6
+  wait 900
+  turn KNOB 1 6
+group	Learn: lessons 8 to 10
+macro	8. Envelopes	safe	ENV: ENV 1, the amp envelope. ENV again shows ENV 2.
+  tap HOME
+  tap ENV
+  wait 1800
+  tap ENV
+macro	9. LFOs, chaos and the mod matrix	safe	LFO: the LFO pages, one press each.
+  tap HOME
+  tap LFO
+  wait 1800
+  tap LFO
+macro	10. The effects rack and bus routing	safe	FX: the FX RACK, its seven slots.
+  tap HOME
+  tap FX
+group	Learn: lesson 11
+macro	11. Voicing and global settings	safe	GLO once for VOICING (MONO, LEGATO, GLIDE, ALWAYS), then GLO again for GLOBAL.
+  tap HOME
+  tap GLO
+  wait 1800
+  tap GLO
+group	Learn: lessons 12 to 14
+macro	12. Scales, chords and the arp	safe	SEL: the scale page. Then ARP: the arp page.
+  tap HOME
+  tap SEL
+  wait 1800
+  tap HOME
+  tap ARP
+macro	13. The motion sequencer	safe	SEQ: the motion sequencer's lanes.
+  tap HOME
+  tap SEQ
+macro	14. The drum machine	safe	The drum machine: hold SEQ, press HOME.
+  tap HOME
+  hold SEQ
+  tap HOME
+  release SEQ
+group	Learn: lessons 15 and 16
+macro	15. MIDI, the web editor and Serum	safe	GLO twice: GLOBAL, where the MIDI settings are (MIDI OUT, CC, PROGRAM).
+  tap HOME
+  tap GLO
+  wait 1200
+  tap GLO
+macro	16. Going bigger: FM-1 Big Screen and Serum 2	safe	HOME: the page the Big Screen shows biggest, the preset and its four knobs.
+  tap HOME
+group	Play
+macro	Play or stop	safe	PLAY: starts the sequencer and drums, or stops them.
+  tap PLAY
+macro	Arp on or off	safe	ARP opens the arp, ARP again turns it on or off. Hold a chord.
+  tap HOME
+  tap ARP
+  wait 600
+  tap ARP
+macro	Drums	safe	The drum machine: hold SEQ, press HOME. The white keys switch steps on and off.
+  tap HOME
+  hold SEQ
+  tap HOME
+  release SEQ
+macro	Live drum pads	safe	SEQ + HOME twice: the middle octave plays the drums live.
+  tap HOME
+  hold SEQ
+  tap HOME
+  release SEQ
+  wait 600
+  hold SEQ
+  tap HOME
+  release SEQ
+macro	Octave down	safe	OCT-: the keys play one octave lower.
+  tap OCT-
+macro	Octave up	safe	OCT+: the keys play one octave higher.
+  tap OCT+
+group	Perform
+macro	Filter sweep	safe	The FILTER page, then CUTOFF closes slowly and opens again. Hold a chord while it runs.
+  tap HOME
+  tap EDIT
+  tap EDIT
+  tap EDIT
+  tap EDIT
+  wait 600
+  turn KNOB 1 -2
+  wait 150
+  turn KNOB 1 -2
+  wait 150
+  turn KNOB 1 -2
+  wait 150
+  turn KNOB 1 -2
+  wait 400
+  turn KNOB 1 2
+  wait 150
+  turn KNOB 1 2
+  wait 150
+  turn KNOB 1 2
+  wait 150
+  turn KNOB 1 2
+macro	Macro 1 rise	safe	The MACRO knobs, then MACRO 1 rises slowly and falls back. Hold a chord while it runs.
+  tap HOME
+  tap HOME
+  wait 600
+  turn KNOB 1 2
+  wait 150
+  turn KNOB 1 2
+  wait 150
+  turn KNOB 1 2
+  wait 150
+  turn KNOB 1 2
+  wait 400
+  turn KNOB 1 -2
+  wait 150
+  turn KNOB 1 -2
+  wait 150
+  turn KNOB 1 -2
+  wait 150
+  turn KNOB 1 -2
+macro	Start the beat	safe	Drums, then PLAY: the beat starts. Run Play or stop to stop it.
+  tap HOME
+  hold SEQ
+  tap HOME
+  release SEQ
+  wait 400
+  tap PLAY

@@ -14,7 +14,7 @@
 //! and when a macro is stopped.
 use std::time::{Duration, Instant};
 
-const FILES: [(&str, &str); 1] = [("sloop", include_str!("../macros/sloop.txt"))];
+const FILES: [(&str, &str); 2] = [("sloop", include_str!("../macros/sloop.txt")), ("shrub", include_str!("../macros/shrub.txt"))];
 /// A tap: down this long, then this long before the next step.
 const DOWN: Duration = Duration::from_millis(120);
 const GAP: Duration = Duration::from_millis(160);

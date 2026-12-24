@@ -50,6 +50,14 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.3: lesson macros for SHRUB, and a debugger under the bug
+
+- **Macros for SHRUB, one for each lesson:** the Macros panel now has SHRUB's macros, named like the 16 lessons of FM-1 Academy's SHRUB course ("7. The filter", "3. Find your way around"), in three kinds: **Learn** (one per lesson), **Play** (play or stop, arp on or off, drums, live drum pads, octave down and up) and **Perform** (a filter sweep, a macro rise, start the beat). One click does the presses: each one glows gold, and with Speak on it's said out loud. No macro ever presses SAVE, and the knobs a macro turns go back where they were.
+- **The Macros panel never looks cut off:** a solid scroll bar, and "more below" over the last button when there's more to scroll.
+- **The bug button** (under the person button, top right): the debugger takes the window, with every message between the app and the FM-1 decoded, breakpoints, and the app's state. Macros are traced: each step shows in the log as "macro 7. The filter: press EDIT". Back with **Back to the Big Screen** or Esc. Dark, like the Big Screen (Light is one click away).
+- **A protocol analyzer**, in the debugger: the bytes each way, each kind of message's share, and a check sum of the screen before and after every picture, so you see how many pictures changed nothing (on SHRUB V2.73, more than half of the screen's bytes), how many bytes each changed pixel took, and suggestions: send a row only when it changed, and for flash, RAM, the pool and sounds, our free [FM-1 Squeeze](https://aikellogg.com/#/squeeze) (developer-only parts, like the USB serial console, debug stats and crash history, aren't needed in a public build: the player never sees them). **Copy report** puts it all in text.
+- **SHRUB found without asking:** SHRUB doesn't always say its name, so the app knows it by its pages, and its button lights and macros work from the first page.
+
 ### New in 1.4.2: room for two keyboards' sliders
 
 - With two keyboards, the one on the right sits under the FM-1's buttons. When it's tight there, its little screen ("Ready") steps aside, so its Volume, Pitch and Mod sliders keep their height.
