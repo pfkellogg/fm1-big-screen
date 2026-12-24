@@ -421,9 +421,13 @@ pub fn lights_part(ui: &mut egui::Ui, l: Lights, played: u32, seen: bool, clampe
         let dim = l.glow_btns >> id & 1 == 1;
         // Volume Clamping on: the FM-1's PLAY glows with its red LED (volclamp.rs); here too
         let red = clamped && id == PLAY_ID && !on;
-        p.rect_filled(r, 6.0, if red { CLAMP_RED } else if on { glow } else if dim { soft_btn } else { Color32::from_gray(if matches!(part, Part::Buttons(..)) { 62 } else { 45 }) });
+        // flat, as SHRUB draws its buttons: nearly square, a dark fill just above the panel's, a thin outline
+        p.rect_filled(r, 2.0, if red { CLAMP_RED } else if on { glow } else if dim { soft_btn } else { Color32::from_rgb(0x26, 0x28, 0x2d) });
+        if !on && !red {
+            p.rect_stroke(r, 2.0, Stroke::new(1.0_f32, Color32::from_rgb(0x4a, 0x4d, 0x55)), egui::StrokeKind::Inside);
+        }
         p.text(r.center(), Align2::CENTER_CENTER, BUTTONS[id], FontId::proportional((bh * 0.42).clamp(10.0, 17.0).min((r.width() * 0.3).max(12.5))),
-            if on { Color32::BLACK } else if red { Color32::WHITE } else { Color32::from_gray(170) });
+            if on { Color32::BLACK } else if red { Color32::WHITE } else { Color32::from_gray(200) });
     }
     if matches!(part, Part::Buttons(..)) {
         finish(ui, held, now_held, mine, press, taps.is_empty());
