@@ -50,6 +50,10 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.2: room for two keyboards' sliders
+
+- With two keyboards, the one on the right sits under the FM-1's buttons. When it's tight there, its little screen ("Ready") steps aside, so its Volume, Pitch and Mod sliders keep their height.
+
 ### New in 1.4.1: laid out like the real FM-1, with a bigger screen
 
 - **As on the real FM-1:** MASTER, SELECT, PRESETS and ALGORITHM two by two left of the screen, with OCT- and OCT+ under them; KNOB 1 to 4 two by two on the right, with the twelve buttons under them in a rounded box, two rows of six. The piano keys sit alone under the screen, in their own rounded bed.
