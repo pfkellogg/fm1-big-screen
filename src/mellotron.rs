@@ -366,6 +366,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Strings and voices", &["strings", "crystalstrings", "violin", "choir", "glasschoir", "sitar"]),
     ("Brass", &["trumpet", "flugelhorn", "brass", "frenchhorn"]),
     ("Woodwinds", &["flute", "altoflute", "bassflute", "contrabassflute", "lowflutes", "shakuhachi", "altosax", "clarinet", "oboe", "coranglais", "bassoon", "harmonica"]),
+    ("Basses", &["modelbass", "funkbass", "subbass", "squelchbass", "growlbass", "pulsebass", "rubberbass", "fatbass"]),
 ];
 
 /// A sound's name as people read it: "shakuhachi" -> "Shakuhachi", "altosax" -> "Alto Sax".
@@ -391,6 +392,15 @@ pub fn pretty(id: &str) -> String {
         "contrabassflute" => return "Contrabass Flute".into(),
         "lowflutes" => return "Low Flutes".into(),
         "coranglais" => return "Cor Anglais".into(),
+        "modelbass" => return "Model Bass".into(),
+        "funkbass" => return "Funk Pluck".into(),
+        "subbass" => return "Sub Bass".into(),
+        "squelchbass" => return "Squelch Bass".into(),
+        "growlbass" => return "Growl Bass".into(),
+        "pulsebass" => return "Pulse Bass".into(),
+        "rubberbass" => return "Rubber Bass".into(),
+        "fatbass" => return "Fat Bass".into(),
+        "tajmahal" => return "Taj Mahal Flute".into(),
         "rich" => return "Rich".into(),
         _ => {}
     }

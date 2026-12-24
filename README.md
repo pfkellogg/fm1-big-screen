@@ -50,6 +50,13 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.5: six woodwinds and eight synth basses in the Sound menu
+
+- **Six woodwinds** (Sound › Get sounds…, then under **Woodwinds**): Alto Flute, Bass Flute, Contrabass Flute, **Low Flutes** (the three big flutes an octave apart on every key, for deep, dark chords), Cor Anglais and Bassoon. Made from scratch by a program, not one recording. Video: [6 New Woodwinds](https://youtu.be/8VSDkwWfaUw).
+- **Eight synth basses** (under the new **Basses**): Model Bass, Funk Pluck, Sub Bass, Squelch Bass, Growl Bass, Pulse Bass, Rubber Bass and Fat Bass: the classic recipe, up to three oscillators into a Moog-style ladder filter, made from scratch. Set the FM-1 an octave or two down to play them where a bass lives.
+- Each shows by its own name in the Sound menu. The sounds download in any version (they come from the online list); this version puts them in their families with proper names.
+- Also on Android **1.7.7**, and playable with no app at [aikellogg.com/#/play](https://aikellogg.com/#/play).
+
 ### New in 1.4.4: the Juno Chorus
 
 - **Juno Chorus** (Studio Effects, or press **J**): the famous stereo chorus of the Roland Juno-60 synthesizer (1982), on the FM-1's own sound, with any firmware. The Juno-60's three buttons: **I** (slow and wide), **II** (faster and deeper) and **I+II** (a quick shimmer). **Mix** sets how much chorus you hear and **Dry** how much of the plain sound; **Reset** goes back. It hears the FM-1's sound over its USB cable and plays it in stereo from the computer, so plug the FM-1 in with USB. Best: turn the FM-1's own volume down and listen to the computer alone. Kept for next time.
@@ -342,16 +349,16 @@ open FM-1 Big Screen.
 
 **On Android:** see [FM-1 Big Screen + Spyglass](https://github.com/pfkellogg/fm1-big-screen-android).
 
-## The sounds (25, and Rich)
+## The sounds (40, and Rich)
 
-**Sound › Get sounds…** lists every sound, each to download on its own, or **Get all** flute, strings, choir, shakuhachi, flugelhorn, trumpet, violin, brass, sitar, French horn, harmonica, alto sax, clarinet, oboe, accordion, vibraphone, triangle, Tibetan bells (tingsha) and Triangle Bells (FM: the triangle frequency-modulated by the Tibetan bells), and five more FM sounds: FM Electric Piano, FM Tubular Bells, Glass Choir (the choir modulated by the Tibetan bells), Crystal Strings (the strings by the vibraphone) and Glass Harmonica (the flute by the vibraphone), all
+**Sound › Get sounds…** lists every sound, each to download on its own, or **Get all** flute, strings, choir, shakuhachi, flugelhorn, trumpet, violin, brass, sitar, French horn, harmonica, alto sax, clarinet, oboe, accordion, vibraphone, triangle, Tibetan bells (tingsha) and Triangle Bells (FM: the triangle frequency-modulated by the Tibetan bells), five more FM sounds: FM Electric Piano, FM Tubular Bells, Glass Choir (the choir modulated by the Tibetan bells), Crystal Strings (the strings by the vibraphone) and Glass Harmonica (the flute by the vibraphone), the Taj Mahal Flute, six woodwinds (Alto Flute, Bass Flute, Contrabass Flute, Low Flutes: the three big flutes an octave apart, Cor Anglais and Bassoon) and eight analog-style synth basses (Model Bass, Funk Pluck, Sub Bass, Squelch Bass, Growl Bass, Pulse Bass, Rubber Bass, Fat Bass: up to three oscillators into a Moog-style ladder filter; play them with the FM-1 an octave or two down), all
 Mellotron-style tape sounds made from scratch by programs (no recordings: free to use in your own music), the **AIK Grand Piano**
 (made from the [Salamander Grand Piano](https://github.com/sfzinstruments/SalamanderGrandPiano), a Yamaha C5 recorded by Alexander Holm,
 CC-BY 3.0), and **Rich**
 (GeneralUser GS by S. Christian Collins, from our own copy).
 
-**Or download them in a browser:** each sound's zip, or [everything in one file](https://github.com/pfkellogg/fm1-big-screen-android/releases/download/sounds-5/fm1-big-screen-sounds.zip)
-(about 190 MB). From 1.3.31 FM-1 Big Screen finds them in your **Downloads** folder by itself when it starts (and when
+**Or download them in a browser:** each sound's zip, or [everything in one file](https://github.com/pfkellogg/fm1-big-screen-android/releases/download/sounds-7/fm1-big-screen-sounds.zip)
+(about 350 MB). From 1.3.31 FM-1 Big Screen finds them in your **Downloads** folder by itself when it starts (and when
 you open Get sounds…) and adds them to the Sound menu: nothing to unzip.
 
 **Or play them with no app at all:** [aikellogg.com/#/play](https://aikellogg.com/#/play): plug in the FM-1, click Connect
