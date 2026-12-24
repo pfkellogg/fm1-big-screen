@@ -136,6 +136,8 @@
   "It says it is \"{}\". It's fine to keep using it, and nothing needs changing. This firmware doesn't send its screen, so it can't show here.": "「{}」と名乗っています。そのまま使っても大丈夫で、何も変える必要はありません。このファームウェアは画面を送らないので、ここには表示できません。",
   "It's fine to keep using it. But the regular {} doesn't send its screen, so it can't show here: FM-1 Big Screen needs the Big Screen version of the firmware on the FM-1.": "そのまま使っても大丈夫です。ただし通常の{}は画面を送らないので、ここには表示できません: FM-1 Big ScreenにはFM-1にBig Screen版のファームウェアが必要です。",
   "Its screen shows here, and your keyboard plays it": "画面がここに表示され、キーボードで演奏できます",
+  "Juno Chorus off": "Juno Chorus オフ",
+  "Juno Chorus on: {}": "Juno Chorus オン：{}",
   "KNOB 1: the first of four knobs; what it changes depends on the page shown": "KNOB 1: 4つのノブの1つ目。何が変わるかは表示中のページによります",
   "KNOB 2: the second of four knobs; what it changes depends on the page shown": "KNOB 2: 4つのノブの2つ目。何が変わるかは表示中のページによります",
   "KNOB 3: the third of four knobs; what it changes depends on the page shown": "KNOB 3: 4つのノブの3つ目。何が変わるかは表示中のページによります",

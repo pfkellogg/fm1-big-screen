@@ -136,6 +136,8 @@
   "It says it is \"{}\". It's fine to keep using it, and nothing needs changing. This firmware doesn't send its screen, so it can't show here.": "Он называет себя «{}». Им можно и дальше пользоваться, ничего менять не нужно. Эта прошивка не отправляет свой экран, поэтому он не может появиться здесь.",
   "It's fine to keep using it. But the regular {} doesn't send its screen, so it can't show here: FM-1 Big Screen needs the Big Screen version of the firmware on the FM-1.": "Им можно и дальше пользоваться. Но обычный {} не отправляет свой экран, поэтому он не может появиться здесь: для FM-1 Big Screen нужна версия прошивки Big Screen на FM-1.",
   "Its screen shows here, and your keyboard plays it": "Его экран показан здесь, и на нём играет ваша клавиатура",
+  "Juno Chorus off": "Juno Chorus выключен",
+  "Juno Chorus on: {}": "Juno Chorus включён: {}",
   "KNOB 1: the first of four knobs; what it changes depends on the page shown": "KNOB 1: первая из четырёх ручек; что она меняет, зависит от показанной страницы",
   "KNOB 2: the second of four knobs; what it changes depends on the page shown": "KNOB 2: вторая из четырёх ручек; что она меняет, зависит от показанной страницы",
   "KNOB 3: the third of four knobs; what it changes depends on the page shown": "KNOB 3: третья из четырёх ручек; что она меняет, зависит от показанной страницы",

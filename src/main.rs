@@ -15,6 +15,7 @@ mod controls;
 mod debug;
 mod debugui;
 mod double;
+mod juno;
 mod shimmer;
 mod leslie;
 mod melancholy;
@@ -620,6 +621,10 @@ struct App {
     /// Melancholy (melancholy.rs): the FM-1's sound made wistful, while kept.
     melancholy: Option<melancholy::Melancholy>,
     melancholy_view: bool,
+    /// Juno Chorus (juno.rs): the FM-1's sound through the Juno-60's chorus, while kept.
+    juno: Option<juno::Juno>,
+    /// Juno Chorus on: the bottom bar's room shows its I / II / I+II buttons and sliders.
+    juno_view: bool,
     /// Studio (studio.rs): the FM-1 through a 1960s London studio, while kept.
     studio: Option<studio::Studio>,
     studio_view: bool,
@@ -870,6 +875,8 @@ impl App {
             leslie: None,
             melancholy: None,
             melancholy_view: false,
+            juno: None,
+            juno_view: false,
             studio: None,
             studio_view: false,
             tape: None,
@@ -924,6 +931,11 @@ impl App {
                 let v: Vec<u32> = saved["leslie_sliders"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect()).unwrap_or_default();
                 let v = if v.len() == 3 { v } else { leslie::DEFAULTS.to_vec() };
                 for (s, x) in [&leslie::DRIVE, &leslie::LEVEL, &leslie::WIDTH].iter().zip(v) {
+                    s.store(x, std::sync::atomic::Ordering::Relaxed);
+                }
+                let v: Vec<u32> = saved["juno"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect()).unwrap_or_default();
+                let v = if v.len() == 3 { v } else { juno::DEFAULTS.to_vec() };
+                for (s, x) in [&juno::MODE, &juno::MIX, &juno::DRY].iter().zip(v) {
                     s.store(x, std::sync::atomic::Ordering::Relaxed);
                 }
                 let v: Vec<u32> = saved["melancholy_sliders"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect()).unwrap_or_default();
@@ -1133,6 +1145,7 @@ impl App {
         let Some(path) = settings_path() else { return };
         let _ = std::fs::create_dir_all(path.parent().unwrap());
         let mut s = json!({ "look": self.look.key(), "screen_bright": self.screen_bright, "match_fm1": self.match_fm1, "keys": self.keys_choice, "all_keys": self.all_keys, "keys_channel": self.keys_channel, "kb_channel": keys::KB_CHANNEL.lock().unwrap().clone(), "minilab_declined": self.minilab_declined, "spyglass": self.glass_on, "mirror": self.mirror_on, "smooth": self.smooth_on, "spyglass_float": self.glass_float, "simple_view": self.simple_view, "mellotron": self.mellotron_sound, "fm1_with_mellotron": self.fm1_with_mellotron, "sweeten": self.sweeten, "knobs": self.knobs_on, "lights": self.lights_on && !self.lights_auto, "keyboard_controls": controls::remembered(), "last_played": *keys::LAST_PLAYED.lock().unwrap(), "flavor": lookout::TUNING.load(std::sync::atomic::Ordering::Relaxed), "a4": lookout::A4.load(std::sync::atomic::Ordering::Relaxed), "rich_pick": *rich::PICK.lock().unwrap(), "last_firmware": self.last_firmware, "side_by_side": self.side_by_side, "unit_looks": self.unit_looks.iter().map(|(k, l)| (k.clone(), json!({ "color": l.color, "border": l.border, "name": l.name }))).collect::<serde_json::Map<String, serde_json::Value>>(), "fm1_port": self.port, "locked": self.locked, "language": i18n::choice(), "voice": self.sh_speak, "speak": self.speaker.on, "voice_level": voicefx::LEVEL.load(std::sync::atomic::Ordering::Relaxed), "double_sliders": [double::DELAY.load(std::sync::atomic::Ordering::Relaxed), double::DRIFT.load(std::sync::atomic::Ordering::Relaxed), double::LEVEL.load(std::sync::atomic::Ordering::Relaxed), double::WIDTH.load(std::sync::atomic::Ordering::Relaxed)], "shimmer_sliders": [shimmer::SPACE.load(std::sync::atomic::Ordering::Relaxed), shimmer::SHIMMER.load(std::sync::atomic::Ordering::Relaxed), shimmer::ECHO.load(std::sync::atomic::Ordering::Relaxed), shimmer::LEVEL.load(std::sync::atomic::Ordering::Relaxed)], "leslie_sliders": [leslie::DRIVE.load(std::sync::atomic::Ordering::Relaxed), leslie::LEVEL.load(std::sync::atomic::Ordering::Relaxed), leslie::WIDTH.load(std::sync::atomic::Ordering::Relaxed)], "leslie_fast": leslie::FAST.load(std::sync::atomic::Ordering::Relaxed), "brass_knobs": (brass::KNOBS.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<u32>>()), "tape_sliders": ([&tapeecho::SPEED, &tapeecho::SWELL, &tapeecho::WEAR, &tapeecho::ECHO, &tapeecho::LEVEL].iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).chain(tapeecho::HEADS.iter().map(|h| h.load(std::sync::atomic::Ordering::Relaxed) as u32)).collect::<Vec<u32>>()), "sieve_sliders": (sieve::sliders().iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).chain(sieve::switches().iter().map(|s| s.load(std::sync::atomic::Ordering::Relaxed) as u32)).collect::<Vec<u32>>()), "studio_sliders": ([&studio::TAPE, &studio::COMPRESS, &studio::CHAMBER, &studio::ECHO, &studio::LEVEL].map(|a| a.load(std::sync::atomic::Ordering::Relaxed))), "melancholy_sliders": ([&melancholy::NOSTALGIA, &melancholy::FRAGILE, &melancholy::DISTANCE, &melancholy::MEMORY, &melancholy::LEVEL].map(|a| a.load(std::sync::atomic::Ordering::Relaxed))) });
+        s["juno"] = json!([&juno::MODE, &juno::MIX, &juno::DRY].map(|a| a.load(std::sync::atomic::Ordering::Relaxed)));
         s["guitar_mix"] = json!(guitar::MIX.load(std::sync::atomic::Ordering::Relaxed));
         s["guitar_sliders"] = json!(guitar::SLIDERS.iter().map(|row| row.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<u32>>()).collect::<Vec<_>>());
         s["debugger_light"] = json!(!debugui::is_dark());
@@ -1852,6 +1865,61 @@ impl App {
         });
     }
 
+    /// Juno Chorus's buttons (I, II, I+II, as on the Juno-60's panel) and sliders (Mix, Dry), in the bottom bar's own
+    /// room while it's on, as Double's: nothing covers the FM-1's screen, nothing shrinks it.
+    fn juno_sliders(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Juno Chorus off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                    self.toggle_juno();
+                }
+                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
+                    self.juno_view = false;
+                }
+            });
+            ui.vertical(|ui| {
+                let now = juno::MODE.load(std::sync::atomic::Ordering::Relaxed);
+                ui.horizontal(|ui| {
+                    for (m, tip) in [(1, tr("I: a slow, gentle sweep (0.5 times a second), the Juno's classic pad sound")),
+                                     (2, tr("II: deeper-feeling and faster (0.86 times a second): lush strings")),
+                                     (3, tr("I+II: both buttons held, a fast shallow shimmer (almost 10 times a second): a Leslie-like wobble"))] {
+                        let on = now == m;
+                        let b = egui::Button::new(egui::RichText::new(juno::mode_name(m)).size(18.0).strong().color(if on { Color32::BLACK } else { Color32::WHITE }))
+                            .fill(if on { Color32::from_rgb(240, 192, 64) } else { Color32::from_gray(60) });
+                        if ui.add_sized([70.0, 34.0], b).on_hover_text(tip).clicked() && !on {
+                            self.juno_mode(m);
+                        }
+                    }
+                    ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
+                        .on_hover_text(tr("The chorus is the plain sound and the sweeping copy together. If the FM-1's own output is heard too, turn Dry down to 0 (the FM-1 brings the plain sound)."));
+                });
+                ui.spacing_mut().slider_width = 70.0;
+                let mut changed = false;
+                let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
+                    let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
+                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    if r.changed() {
+                        a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    changed |= r.drag_stopped() || (r.changed() && !r.dragged());
+                };
+                ui.horizontal(|ui| {
+                    slide(ui, &juno::MIX, 0.0..=150.0, tr("Mix"), tr("How loud the sweeping copy is: more is wider and more watery"));
+                    slide(ui, &juno::DRY, 0.0..=100.0, tr("Dry"), tr("How loud the plain sound is on this computer (0 when the FM-1's own output is heard too)"));
+                });
+                if ui.button(tr("Reset")).on_hover_text(tr("Juno Chorus back to where it starts: I, Mix 100%, Dry 100%")).clicked() {
+                    for (s, x) in [&juno::MODE, &juno::MIX, &juno::DRY].iter().zip(juno::DEFAULTS) {
+                        s.store(x, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    changed = true;
+                }
+                if changed {
+                    self.store();
+                }
+            });
+        });
+    }
+
     fn melancholy_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
@@ -2176,7 +2244,7 @@ impl App {
 
     /// The Studio Effects drawer's rows: each effect's switch, and its sliders button while it's on.
     fn effect_buttons(&mut self, ui: &mut egui::Ui) {
-        let views = |a: &Self| [a.double_view, a.shimmer_view, a.leslie_view, a.tape_view, a.sieve_view, a.studio_view, a.melancholy_view];
+        let views = |a: &Self| [a.double_view, a.shimmer_view, a.leslie_view, a.tape_view, a.sieve_view, a.studio_view, a.melancholy_view, a.juno_view];
         let before = views(self);
             if ui.selectable_label(self.double.is_some(), tr("Double"))
                 .on_hover_text(tr("Double track: a second copy of the FM-1's sound, a few milliseconds late and a hair out of tune, like a second take (Abbey Road's ADT). Any firmware: it plays on this computer's sound, with the FM-1 itself. Key: D"))
@@ -2242,6 +2310,17 @@ impl App {
                 self.shimmer_view = false;
                 self.leslie_view = false;
                 self.melancholy_view = false;
+            }
+        ui.end_row();
+            if ui.selectable_label(self.juno.is_some(), tr("Juno Chorus"))
+                .on_hover_text(tr("Juno Chorus: the FM-1's sound through the stereo chorus of the Roland Juno-60 (1982), the most loved synth chorus there is. Its three buttons: I (slow), II (faster), I+II (a fast shimmer). The plain sound on one side, the sweeping copy added on the left and taken away on the right: wide and warm. Any firmware: it plays on this computer's sound. Key: J"))
+                .clicked() {
+                self.toggle_juno();
+            }
+            if self.juno.is_some() && ui.button("I / II").on_hover_text(tr("Juno Chorus's buttons and sliders: I, II, I+II, Mix, Dry")).clicked() {
+                self.juno_view = true;
+                (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view) = (false, false, false, false, false, false, false);
+                self.guitar_view = None;
             }
         ui.end_row();
             if ui.selectable_label(self.guitar.is_some() || self.guitars_open, if self.guitar.is_some() { format!("🎸 {} ●", tr("Guitars")) } else { format!("🎸 {}", tr("Guitars")) })
@@ -2347,6 +2426,33 @@ impl App {
                 Err(why) => self.sh_say(tr(why).into(), why),
             }
         }
+    }
+
+    /// Juno Chorus (juno.rs) on or off: the button, or the J key.
+    fn toggle_juno(&mut self) {
+        if self.juno.take().is_some() {
+            self.juno_view = false;
+            self.sh_say(tr("Juno Chorus off").into(), "Juno Chorus off");
+        } else {
+            match juno::Juno::start() {
+                Ok(j) => {
+                    self.juno = Some(j);
+                    self.juno_view = true;
+                    (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view) = (false, false, false, false, false, false, false);
+                    self.guitar_view = None;
+                    self.sh_say(trf("Juno Chorus on: {}", &[&juno::mode_name(juno::MODE.load(std::sync::atomic::Ordering::Relaxed))]), "Juno Chorus on");
+                }
+                Err(why) => self.sh_say(tr(why).into(), why),
+            }
+        }
+    }
+
+    /// Juno Chorus's button: I (1), II (2) or I+II (3); said out loud, kept.
+    fn juno_mode(&mut self, m: u32) {
+        juno::MODE.store(m.clamp(1, 3), std::sync::atomic::Ordering::Relaxed);
+        let name = juno::mode_name(m.clamp(1, 3));
+        self.sh_say(trf("Juno Chorus {}", &[&name]), "Juno Chorus mode");
+        self.store();
     }
 
     /// Leslie (leslie.rs) on or off: the button.
@@ -3311,7 +3417,7 @@ impl App {
     }
 
     /// For recording videos only: with FM1_DEMO=FILE set at start, commands written into FILE run (one a line), then
-    /// the file goes: double, shimmer, leslie, floyd, sieve, studio, smooth (each switches), guitar K (picks guitar K),
+    /// the file goes: double, shimmer, leslie, floyd, sieve, studio, juno (switches; juno 1|2|3 picks I, II, I+II), smooth (each switches), guitar K (picks guitar K),
     /// effects / guitars / close (the drawers), mix N (the guitars' mix), press NAME, turn NAME N, macro NAME (or its
     /// lesson number: macro 7), debug / back (the bug button's debugger, and back). Without FM1_DEMO: nothing.
     fn demo_commands(&mut self, ctx: &egui::Context) {
@@ -3336,6 +3442,8 @@ impl App {
                 (Some("floyd"), _) => self.toggle_tape(),
                 (Some("sieve"), _) => self.toggle_sieve(),
                 (Some("studio"), _) => self.toggle_studio(),
+                (Some("juno"), Some(m)) => { if self.juno.is_none() { self.toggle_juno() } self.juno_mode(m as u32) }
+                (Some("juno"), None) => self.toggle_juno(),
                 (Some("smooth"), _) => self.toggle_smooth(),
                 (Some("guitar"), Some(k)) if k < guitar::KINDS => self.pick_guitar(k),
                 (Some("mix"), Some(n)) => guitar::MIX.store(n.min(100) as u32, std::sync::atomic::Ordering::Relaxed),
@@ -4113,9 +4221,9 @@ impl App {
                 if more {
                     self.open_sounds(ctx);
                 }
-                let any_fx = self.double.is_some() || self.shimmer.is_some() || self.leslie.is_some() || self.tape.is_some() || self.sieve.is_some() || self.studio.is_some() || self.melancholy.is_some() || self.guitar.is_some();
+                let any_fx = self.double.is_some() || self.shimmer.is_some() || self.leslie.is_some() || self.tape.is_some() || self.sieve.is_some() || self.studio.is_some() || self.melancholy.is_some() || self.juno.is_some() || self.guitar.is_some();
                 if Self::toggle(ui, self.effects_open || any_fx, if any_fx { format!("{} ●", tr("Studio Effects")) } else { tr("Studio Effects").to_string() })
-                    .on_hover_text(tr("Studio Effects: Double, Shimmer, Leslie, Floyd, Sieve and Studio, in a drawer over the screen (a dot while one is on). Any firmware: they play the FM-1's sound on this computer."))
+                    .on_hover_text(tr("Studio Effects: Double, Shimmer, Leslie, Floyd, Sieve, Studio and Juno Chorus, in a drawer over the screen (a dot while one is on). Any firmware: they play the FM-1's sound on this computer."))
                     .clicked() {
                     self.effects_open = !self.effects_open;
                 }
@@ -4933,7 +5041,7 @@ impl App {
 
     /// The spyglass's top line: the Mellotron's or a tuning's when on, else the FM-1's sound; "+ Double" when on.
     fn glass_sound(&self, shared: &Mutex<Shared>) -> Option<String> {
-        lookout::header(mellotron::label().or_else(lookout::label).or_else(|| shared.lock().unwrap().sound.clone().map(|s| format!("FM-1 \u{00B7} {s}"))).map(|s| if double::is_on() { format!("{s} + Double") } else { s }).map(|s| if shimmer::is_on() { format!("{s} + Shimmer") } else { s }).map(|s| if leslie::is_on() { format!("{s} + Leslie") } else { s }).map(|s| if melancholy::is_on() { format!("{s} + Melancholy") } else { s }).map(|s| if studio::is_on() { format!("{s} + Studio") } else { s }).map(|s| if tapeecho::is_on() { format!("{s} + Floyd") } else { s }).map(|s| if sieve::is_on() { format!("{s} + Sieve") } else { s }).map(|s| match guitar::label() { Some(g) => format!("{s} + {g}"), None => s }))
+        lookout::header(mellotron::label().or_else(lookout::label).or_else(|| shared.lock().unwrap().sound.clone().map(|s| format!("FM-1 \u{00B7} {s}"))).map(|s| if double::is_on() { format!("{s} + Double") } else { s }).map(|s| if shimmer::is_on() { format!("{s} + Shimmer") } else { s }).map(|s| if leslie::is_on() { format!("{s} + Leslie") } else { s }).map(|s| if melancholy::is_on() { format!("{s} + Melancholy") } else { s }).map(|s| if juno::is_on() { format!("{s} + {}", juno::label()) } else { s }).map(|s| if studio::is_on() { format!("{s} + Studio") } else { s }).map(|s| if tapeecho::is_on() { format!("{s} + Floyd") } else { s }).map(|s| if sieve::is_on() { format!("{s} + Sieve") } else { s }).map(|s| match guitar::label() { Some(g) => format!("{s} + {g}"), None => s }))
     }
 
     /// The real FM-1's controls beside its screen: left MASTER SELECT / PRESETS ALGORITHM, then OCT- OCT+; right KNOB 1 2 /
@@ -5089,7 +5197,7 @@ fn float_ui(ctx: &egui::Context, float: &Mutex<Float>, played: &Mutex<keys::Play
         f.at = at;
         f.dirty = true;
     }
-    let sound = lookout::header(mellotron::label().or_else(lookout::label).or_else(|| shared.lock().unwrap().sound.clone().map(|s| format!("FM-1 \u{00B7} {s}"))).map(|s| if double::is_on() { format!("{s} + Double") } else { s }).map(|s| if shimmer::is_on() { format!("{s} + Shimmer") } else { s }).map(|s| if leslie::is_on() { format!("{s} + Leslie") } else { s }).map(|s| if melancholy::is_on() { format!("{s} + Melancholy") } else { s }).map(|s| if studio::is_on() { format!("{s} + Studio") } else { s }).map(|s| if tapeecho::is_on() { format!("{s} + Floyd") } else { s }).map(|s| if sieve::is_on() { format!("{s} + Sieve") } else { s }).map(|s| match guitar::label() { Some(g) => format!("{s} + {g}"), None => s }));
+    let sound = lookout::header(mellotron::label().or_else(lookout::label).or_else(|| shared.lock().unwrap().sound.clone().map(|s| format!("FM-1 \u{00B7} {s}"))).map(|s| if double::is_on() { format!("{s} + Double") } else { s }).map(|s| if shimmer::is_on() { format!("{s} + Shimmer") } else { s }).map(|s| if leslie::is_on() { format!("{s} + Leslie") } else { s }).map(|s| if melancholy::is_on() { format!("{s} + Melancholy") } else { s }).map(|s| if juno::is_on() { format!("{s} + {}", juno::label()) } else { s }).map(|s| if studio::is_on() { format!("{s} + Studio") } else { s }).map(|s| if tapeecho::is_on() { format!("{s} + Floyd") } else { s }).map(|s| if sieve::is_on() { format!("{s} + Sieve") } else { s }).map(|s| match guitar::label() { Some(g) => format!("{s} + {g}"), None => s }));
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
         let area = ui.max_rect();
         let (c, d) = (area.center(), f.size);
@@ -5275,6 +5383,9 @@ impl eframe::App for App {
         if ctx.input(|i| i.key_pressed(egui::Key::K)) {
             self.macros_open = !self.macros_open;
         }
+        if ctx.input(|i| i.key_pressed(egui::Key::J)) {   // J (Juno): Juno Chorus on, then I, II, I+II in turn
+            if self.juno.is_some() { self.juno_mode(juno::MODE.load(std::sync::atomic::Ordering::Relaxed) % 3 + 1) } else { self.toggle_juno() }
+        }
         if ctx.input(|i| i.key_pressed(egui::Key::O)) {   // O (organ): Leslie on, then its Slow / Fast switch
             if self.leslie.is_some() { self.leslie_flip() } else { self.toggle_leslie() }
         }
@@ -5413,6 +5524,10 @@ impl eframe::App for App {
             egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
                 .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin { left: 28, right: 28, top: 10, bottom: 10 }))
                 .show(ctx, |ui| self.guitar_sliders(ui, k));
+        } else if self.juno.is_some() && self.juno_view && self.bar_h > 0.0 && !showing_help {
+            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
+                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
+                .show(ctx, |ui| self.juno_sliders(ui));
         } else if self.melancholy.is_some() && self.melancholy_view && self.bar_h > 0.0 && !showing_help {
             egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
                 .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
