@@ -50,6 +50,10 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.8: flat buttons like SHRUB's
+
+- **The buttons are flat, as on SHRUB:** nearly square, dark, with a thin outline.
+
 ### New in 1.4.7: click a key and SHRUB plays
 
 - **The keyboard under the screen plays on SHRUB:** click a key with the mouse and you hear it. SHRUB takes the app's buttons and knobs but not its key presses, so for SHRUB the keys now send plain notes (following OCT- and OCT+).
