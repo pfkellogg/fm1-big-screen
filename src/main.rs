@@ -20,6 +20,7 @@ mod shimmer;
 mod leslie;
 mod melancholy;
 mod studio;
+mod tube;
 mod guitar;
 mod tapeecho;
 mod sieve;
@@ -628,6 +629,9 @@ struct App {
     /// Studio (studio.rs): the FM-1 through a 1960s London studio, while kept.
     studio: Option<studio::Studio>,
     studio_view: bool,
+    /// Tube (tube.rs): the FM-1 through a vari-mu tube compressor, while kept.
+    tube: Option<tube::Tube>,
+    tube_view: bool,
     /// Floyd (tapeecho.rs): the FM-1 through a 1960s tape echo, while kept.
     tape: Option<tapeecho::TapeEcho>,
     tape_view: bool,
@@ -879,6 +883,8 @@ impl App {
             juno_view: false,
             studio: None,
             studio_view: false,
+            tube: None,
+            tube_view: false,
             tape: None,
             tape_view: false,
             sieve: None,
@@ -962,6 +968,11 @@ impl App {
                 let v: Vec<u32> = saved["studio_sliders"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect()).unwrap_or_default();
                 let v = if v.len() == 5 { v } else { studio::DEFAULTS.to_vec() };
                 for (s, x) in [&studio::TAPE, &studio::COMPRESS, &studio::CHAMBER, &studio::ECHO, &studio::LEVEL].iter().zip(v) {
+                    s.store(x, std::sync::atomic::Ordering::Relaxed);
+                }
+                let v: Vec<u32> = saved["tube_sliders"].as_array().map(|a| a.iter().filter_map(|x| x.as_u64().map(|x| x as u32)).collect()).unwrap_or_default();
+                let v = if v.len() == 5 { v } else { tube::DEFAULTS.to_vec() };
+                for (s, x) in tube::sliders().iter().zip(v) {
                     s.store(x, std::sync::atomic::Ordering::Relaxed);
                 }
                 if let Some(m) = saved["guitar_mix"].as_u64() {
@@ -1144,7 +1155,8 @@ impl App {
     fn store(&self) {
         let Some(path) = settings_path() else { return };
         let _ = std::fs::create_dir_all(path.parent().unwrap());
-        let mut s = json!({ "look": self.look.key(), "screen_bright": self.screen_bright, "match_fm1": self.match_fm1, "keys": self.keys_choice, "all_keys": self.all_keys, "keys_channel": self.keys_channel, "kb_channel": keys::KB_CHANNEL.lock().unwrap().clone(), "minilab_declined": self.minilab_declined, "spyglass": self.glass_on, "mirror": self.mirror_on, "smooth": self.smooth_on, "spyglass_float": self.glass_float, "simple_view": self.simple_view, "mellotron": self.mellotron_sound, "fm1_with_mellotron": self.fm1_with_mellotron, "sweeten": self.sweeten, "knobs": self.knobs_on, "lights": self.lights_on && !self.lights_auto, "keyboard_controls": controls::remembered(), "last_played": *keys::LAST_PLAYED.lock().unwrap(), "flavor": lookout::TUNING.load(std::sync::atomic::Ordering::Relaxed), "a4": lookout::A4.load(std::sync::atomic::Ordering::Relaxed), "rich_pick": *rich::PICK.lock().unwrap(), "last_firmware": self.last_firmware, "side_by_side": self.side_by_side, "unit_looks": self.unit_looks.iter().map(|(k, l)| (k.clone(), json!({ "color": l.color, "border": l.border, "name": l.name }))).collect::<serde_json::Map<String, serde_json::Value>>(), "fm1_port": self.port, "locked": self.locked, "language": i18n::choice(), "voice": self.sh_speak, "speak": self.speaker.on, "voice_level": voicefx::LEVEL.load(std::sync::atomic::Ordering::Relaxed), "double_sliders": [double::DELAY.load(std::sync::atomic::Ordering::Relaxed), double::DRIFT.load(std::sync::atomic::Ordering::Relaxed), double::LEVEL.load(std::sync::atomic::Ordering::Relaxed), double::WIDTH.load(std::sync::atomic::Ordering::Relaxed)], "shimmer_sliders": [shimmer::SPACE.load(std::sync::atomic::Ordering::Relaxed), shimmer::SHIMMER.load(std::sync::atomic::Ordering::Relaxed), shimmer::ECHO.load(std::sync::atomic::Ordering::Relaxed), shimmer::LEVEL.load(std::sync::atomic::Ordering::Relaxed)], "leslie_sliders": [leslie::DRIVE.load(std::sync::atomic::Ordering::Relaxed), leslie::LEVEL.load(std::sync::atomic::Ordering::Relaxed), leslie::WIDTH.load(std::sync::atomic::Ordering::Relaxed)], "leslie_fast": leslie::FAST.load(std::sync::atomic::Ordering::Relaxed), "brass_knobs": (brass::KNOBS.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<u32>>()), "tape_sliders": ([&tapeecho::SPEED, &tapeecho::SWELL, &tapeecho::WEAR, &tapeecho::ECHO, &tapeecho::LEVEL].iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).chain(tapeecho::HEADS.iter().map(|h| h.load(std::sync::atomic::Ordering::Relaxed) as u32)).collect::<Vec<u32>>()), "sieve_sliders": (sieve::sliders().iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).chain(sieve::switches().iter().map(|s| s.load(std::sync::atomic::Ordering::Relaxed) as u32)).collect::<Vec<u32>>()), "studio_sliders": ([&studio::TAPE, &studio::COMPRESS, &studio::CHAMBER, &studio::ECHO, &studio::LEVEL].map(|a| a.load(std::sync::atomic::Ordering::Relaxed))), "melancholy_sliders": ([&melancholy::NOSTALGIA, &melancholy::FRAGILE, &melancholy::DISTANCE, &melancholy::MEMORY, &melancholy::LEVEL].map(|a| a.load(std::sync::atomic::Ordering::Relaxed))) });
+        let mut s = json!({ "look": self.look.key(), "screen_bright": self.screen_bright, "match_fm1": self.match_fm1, "keys": self.keys_choice, "all_keys": self.all_keys, "keys_channel": self.keys_channel, "kb_channel": keys::KB_CHANNEL.lock().unwrap().clone(), "minilab_declined": self.minilab_declined, "spyglass": self.glass_on, "mirror": self.mirror_on, "smooth": self.smooth_on, "spyglass_float": self.glass_float, "simple_view": self.simple_view, "mellotron": self.mellotron_sound, "fm1_with_mellotron": self.fm1_with_mellotron, "sweeten": self.sweeten, "knobs": self.knobs_on, "lights": self.lights_on && !self.lights_auto, "keyboard_controls": controls::remembered(), "last_played": *keys::LAST_PLAYED.lock().unwrap(), "flavor": lookout::TUNING.load(std::sync::atomic::Ordering::Relaxed), "a4": lookout::A4.load(std::sync::atomic::Ordering::Relaxed), "rich_pick": *rich::PICK.lock().unwrap(), "last_firmware": self.last_firmware, "side_by_side": self.side_by_side, "unit_looks": self.unit_looks.iter().map(|(k, l)| (k.clone(), json!({ "color": l.color, "border": l.border, "name": l.name }))).collect::<serde_json::Map<String, serde_json::Value>>(), "fm1_port": self.port, "locked": self.locked, "language": i18n::choice(), "voice": self.sh_speak, "speak": self.speaker.on, "voice_level": voicefx::LEVEL.load(std::sync::atomic::Ordering::Relaxed), "double_sliders": [double::DELAY.load(std::sync::atomic::Ordering::Relaxed), double::DRIFT.load(std::sync::atomic::Ordering::Relaxed), double::LEVEL.load(std::sync::atomic::Ordering::Relaxed), double::WIDTH.load(std::sync::atomic::Ordering::Relaxed)], "shimmer_sliders": [shimmer::SPACE.load(std::sync::atomic::Ordering::Relaxed), shimmer::SHIMMER.load(std::sync::atomic::Ordering::Relaxed), shimmer::ECHO.load(std::sync::atomic::Ordering::Relaxed), shimmer::LEVEL.load(std::sync::atomic::Ordering::Relaxed)], "leslie_sliders": [leslie::DRIVE.load(std::sync::atomic::Ordering::Relaxed), leslie::LEVEL.load(std::sync::atomic::Ordering::Relaxed), leslie::WIDTH.load(std::sync::atomic::Ordering::Relaxed)], "leslie_fast": leslie::FAST.load(std::sync::atomic::Ordering::Relaxed), "brass_knobs": (brass::KNOBS.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<u32>>()), "tape_sliders": ([&tapeecho::SPEED, &tapeecho::SWELL, &tapeecho::WEAR, &tapeecho::ECHO, &tapeecho::LEVEL].iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).chain(tapeecho::HEADS.iter().map(|h| h.load(std::sync::atomic::Ordering::Relaxed) as u32)).collect::<Vec<u32>>()), "sieve_sliders": (sieve::sliders().iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).chain(sieve::switches().iter().map(|s| s.load(std::sync::atomic::Ordering::Relaxed) as u32)).collect::<Vec<u32>>()), "studio_sliders": ([&studio::TAPE, &studio::COMPRESS, &studio::CHAMBER, &studio::ECHO, &studio::LEVEL].map(|a| a.load(std::sync::atomic::Ordering::Relaxed))), "melancholy_sliders": ([&melancholy::NOSTALGIA, &melancholy::FRAGILE, &melancholy::DISTANCE, &melancholy::MEMORY, &melancholy::LEVEL].map(|a| a.load(std::sync::atomic::Ordering::Relaxed))) });        s["tube_sliders"] = json!(tube::sliders().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)));
+
         s["juno"] = json!([&juno::MODE, &juno::MIX, &juno::DRY].map(|a| a.load(std::sync::atomic::Ordering::Relaxed)));
         s["guitar_mix"] = json!(guitar::MIX.load(std::sync::atomic::Ordering::Relaxed));
         s["guitar_sliders"] = json!(guitar::SLIDERS.iter().map(|row| row.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<u32>>()).collect::<Vec<_>>());
@@ -1594,6 +1606,73 @@ impl App {
         });
     }
 
+    fn tube_sliders(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Tube off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                    self.toggle_tube();
+                }
+                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Meter there brings these back)")).clicked() {
+                    self.tube_view = false;
+                }
+                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The Tube sliders back to where they start")).clicked() {
+                    for (s, x) in tube::sliders().iter().zip(tube::DEFAULTS) {
+                        s.store(x, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    self.store();
+                }
+            });
+            // the meter: how many dB the tube is pulling the sound down now, as the original's needle
+            ui.vertical(|ui| {
+                let gr = tube::REDUCTION.load(std::sync::atomic::Ordering::Relaxed) as f32 / 10.0;
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(150.0, 86.0), egui::Sense::hover());
+                let p = ui.painter_at(rect);
+                p.rect_filled(rect, 6.0, Color32::from_rgb(236, 214, 160));
+                let c = egui::pos2(rect.center().x, rect.bottom() - 8.0);
+                let ang = |db: f32| std::f32::consts::PI * (0.85 - 0.7 * (db.min(20.0) / 20.0));
+                for db in [0.0f32, 2.0, 4.0, 6.0, 10.0, 15.0, 20.0] {
+                    let a = ang(db);
+                    let (u, v) = (a.cos(), -a.sin());
+                    p.line_segment([c + egui::vec2(u, v) * 58.0, c + egui::vec2(u, v) * 66.0], egui::Stroke::new(1.5, Color32::from_gray(40)));
+                    p.text(c + egui::vec2(u, v) * 74.0, egui::Align2::CENTER_CENTER, format!("{}", db as i32), egui::FontId::proportional(10.0), Color32::from_gray(40));
+                }
+                let a = ang(gr);
+                p.line_segment([c, c + egui::vec2(a.cos(), -a.sin()) * 64.0], egui::Stroke::new(2.0, Color32::from_rgb(160, 30, 20)));
+                p.circle_filled(c, 4.0, Color32::from_gray(30));
+                ui.label(egui::RichText::new(trf("Squeezing {} dB", &[&format!("{gr:.1}")])).color(Color32::from_rgb(255, 200, 90)));
+                ui.ctx().request_repaint_after(Duration::from_millis(50));
+            });
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
+                    .on_hover_text(tr("Tube changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
+                ui.spacing_mut().slider_width = 50.0;
+                let mut changed = false;
+                let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
+                    let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
+                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    if r.changed() {
+                        a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    changed |= r.drag_stopped() || (r.changed() && !r.dragged());
+                };
+                ui.horizontal(|ui| {
+                    slide(ui, &tube::INPUT, 0.0..=100.0, tr("Input"), tr("How hard the sound drives the tube: up, it squeezes harder (soft at first, a limiter at the top), as on the original"));
+                    slide(ui, &tube::RECOVERY, 0.0..=100.0, tr("Recovery"), tr("How fast the tube lets go after a loud note: down, quick and lively; up, slow and smooth"));
+                });
+                ui.horizontal(|ui| {
+                    slide(ui, &tube::WARMTH, 0.0..=100.0, tr("Warmth"), tr("The tubes and transformers: up, rounder and warmer, more of the second harmonic"));
+                    slide(ui, &tube::MIX, 0.0..=100.0, tr("Mix"), tr("The squeezed sound against the plain one (below 100: parallel compression, punch with the peaks kept)"));
+                });
+                ui.horizontal(|ui| {
+                    slide(ui, &tube::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Tube is"));
+                });
+                if changed {
+                    self.store();
+                }
+            });
+        });
+    }
+
     fn studio_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
@@ -1805,7 +1884,7 @@ impl App {
             self.guitar_view = Some(k);
             self.guitars_open = false;
             // the guitar's sliders take the bar's place: the other effects' sliders step aside
-            (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view) = (false, false, false, false, false, false, false);
+            (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view, self.tube_view) = (false, false, false, false, false, false, false, false);
         }
         if close {
             self.guitars_open = false;
@@ -2129,6 +2208,7 @@ impl App {
                 Ok(d) => {
                     self.double = Some(d);
                     self.double_view = true;
+                    self.tube_view = false;
                     self.sh_say(tr("Double on: a second take of the FM-1").into(), "Double on");
                 }
                 Err(why) => self.sh_say(tr(why).into(), why),
@@ -2145,6 +2225,7 @@ impl App {
                 Ok(s) => {
                     self.shimmer = Some(s);
                     self.shimmer_view = true;
+                    self.tube_view = false;
                     self.double_view = false;
                     self.sh_say(tr("Shimmer on: the FM-1 in a big, glowing space").into(), "Shimmer on");
                 }
@@ -2244,7 +2325,7 @@ impl App {
 
     /// The Studio Effects drawer's rows: each effect's switch, and its sliders button while it's on.
     fn effect_buttons(&mut self, ui: &mut egui::Ui) {
-        let views = |a: &Self| [a.double_view, a.shimmer_view, a.leslie_view, a.tape_view, a.sieve_view, a.studio_view, a.melancholy_view, a.juno_view];
+        let views = |a: &Self| [a.double_view, a.shimmer_view, a.leslie_view, a.tape_view, a.sieve_view, a.studio_view, a.melancholy_view, a.juno_view, a.tube_view];
         let before = views(self);
             if ui.selectable_label(self.double.is_some(), tr("Double"))
                 .on_hover_text(tr("Double track: a second copy of the FM-1's sound, a few milliseconds late and a hair out of tune, like a second take (Abbey Road's ADT). Any firmware: it plays on this computer's sound, with the FM-1 itself. Key: D"))
@@ -2253,6 +2334,7 @@ impl App {
             }
             if self.double.is_some() && ui.button(tr("Sliders")).on_hover_text(tr("Double's sliders: Delay, Drift, Level, Width")).clicked() {
                 self.double_view = true;
+                self.tube_view = false;
                 self.shimmer_view = false;
                 self.leslie_view = false;
             }
@@ -2264,6 +2346,7 @@ impl App {
             }
             if self.shimmer.is_some() && ui.button(tr("Sliders")).on_hover_text(tr("Shimmer's sliders: Space, Shimmer, Echo, Level")).clicked() {
                 self.shimmer_view = true;
+                self.tube_view = false;
                 self.double_view = false;
             }
         ui.end_row();
@@ -2274,6 +2357,7 @@ impl App {
             }
             if self.leslie.is_some() && ui.button(tr("Slow/Fast")).on_hover_text(tr("Leslie's switch and sliders: Slow/Fast, Drive, Level, Width")).clicked() {
                 self.leslie_view = true;
+                self.tube_view = false;
                 self.double_view = false;
                 self.shimmer_view = false;
             }
@@ -2285,6 +2369,7 @@ impl App {
             }
             if self.tape.is_some() && ui.button(tr("Heads")).on_hover_text(tr("Floyd's heads and sliders")).clicked() {
                 self.tape_view = true;
+                self.tube_view = false;
                 self.studio_view = false;
             }
         ui.end_row();
@@ -2295,6 +2380,7 @@ impl App {
             }
             if self.sieve.is_some() && ui.button(tr("Gate")).on_hover_text(tr("Sieve's switches and sliders")).clicked() {
                 self.sieve_view = true;
+                self.tube_view = false;
                 self.tape_view = false;
                 self.studio_view = false;
             }
@@ -2306,10 +2392,23 @@ impl App {
             }
             if self.studio.is_some() && ui.button(tr("Desk")).on_hover_text(tr("Studio's sliders: Tape, Compress, Chamber, Echo, Level")).clicked() {
                 self.studio_view = true;
+                self.tube_view = false;
                 self.double_view = false;
                 self.shimmer_view = false;
                 self.leslie_view = false;
                 self.melancholy_view = false;
+            }
+        ui.end_row();
+            if ui.selectable_label(self.tube.is_some(), tr("Tube"))
+                .on_hover_text(tr("Tube: the FM-1's sound through a vari-mu tube compressor of our own, in the style of the RCA BA-6A (1951) broadcast limiter. Push Input and it squeezes harder: soft at first, a limiter when hit hard, with warm tubes and a slow, musical recovery. Any firmware: it plays on this computer's sound."))
+                .clicked() {
+                self.toggle_tube();
+            }
+            if self.tube.is_some() && ui.button(tr("Meter")).on_hover_text(tr("Tube's meter and sliders: Input, Recovery, Warmth, Mix, Level")).clicked() {
+                (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view) = (false, false, false, false, false, false, false);
+                self.juno_view = false;
+                self.guitar_view = None;
+                self.tube_view = true;
             }
         ui.end_row();
             if ui.selectable_label(self.juno.is_some(), tr("Juno Chorus"))
@@ -2319,7 +2418,8 @@ impl App {
             }
             if self.juno.is_some() && ui.button("I / II").on_hover_text(tr("Juno Chorus's buttons and sliders: I, II, I+II, Mix, Dry")).clicked() {
                 self.juno_view = true;
-                (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view) = (false, false, false, false, false, false, false);
+                self.tube_view = false;
+                (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view, self.tube_view) = (false, false, false, false, false, false, false, false);
                 self.guitar_view = None;
             }
         ui.end_row();
@@ -2337,6 +2437,7 @@ impl App {
             }
             if melancholy::ENABLED && self.melancholy.is_some() && ui.button(tr("Feelings")).on_hover_text(tr("Melancholy's sliders: Nostalgia, Fragile, Distance, Memory, Level")).clicked() {
                 self.melancholy_view = true;
+                self.tube_view = false;
                 self.double_view = false;
                 self.shimmer_view = false;
                 self.leslie_view = false;
@@ -2355,6 +2456,7 @@ impl App {
                 Ok(m) => {
                     self.sieve = Some(m);
                     self.sieve_view = true;
+                    self.tube_view = false;
                     self.tape_view = false;
                     self.studio_view = false;
                     self.double_view = false;
@@ -2377,6 +2479,7 @@ impl App {
                 Ok(m) => {
                     self.tape = Some(m);
                     self.tape_view = true;
+                    self.tube_view = false;
                     self.studio_view = false;
                     self.double_view = false;
                     self.shimmer_view = false;
@@ -2398,11 +2501,32 @@ impl App {
                 Ok(m) => {
                     self.studio = Some(m);
                     self.studio_view = true;
+                    self.tube_view = false;
                     self.double_view = false;
                     self.shimmer_view = false;
                     self.leslie_view = false;
                     self.melancholy_view = false;
                     self.sh_say(tr("Studio on: the FM-1 through a 1960s London studio").into(), "Studio on");
+                }
+                Err(why) => self.sh_say(tr(why).into(), why),
+            }
+        }
+    }
+
+    /// Tube (tube.rs) on or off: the button.
+    fn toggle_tube(&mut self) {
+        if self.tube.take().is_some() {
+            self.tube_view = false;
+            self.sh_say(tr("Tube off").into(), "Tube off");
+        } else {
+            match tube::Tube::start() {
+                Ok(m) => {
+                    self.tube = Some(m);
+                    (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view) = (false, false, false, false, false, false, false);
+                    self.juno_view = false;
+                    self.guitar_view = None;
+                    self.tube_view = true;
+                    self.sh_say(tr("Tube on: the FM-1 through a tube compressor").into(), "Tube on");
                 }
                 Err(why) => self.sh_say(tr(why).into(), why),
             }
@@ -2418,6 +2542,7 @@ impl App {
                 Ok(m) => {
                     self.melancholy = Some(m);
                     self.melancholy_view = true;
+                    self.tube_view = false;
                     self.double_view = false;
                     self.shimmer_view = false;
                     self.leslie_view = false;
@@ -2438,7 +2563,8 @@ impl App {
                 Ok(j) => {
                     self.juno = Some(j);
                     self.juno_view = true;
-                    (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view) = (false, false, false, false, false, false, false);
+                    self.tube_view = false;
+                    (self.double_view, self.shimmer_view, self.leslie_view, self.tape_view, self.sieve_view, self.studio_view, self.melancholy_view, self.tube_view) = (false, false, false, false, false, false, false, false);
                     self.guitar_view = None;
                     self.sh_say(trf("Juno Chorus on: {}", &[&juno::mode_name(juno::MODE.load(std::sync::atomic::Ordering::Relaxed))]), "Juno Chorus on");
                 }
@@ -2464,6 +2590,7 @@ impl App {
                 Ok(l) => {
                     self.leslie = Some(l);
                     self.leslie_view = true;
+                    self.tube_view = false;
                     self.double_view = false;
                     self.shimmer_view = false;
                     self.sh_say(tr("Leslie on: the FM-1 through a spinning speaker").into(), "Leslie on");
@@ -3442,6 +3569,7 @@ impl App {
                 (Some("floyd"), _) => self.toggle_tape(),
                 (Some("sieve"), _) => self.toggle_sieve(),
                 (Some("studio"), _) => self.toggle_studio(),
+                (Some("tube"), _) => self.toggle_tube(),
                 (Some("juno"), Some(m)) => { if self.juno.is_none() { self.toggle_juno() } self.juno_mode(m as u32) }
                 (Some("juno"), None) => self.toggle_juno(),
                 (Some("smooth"), _) => self.toggle_smooth(),
@@ -4221,9 +4349,9 @@ impl App {
                 if more {
                     self.open_sounds(ctx);
                 }
-                let any_fx = self.double.is_some() || self.shimmer.is_some() || self.leslie.is_some() || self.tape.is_some() || self.sieve.is_some() || self.studio.is_some() || self.melancholy.is_some() || self.juno.is_some() || self.guitar.is_some();
+                let any_fx = self.double.is_some() || self.shimmer.is_some() || self.leslie.is_some() || self.tape.is_some() || self.sieve.is_some() || self.studio.is_some() || self.tube.is_some() || self.melancholy.is_some() || self.juno.is_some() || self.guitar.is_some();
                 if Self::toggle(ui, self.effects_open || any_fx, if any_fx { format!("{} ●", tr("Studio Effects")) } else { tr("Studio Effects").to_string() })
-                    .on_hover_text(tr("Studio Effects: Double, Shimmer, Leslie, Floyd, Sieve, Studio and Juno Chorus, in a drawer over the screen (a dot while one is on). Any firmware: they play the FM-1's sound on this computer."))
+                    .on_hover_text(tr("Studio Effects: Double, Shimmer, Leslie, Floyd, Sieve, Studio, Tube and Juno Chorus, in a drawer over the screen (a dot while one is on). Any firmware: they play the FM-1's sound on this computer."))
                     .clicked() {
                     self.effects_open = !self.effects_open;
                 }
@@ -5516,6 +5644,10 @@ impl eframe::App for App {
             egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
                 .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
                 .show(ctx, |ui| self.tape_sliders(ui));
+        } else if self.tube.is_some() && self.tube_view && self.bar_h > 0.0 && !showing_help {
+            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
+                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
+                .show(ctx, |ui| self.tube_sliders(ui));
         } else if self.studio.is_some() && self.studio_view && self.bar_h > 0.0 && !showing_help {
             egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
                 .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
