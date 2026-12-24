@@ -366,7 +366,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Strings and voices", &["strings", "crystalstrings", "violin", "choir", "glasschoir", "sitar"]),
     ("Brass", &["trumpet", "flugelhorn", "brass", "frenchhorn"]),
     ("Woodwinds", &["flute", "altoflute", "bassflute", "contrabassflute", "lowflutes", "shakuhachi", "altosax", "clarinet", "oboe", "coranglais", "bassoon", "harmonica"]),
-    ("Basses", &["modelbass", "funkbass", "subbass", "squelchbass", "growlbass", "pulsebass", "rubberbass", "fatbass"]),
+    ("Basses", &["modelbass", "funkbass", "subbass", "squelchbass", "growlbass", "pulsebass", "rubberbass", "fatbass", "berlinbass"]),
 ];
 
 /// A sound's name as people read it: "shakuhachi" -> "Shakuhachi", "altosax" -> "Alto Sax".
