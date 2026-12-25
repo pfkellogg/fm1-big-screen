@@ -50,6 +50,13 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.11: a band, a song analyzer and two courses (in Chords, press H)
+
+- **Play with the band:** drums and a base line on the computer, the chords on the FM-1, while you play along on its keys. Ten styles: Rock, Pop, Funk, Swing, Bossa, Latin, Reggae, Ballad, **My groove** (a 16-step drum grid you click) and **Euclid** (each drum's hits spread evenly round a circle, drawn as a polygon: add hits, turn the circle). Count-in, levels, and an FM-1 timing slider.
+- **Analyze a song:** open or drop an MP3, M4A, WAV, AIFF, FLAC or OGG file, mark in and out, and it finds the key, the tempo and the chords, shown on a timeline under the waveform (click one to hear it on the FM-1). **What makes it work** explains it in plain words: the famous loop it uses, borrowed chords, secondary dominants, cadences, sevenths, the bass line, how often the chords change. **Use these chords** makes them your progression, so the band can play it.
+- **Chord training:** ear training for chords, built in. The FM-1 plays, you name it: major or minor, the four triads, sevenths, inversions, the chord's number in the key, famous progressions, and play it yourself. 8 right of the last 10 opens the next lesson; progress is kept.
+- **Sing a melody over chords:** a course on how a melody fits the chords, over a C – G – Am – F loop: chord tones, following the root, moving to the nearest note, passing notes, tension and release, writing your own melody, and singing over the loop. It listens to your voice (the computer's microphone) or the FM-1's keys and colours each note: root, chord note, in the key, or outside.
+
 ### New in 1.4.10: Chords (press H)
 
 - **A chord helper beside the Big Screen**, in its own window: pick a key and mode, and every chord in it is laid out as buttons (triads, sevenths, sus and power chords), orange for major, blue for minor, grey for the rest, with Roman numerals.
