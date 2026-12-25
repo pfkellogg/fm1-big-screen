@@ -50,6 +50,14 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.10: Chords (press H)
+
+- **A chord helper beside the Big Screen**, in its own window: pick a key and mode, and every chord in it is laid out as buttons (triads, sevenths, sus and power chords), orange for major, blue for minor, grey for the rest, with Roman numerals.
+- **Click a chord to hear it on the FM-1**; hold the click to hold the chord. Choose the inversion, the octave and an extra bass note.
+- **Borrow chords:** step round the circle of fifths or switch the mode; a filled dot means every note is in your home key, a hollow dot means it borrows a note.
+- **Build a progression**, play and loop it at any tempo, and **save it as a MIDI file** for your DAW.
+- **Match what I played:** play a few notes and it finds the chords that hold them. The guide keyboard colours each note you play: root, chord note, a passing note in the key, or outside the key.
+
 ### New in 1.4.9: knobs and buttons as SHRUB draws them
 
 - **Knobs like SHRUB's:** a flat slate top with a light line round its edge, a thick black ring with a dark track, an orange arc up to where the knob points, a small dot at each end, and a white pointer. Same size as before.
