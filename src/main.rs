@@ -11,6 +11,7 @@
 mod bigscreen2;
 mod birds;
 mod chord;
+mod chords;
 mod controls;
 mod debug;
 mod debugui;
@@ -699,6 +700,9 @@ struct App {
     /// The tour's caption (its step, its words), shown in the bottom bar's room; Stop clicked there.
     tour_caption: Option<(String, String)>,
     tour_stop: bool,
+    /// Chords (chords.rs): the chord helper's panel open, and its state (key, palette, progression, guide).
+    chords_open: bool,
+    chords: chords::Chords,
     /// Macros (macros.rs): the panel open, the macro running, the one waiting for "Yes" (it clears or saves).
     macros_open: bool,
     macro_run: Option<macros::Run>,
@@ -949,6 +953,8 @@ impl App {
             tour_wanted: None,
             tour_caption: None,
             tour_stop: false,
+            chords_open: std::env::var_os("FM1_CHORDS").is_some(),   // FM1_CHORDS=1: open at start (tests, demos)
+            chords: chords::Chords::default(),
             macros_open: false,
             macro_run: None,
             macro_done: None,
@@ -2654,6 +2660,56 @@ impl App {
         s.firmware.clone()
             .or_else(|| (s.shrub_seen || s.identity.as_deref().is_some_and(|id| id.starts_with("FM-1_901"))).then(|| "SHRUB".to_string()))
             .unwrap_or_else(|| self.port.clone())
+    }
+
+    /// Chords (chords.rs): its window beside the app (never over the FM-1's screen), and the progression's clock.
+    /// Its notes go to the FM-1 the way the on-screen keyboard's do (screen_note).
+    fn chords_frame(&mut self, ctx: &egui::Context) {
+        let mut msgs = self.chords.tick(Instant::now());
+        if self.chords.is_playing() {
+            ctx.request_repaint_after(Duration::from_millis(10));
+        }
+        if !self.chords_open {
+            msgs.extend(self.chords.silence());
+            for m in msgs { self.screen_note(&m); }
+            return;
+        }
+        let down = self.played.lock().unwrap().keys_down();
+        let docs = std::path::PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_else(|| ".".into())).join("Documents");
+        let mut open = true;
+        let main = ctx.input(|i| i.viewport().outer_rect);
+        let (w, h) = (470.0, main.map(|r| r.height() - 32.0).unwrap_or(760.0).max(520.0));
+        let at = main.map(|r| if r.max.x + 8.0 + w <= 1920.0 { egui::pos2(r.max.x + 8.0, r.min.y) } else { egui::pos2((r.min.x - 8.0 - w).max(0.0), r.min.y) });
+        let mut builder = egui::ViewportBuilder::default().with_title(tr("Chords")).with_icon(app_icon()).with_inner_size([w, h]).with_always_on_top();
+        if let Some(at) = at {
+            builder = builder.with_position(at);
+        }
+        let chords = &mut self.chords;
+        let plugged = self.link.is_some();
+        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("chords"), builder, |ctx, _| {
+            if ctx.input(|i| i.viewport().close_requested()) {
+                open = false;
+            }
+            egui::CentralPanel::default().show(ctx, |ui| {
+                ui.style_mut().text_styles.iter_mut().for_each(|(_, f)| f.size = f.size.max(15.0));
+                if !plugged {
+                    ui.label(egui::RichText::new(tr("Plug in the FM-1 to hear the chords on it.")).color(Color32::from_rgb(255, 196, 40)));
+                }
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                    msgs.extend(chords.ui(ui, &down, &docs));
+                });
+            });
+            if chords.is_playing() || ctx.input(|i| i.pointer.any_down()) {
+                ctx.request_repaint_after(Duration::from_millis(16));
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(120));   // the guide follows what's played
+            }
+        });
+        if !open {
+            self.chords_open = false;
+            msgs.extend(self.chords.silence());
+        }
+        for m in msgs { self.screen_note(&m); }
     }
 
     /// Macros (macros.rs): the panel (its jobs for the firmware on the FM-1), and the one running, sent on time.
@@ -4492,6 +4548,11 @@ impl App {
                         open_url(MAKE_BIG_SCREEN);
                     }
                 }
+                if Self::toggle(ui, self.chords_open, tr("Chords"))
+                    .on_hover_text(tr("Chords: the chords of any key, played on the FM-1 with one click; borrow from nearby keys, build a progression, save it as MIDI, and see how your notes fit. Key: H"))
+                    .clicked() {
+                    self.chords_open = !self.chords_open;
+                }
                 if Self::toggle(ui, self.macros_open, tr("Macros"))
                     .on_hover_text(tr("Macros: one click does a job that takes many presses on the FM-1, for the firmware on it. Key: K"))
                     .clicked() {
@@ -5555,6 +5616,9 @@ impl eframe::App for App {
         if ctx.input(|i| i.key_pressed(egui::Key::K)) {
             self.macros_open = !self.macros_open;
         }
+        if ctx.input(|i| i.key_pressed(egui::Key::H)) {   // H (harmony): the Chords panel
+            self.chords_open = !self.chords_open;
+        }
         if ctx.input(|i| i.key_pressed(egui::Key::J)) {   // J (Juno): Juno Chorus on, then I, II, I+II in turn
             if self.juno.is_some() { self.juno_mode(juno::MODE.load(std::sync::atomic::Ordering::Relaxed) % 3 + 1) } else { self.toggle_juno() }
         }
@@ -5611,6 +5675,7 @@ impl eframe::App for App {
         self.spyglass_sources(ctx);
         self.tour_frame(ctx);
         self.macros_frame(ctx);
+        self.chords_frame(ctx);
         if unleash::ENABLED {
             self.unleash_frame(ctx);
         }

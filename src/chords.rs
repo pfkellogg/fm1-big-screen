@@ -1,0 +1,637 @@
+//! Chords: a chord helper beside the Big Screen, for players who don't know every chord and key by heart.
+//! Pick a key and a mode; the palette shows that key's chords (triads, sevenths, sus and power chords), coloured by
+//! kind (major warm, minor cool, the rest grey), with a filled dot when every note is in the home key and a hollow one
+//! when a note is borrowed. Click a chord to hear it on the FM-1 (it sounds while held). Step around the circle of
+//! fifths (◀ ▶) or switch the mode to borrow chords from a neighbouring key. Build a progression, play it at a tempo,
+//! loop it, and save it as a MIDI file for any DAW. "Match what I played" suggests chords that contain the notes you
+//! just played; the guide keyboard colours every note you play by how it sits with the chord: root, chord note, a
+//! note of the key (a passing note), or outside the key.
+//!
+//! Everything here is pure: the panel returns the MIDI messages to send, and main.rs sends them the way the on-screen
+//! keyboard does (screen_note), so a Felucca-family firmware hears them on its selected track.
+
+use std::time::{Duration, Instant};
+
+use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke};
+
+pub const NOTE_NAMES: [&str; 12] = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+
+/// The modes: name and the scale's semitones above the root.
+pub const MODES: &[(&str, [u8; 7])] = &[
+    ("Major", [0, 2, 4, 5, 7, 9, 11]),
+    ("Minor", [0, 2, 3, 5, 7, 8, 10]),
+    ("Dorian", [0, 2, 3, 5, 7, 9, 10]),
+    ("Phrygian", [0, 1, 3, 5, 7, 8, 10]),
+    ("Lydian", [0, 2, 4, 6, 7, 9, 11]),
+    ("Mixolydian", [0, 2, 4, 5, 7, 9, 10]),
+    ("Locrian", [0, 1, 3, 5, 6, 8, 10]),
+    ("Harmonic minor", [0, 2, 3, 5, 7, 8, 11]),
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind { Major, Minor, Other }
+
+/// A chord: its root (0..12, C = 0) and its notes as semitones above the root.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Chord {
+    pub root: u8,
+    pub tones: Vec<u8>,
+}
+
+/// Chord shapes the palette and the matcher know: semitones above the root, the suffix, and the colour kind.
+const SHAPES: &[(&[u8], &str, Kind)] = &[
+    (&[0, 4, 7], "", Kind::Major), (&[0, 3, 7], "m", Kind::Minor), (&[0, 3, 6], "dim", Kind::Other), (&[0, 4, 8], "aug", Kind::Other),
+    (&[0, 4, 7, 11], "maj7", Kind::Major), (&[0, 4, 7, 10], "7", Kind::Major), (&[0, 3, 7, 10], "m7", Kind::Minor),
+    (&[0, 3, 6, 10], "m7b5", Kind::Other), (&[0, 3, 6, 9], "dim7", Kind::Other), (&[0, 3, 7, 11], "m(maj7)", Kind::Minor),
+    (&[0, 4, 8, 11], "maj7#5", Kind::Other),
+    (&[0, 2, 7], "sus2", Kind::Other), (&[0, 5, 7], "sus4", Kind::Other), (&[0, 7], "5", Kind::Other),
+    (&[0, 4, 7, 14], "add9", Kind::Major), (&[0, 3, 7, 14], "m(add9)", Kind::Minor),
+];
+
+impl Chord {
+    fn shape(&self) -> Option<&'static (&'static [u8], &'static str, Kind)> {
+        SHAPES.iter().find(|(t, _, _)| *t == self.tones.as_slice())
+    }
+    pub fn name(&self) -> String {
+        format!("{}{}", NOTE_NAMES[self.root as usize], self.shape().map_or("?", |s| s.1))
+    }
+    pub fn kind(&self) -> Kind {
+        self.shape().map_or(Kind::Other, |s| s.2)
+    }
+    /// Its pitch classes (0..12).
+    pub fn pcs(&self) -> Vec<u8> {
+        let mut v: Vec<u8> = self.tones.iter().map(|t| (self.root + t) % 12).collect();
+        v.dedup();
+        v
+    }
+    /// Every note is in the scale.
+    pub fn in_key(&self, key: &Key) -> bool {
+        let s = key.pcs();
+        self.pcs().iter().all(|p| s.contains(p))
+    }
+    /// Roman numeral in `key` ("ii", "V7", "bVII"), or "" when its root isn't a scale step or a flat one.
+    pub fn roman(&self, key: &Key) -> String {
+        const R: [&str; 7] = ["I", "II", "III", "IV", "V", "VI", "VII"];
+        let off = (self.root + 12 - key.root) % 12;
+        let scale = MODES[key.mode].1;
+        let (deg, flat) = match scale.iter().position(|&s| s == off) {
+            Some(d) => (d, ""),
+            // a raised IV is written #iv (F# in C); every other note between steps as a flat (bII, bIII, bVI, bVII)
+            None => match (scale.iter().position(|&s| s == (off + 11) % 12), scale.iter().position(|&s| s == (off + 1) % 12)) {
+                (Some(3), _) => (3, "#"),
+                (_, Some(d)) => (d, "b"),
+                _ => return String::new(),
+            },
+        };
+        let base = match self.kind() { Kind::Minor => R[deg].to_lowercase(), _ => R[deg].to_string() };
+        let suffix = match self.shape().map(|s| s.1).unwrap_or("") {
+            "dim" => "°", "aug" => "+", "m7b5" => "ø7", "dim7" => "°7", "m" | "" => "", "m7" => "7", s => s,
+        };
+        let base = if matches!(self.shape().map(|s| s.1), Some("dim" | "m7b5" | "dim7")) { R[deg].to_lowercase() } else { base };
+        if matches!(self.shape().map(|s| s.1), Some("sus2" | "sus4" | "5")) { return format!("{flat}{}", R[deg]); }
+        format!("{flat}{base}{suffix}")
+    }
+    /// MIDI notes to play: root position from around C3 (48), turned `inversion` times (the lowest note moved up an
+    /// octave each time), moved by `octave`, with the root an octave below when `bass`.
+    pub fn voicing(&self, inversion: usize, octave: i8, bass: bool) -> Vec<u8> {
+        let base = 48 + self.root as i32 + octave as i32 * 12;
+        let mut notes: Vec<i32> = self.tones.iter().map(|&t| base + t as i32).collect();
+        for _ in 0..inversion.min(notes.len().saturating_sub(1)) {
+            notes.sort();
+            let low = notes.remove(0);
+            notes.push(low + 12);
+        }
+        notes.sort();
+        if bass {
+            notes.insert(0, base - 12);
+        }
+        notes.into_iter().filter(|n| (0..128).contains(n)).map(|n| n as u8).collect()
+    }
+}
+
+/// A key: its root (0..12) and its mode (an index into MODES).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Key { pub root: u8, pub mode: usize }
+
+impl Key {
+    pub fn pcs(&self) -> Vec<u8> { MODES[self.mode].1.iter().map(|s| (self.root + s) % 12).collect() }
+    pub fn name(&self) -> String { format!("{} {}", NOTE_NAMES[self.root as usize], MODES[self.mode].0.to_lowercase()) }
+    /// One step around the circle of fifths: +1 a fifth up (sharper), -1 a fifth down (flatter).
+    pub fn fifths(&self, steps: i32) -> Key { Key { root: ((self.root as i32 + 7 * steps).rem_euclid(12)) as u8, mode: self.mode } }
+    /// The chord on scale step `deg` (0..7), stacking scale thirds: 3 notes for a triad, 4 for a seventh.
+    pub fn stacked(&self, deg: usize, notes: usize) -> Chord {
+        let s = MODES[self.mode].1;
+        let abs = |j: usize| s[j % 7] + 12 * (j / 7) as u8;   // scale step j, in semitones above the key's root
+        let t: Vec<u8> = (0..notes).map(|i| abs(deg + 2 * i) - abs(deg)).collect();
+        let root = s[deg];
+        Chord { root: (self.root + root) % 12, tones: t }
+    }
+    /// The palette: rows of chords for this key. Triads, sevenths, then sus and power chords on each step.
+    pub fn palette(&self) -> Vec<(&'static str, Vec<Chord>)> {
+        let s = MODES[self.mode].1;
+        let triads = (0..7).map(|d| self.stacked(d, 3)).collect();
+        let sevenths = (0..7).map(|d| self.stacked(d, 4)).collect();
+        let mut colour = Vec::new();
+        for (d, &st) in s.iter().enumerate() {
+            let root = (self.root + st) % 12;
+            for tones in [&[0u8, 2, 7][..], &[0, 5, 7], &[0, 7]] {
+                let c = Chord { root, tones: tones.to_vec() };
+                if c.in_key(self) || tones.len() == 2 { colour.push(c); }
+            }
+            let _ = d;
+        }
+        vec![("Triads", triads), ("Sevenths", sevenths), ("Sus and power", colour)]
+    }
+}
+
+/// Chords that contain the played pitch classes best: every major, minor, seventh and sus chord on every root,
+/// scored by how many played notes they hold, less the notes they'd add, with chords in `key` first on a tie.
+pub fn matches(played: &[u8], key: &Key, n: usize) -> Vec<Chord> {
+    let mut pcs: Vec<u8> = played.iter().map(|p| p % 12).collect();
+    pcs.sort();
+    pcs.dedup();
+    if pcs.is_empty() { return vec![]; }
+    let mut all: Vec<(i32, Chord)> = Vec::new();
+    for root in 0..12u8 {
+        for (tones, _, _) in SHAPES.iter().filter(|s| s.0.len() >= 3) {
+            let c = Chord { root, tones: tones.to_vec() };
+            let cp = c.pcs();
+            let held = pcs.iter().filter(|p| cp.contains(p)).count() as i32;
+            if held == 0 { continue; }
+            let missing = pcs.len() as i32 - held;
+            let extra = cp.len() as i32 - held;
+            let rooted = if pcs.contains(&root) { 1 } else { 0 };
+            let score = held * 10 - missing * 12 - extra * 3 + rooted * 2 + if c.in_key(key) { 4 } else { 0 };
+            all.push((score, c));
+        }
+    }
+    all.sort_by(|a, b| b.0.cmp(&a.0));
+    all.into_iter().take(n).map(|(_, c)| c).collect()
+}
+
+/// How a played note sits with the chord: its root, a chord note, a note of the key, or outside the key.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Role { Root, ChordTone, InKey, Outside }
+
+pub fn role(note: u8, chord: Option<&Chord>, key: &Key) -> Role {
+    let p = note % 12;
+    if let Some(c) = chord {
+        if p == c.root { return Role::Root; }
+        if c.pcs().contains(&p) { return Role::ChordTone; }
+    }
+    if key.pcs().contains(&p) { Role::InKey } else { Role::Outside }
+}
+
+pub fn role_colour(r: Role) -> Color32 {
+    match r {
+        Role::Root => Color32::from_rgb(255, 196, 40),
+        Role::ChordTone => Color32::from_rgb(90, 210, 120),
+        Role::InKey => Color32::from_rgb(110, 160, 255),
+        Role::Outside => Color32::from_rgb(235, 80, 80),
+    }
+}
+
+fn kind_colour(k: Kind) -> Color32 {
+    match k { Kind::Major => Color32::from_rgb(214, 132, 52), Kind::Minor => Color32::from_rgb(70, 118, 200), Kind::Other => Color32::from_gray(110) }
+}
+
+/// One chord of a progression and how many beats it lasts.
+#[derive(Clone, Debug)]
+pub struct Step { pub chord: Chord, pub beats: u32 }
+
+/// A standard MIDI file (format 0, 480 ticks a beat) of the progression, each chord held its beats.
+pub fn midi_file(steps: &[Step], bpm: u32, inversion: usize, octave: i8, bass: bool) -> Vec<u8> {
+    fn vlq(mut v: u32, out: &mut Vec<u8>) {
+        let mut b = vec![(v & 0x7F) as u8];
+        v >>= 7;
+        while v > 0 { b.push(0x80 | (v & 0x7F) as u8); v >>= 7; }
+        b.reverse();
+        out.extend(b);
+    }
+    let mut tr = Vec::new();
+    let us = 60_000_000 / bpm.max(1);
+    tr.extend([0x00, 0xFF, 0x51, 0x03, (us >> 16) as u8, (us >> 8) as u8, us as u8]);
+    tr.extend([0x00, 0xFF, 0x03, 0x06]);
+    tr.extend(b"Chords");
+    for s in steps {
+        let notes = s.chord.voicing(inversion, octave, bass);
+        for (i, n) in notes.iter().enumerate() { vlq(0, &mut tr); let _ = i; tr.extend([0x90, *n, 96]); }
+        for (i, n) in notes.iter().enumerate() { vlq(if i == 0 { s.beats * 480 } else { 0 }, &mut tr); tr.extend([0x80, *n, 0]); }
+    }
+    tr.extend([0x00, 0xFF, 0x2F, 0x00]);
+    let mut f = b"MThd".to_vec();
+    f.extend([0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0]);
+    f.extend(b"MTrk");
+    f.extend((tr.len() as u32).to_be_bytes());
+    f.extend(tr);
+    f
+}
+
+/// The panel's state.
+pub struct Chords {
+    pub home: Key,
+    pub view: Key,
+    pub inversion: usize,
+    pub octave: i8,
+    pub bass: bool,
+    pub add_on_click: bool,
+    pub steps: Vec<Step>,
+    pub bpm: u32,
+    pub looping: bool,
+    /// playing the progression: which step, since when, and the notes sounding
+    playing: Option<(usize, Instant)>,
+    sounding: Vec<u8>,
+    /// a palette chord held down with the mouse
+    held: Option<usize>,
+    /// a chord clicked (not held): its notes stop at this time
+    release_at: Option<Instant>,
+    held_since: Option<Instant>,
+    /// the chord the guide keyboard measures against (the last one played)
+    pub current: Option<Chord>,
+    /// notes played on the keyboard or the FM-1 lately: (note, when)
+    heard: Vec<(u8, Instant)>,
+    last_down: Vec<u8>,
+    pub suggestions: Vec<Chord>,
+    pub note: String,
+}
+
+impl Default for Chords {
+    fn default() -> Self {
+        let k = Key { root: 0, mode: 0 };
+        Chords { home: k, view: k, inversion: 0, octave: 0, bass: false, add_on_click: false, steps: vec![], bpm: 90, looping: true,
+                 playing: None, sounding: vec![], held: None, release_at: None, held_since: None, current: None, heard: vec![], last_down: vec![], suggestions: vec![], note: String::new() }
+    }
+}
+
+impl Chords {
+    fn on(&mut self, notes: Vec<u8>, out: &mut Vec<Vec<u8>>) {
+        for n in &notes { out.push(vec![0x90, *n, 96]); }
+        self.sounding.extend(notes);
+    }
+    fn off_all(&mut self, out: &mut Vec<Vec<u8>>) {
+        for n in self.sounding.drain(..) { out.push(vec![0x80, n, 0]); }
+    }
+    pub fn is_playing(&self) -> bool { self.playing.is_some() || self.release_at.is_some() || self.held.is_some() }
+
+    /// Stop everything sounding (the panel closed, the FM-1 unplugged).
+    pub fn silence(&mut self) -> Vec<Vec<u8>> {
+        let mut out = vec![];
+        self.playing = None;
+        self.held = None;
+        self.release_at = None;
+        self.off_all(&mut out);
+        out
+    }
+
+    /// The progression's clock: the messages due now. Call every frame; repaint soon while it plays.
+    pub fn tick(&mut self, now: Instant) -> Vec<Vec<u8>> {
+        let mut out = vec![];
+        let Some((i, since)) = self.playing else { return out };
+        if self.steps.is_empty() { self.playing = None; self.off_all(&mut out); return out; }
+        let beat = Duration::from_secs_f64(60.0 / self.bpm.max(20) as f64);
+        if now.duration_since(since) >= beat * self.steps[i.min(self.steps.len() - 1)].beats {
+            self.off_all(&mut out);
+            let next = i + 1;
+            if next >= self.steps.len() && !self.looping {
+                self.playing = None;
+                return out;
+            }
+            let next = next % self.steps.len();
+            let c = self.steps[next].chord.clone();
+            self.on(c.voicing(self.inversion, self.octave, self.bass), &mut out);
+            self.current = Some(c);
+            self.playing = Some((next, since + beat * self.steps[i.min(self.steps.len() - 1)].beats));
+        }
+        out
+    }
+
+    fn start(&mut self, out: &mut Vec<Vec<u8>>) {
+        self.off_all(out);
+        if let Some(s) = self.steps.first() {
+            let c = s.chord.clone();
+            self.on(c.voicing(self.inversion, self.octave, self.bass), out);
+            self.current = Some(c);
+            self.playing = Some((0, Instant::now()));
+        }
+    }
+
+    /// Note what's held on the keyboard or the FM-1 now (from keys::Played), for the matcher and the guide.
+    pub fn listen(&mut self, down: &[u8]) {
+        let now = Instant::now();
+        for &n in down { if !self.last_down.contains(&n) { self.heard.push((n, now)); } }
+        self.last_down = down.to_vec();
+        self.heard.retain(|(_, t)| now.duration_since(*t) < Duration::from_secs(8));
+    }
+
+    /// The panel. `down`: the notes held now. Returns the MIDI messages to send to the FM-1.
+    pub fn ui(&mut self, ui: &mut egui::Ui, down: &[u8], file_dir: &std::path::Path) -> Vec<Vec<u8>> {
+        let mut out = vec![];
+        ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+        // the key: ◀ root mode ▶, and home
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Key").strong());
+            if ui.button("◀").on_hover_text("A fifth down (flatter): borrow from the next key round the circle of fifths").clicked() { self.view = self.view.fifths(-1); }
+            egui::ComboBox::from_id_salt("chords-root").width(56.0).selected_text(NOTE_NAMES[self.view.root as usize]).show_ui(ui, |ui| {
+                for (i, n) in NOTE_NAMES.iter().enumerate() { ui.selectable_value(&mut self.view.root, i as u8, *n); }
+            });
+            egui::ComboBox::from_id_salt("chords-mode").width(120.0).selected_text(MODES[self.view.mode].0).show_ui(ui, |ui| {
+                for (i, m) in MODES.iter().enumerate() { ui.selectable_value(&mut self.view.mode, i, m.0); }
+            });
+            if ui.button("▶").on_hover_text("A fifth up (sharper)").clicked() { self.view = self.view.fifths(1); }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if self.view == self.home {
+                ui.label(egui::RichText::new(format!("Home key: {}", self.home.name())).color(Color32::from_gray(200)));
+                if ui.small_button("Make this home").on_hover_text("The home key decides the filled and hollow dots").clicked() { self.home = self.view; }
+            } else {
+                ui.label(egui::RichText::new(format!("Borrowing from {}", self.view.name())).color(Color32::from_rgb(255, 196, 40)));
+                if ui.small_button("Back home").clicked() { self.view = self.home; }
+                if ui.small_button("Make this home").clicked() { self.home = self.view; }
+            }
+        });
+        if self.view == self.home && self.home != self.view { self.home = self.view; }
+        ui.label(egui::RichText::new("● every note in the home key   ○ a borrowed note").size(13.0).color(Color32::from_gray(170)));
+
+        // the palette
+        let mut idx = 0usize;
+        let pal = self.view.palette();
+        let pointer_down = ui.input(|i| i.pointer.primary_down());
+        for (row, chords) in &pal {
+            ui.label(egui::RichText::new(*row).size(13.0).color(Color32::from_gray(170)));
+            ui.horizontal_wrapped(|ui| {
+                for c in chords {
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(56.0, 46.0), Sense::click_and_drag());
+                    let p = ui.painter();
+                    let lit = self.held == Some(idx);
+                    let fill = if lit { Color32::from_rgb(255, 214, 90) } else { kind_colour(c.kind()) };
+                    p.rect_filled(r, 7.0, fill);
+                    if resp.hovered() { p.rect_stroke(r, 7.0, Stroke::new(2.0, Color32::WHITE), egui::StrokeKind::Inside); }
+                    let txt = if lit { Color32::BLACK } else { Color32::WHITE };
+                    p.text(r.center_top() + egui::vec2(0.0, 15.0), Align2::CENTER_CENTER, c.name(), FontId::proportional(16.0), txt);
+                    p.text(r.center_bottom() - egui::vec2(0.0, 11.0), Align2::CENTER_CENTER, c.roman(&self.home), FontId::proportional(12.0), txt);
+                    let dot = r.right_top() + egui::vec2(-8.0, 8.0);
+                    if c.in_key(&self.home) { p.circle_filled(dot, 4.0, txt); } else { p.circle_stroke(dot, 4.0, Stroke::new(1.5, txt)); }
+                    let pressed = resp.is_pointer_button_down_on() || resp.clicked();
+                    if pressed && self.held != Some(idx) {
+                        self.playing = None;
+                        self.off_all(&mut out);
+                        self.on(c.voicing(self.inversion, self.octave, self.bass), &mut out);
+                        self.held = Some(idx);
+                        self.held_since = Some(Instant::now());
+                        self.release_at = None;
+                        self.current = Some(c.clone());
+                        if self.add_on_click { self.steps.push(Step { chord: c.clone(), beats: 4 }); }
+                    }
+                    resp.on_hover_text(format!("{}: {}", c.name(), c.pcs().iter().map(|p| NOTE_NAMES[*p as usize]).collect::<Vec<_>>().join(" ")));
+                    idx += 1;
+                }
+            });
+        }
+        if self.held.is_some() && !pointer_down {
+            // let go: a held chord stops now; a quick click still sounds for a moment
+            self.held = None;
+            let held_for = self.held_since.take().map_or(Duration::ZERO, |t| t.elapsed());
+            self.release_at = Some(Instant::now() + Duration::from_millis(900).saturating_sub(held_for));
+        }
+        if self.release_at.is_some_and(|t| Instant::now() >= t) && self.playing.is_none() {
+            self.release_at = None;
+            self.off_all(&mut out);
+        }
+
+        // voicing
+        ui.horizontal(|ui| {
+            ui.label("Inversion");
+            for (i, n) in ["Root", "1st", "2nd", "3rd"].iter().enumerate() { ui.selectable_value(&mut self.inversion, i, *n); }
+        });
+        ui.horizontal(|ui| {
+            ui.label("Octave");
+            if ui.small_button("−").clicked() { self.octave = (self.octave - 1).max(-2); }
+            ui.label(format!("{:+}", self.octave));
+            if ui.small_button("+").clicked() { self.octave = (self.octave + 1).min(2); }
+            ui.checkbox(&mut self.bass, "Bass note").on_hover_text("The root an octave below too");
+        });
+        ui.separator();
+
+        // the progression
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Progression").strong());
+            ui.checkbox(&mut self.add_on_click, "Clicking a chord adds it");
+        });
+        let mut remove = None;
+        ui.horizontal_wrapped(|ui| {
+            if self.steps.is_empty() { ui.label(egui::RichText::new("Tick \"Clicking a chord adds it\", then click chords.").color(Color32::from_gray(170))); }
+            let now_i = self.playing.map(|(i, _)| i);
+            for (i, s) in self.steps.iter_mut().enumerate() {
+                let text = format!("{} · {}", s.chord.name(), s.beats);
+                let b = egui::Button::new(egui::RichText::new(text).color(Color32::WHITE)).fill(if now_i == Some(i) { Color32::from_rgb(200, 150, 20) } else { kind_colour(s.chord.kind()) });
+                let r = ui.add(b).on_hover_text("Click: change its beats (1, 2, 4, 8). Right-click: take it out.");
+                if r.clicked() { s.beats = match s.beats { 1 => 2, 2 => 4, 4 => 8, _ => 1 }; }
+                if r.secondary_clicked() { remove = Some(i); }
+            }
+        });
+        if let Some(i) = remove { self.steps.remove(i); if self.steps.is_empty() { self.playing = None; self.off_all(&mut out); } }
+        ui.horizontal(|ui| {
+            if self.playing.is_some() {
+                if ui.button("■ Stop").clicked() { self.playing = None; self.off_all(&mut out); }
+            } else if ui.add_enabled(!self.steps.is_empty(), egui::Button::new("▶ Play")).clicked() {
+                self.start(&mut out);
+            }
+            ui.checkbox(&mut self.looping, "Loop");
+            ui.add(egui::DragValue::new(&mut self.bpm).range(40..=200).suffix(" BPM"));
+            if ui.add_enabled(!self.steps.is_empty(), egui::Button::new("Clear")).clicked() { self.steps.clear(); self.playing = None; self.off_all(&mut out); }
+        });
+        if ui.add_enabled(!self.steps.is_empty(), egui::Button::new("Save as a MIDI file…")).on_hover_text("For any DAW: drag the file onto a track").clicked() {
+            let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let f = file_dir.join(format!("FM-1 Big Screen chords {secs}.mid"));
+            let data = midi_file(&self.steps, self.bpm, self.inversion, self.octave, self.bass);
+            self.note = match std::fs::create_dir_all(file_dir).and_then(|_| std::fs::write(&f, data)) {
+                Ok(()) => {
+                    #[cfg(target_os = "macos")]
+                    let _ = std::process::Command::new("open").arg("-R").arg(&f).spawn();
+                    format!("Saved: {}", f.display())
+                }
+                Err(e) => format!("Couldn't save: {e}"),
+            };
+        }
+        if !self.note.is_empty() { ui.label(egui::RichText::new(&self.note).size(13.0).color(Color32::from_gray(190))); }
+        ui.separator();
+
+        // match what I played
+        self.listen(down);
+        ui.label(egui::RichText::new("Match what I played").strong());
+        let now_name = crate::chord::chord_name(down);
+        ui.horizontal_wrapped(|ui| {
+            let heard: Vec<u8> = self.heard.iter().map(|(n, _)| *n).collect();
+            if ui.add_enabled(!heard.is_empty(), egui::Button::new("Find chords for my notes")).on_hover_text("The notes you played in the last 8 seconds, on your keyboard or the FM-1 (KEY OUT on)").clicked() {
+                self.suggestions = matches(&heard, &self.home, 6);
+            }
+            if let Some(n) = &now_name { ui.label(format!("Playing now: {n}")); }
+        });
+        let mut pick = None;
+        ui.horizontal_wrapped(|ui| {
+            for (i, c) in self.suggestions.iter().enumerate() {
+                let b = egui::Button::new(egui::RichText::new(format!("{} {}", c.name(), if c.in_key(&self.home) { "●" } else { "○" })).color(Color32::WHITE)).fill(kind_colour(c.kind()));
+                if ui.add(b).clicked() { pick = Some(i); }
+            }
+        });
+        if let Some(i) = pick {
+            let c = self.suggestions[i].clone();
+            self.playing = None;
+            self.off_all(&mut out);
+            self.on(c.voicing(self.inversion, self.octave, self.bass), &mut out);
+            self.current = Some(c.clone());
+            self.release_at = Some(Instant::now() + Duration::from_millis(1200));
+            if self.add_on_click { self.steps.push(Step { chord: c, beats: 4 }); }
+        }
+        ui.separator();
+
+        // the guide keyboard: two octaves from C3, the chord lit, played notes coloured by how they sit with it
+        ui.label(egui::RichText::new(match &self.current { Some(c) => format!("Guide: your notes against {}", c.name()), None => "Guide: play a chord, then play over it".into() }).strong());
+        self.guide(ui, down);
+        ui.horizontal_wrapped(|ui| {
+            for (r, t) in [(Role::Root, "root"), (Role::ChordTone, "chord note"), (Role::InKey, "in the key: a passing note"), (Role::Outside, "outside the key")] {
+                let (rr, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), Sense::hover());
+                ui.painter().rect_filled(rr, 3.0, role_colour(r));
+                ui.label(egui::RichText::new(t).size(13.0));
+            }
+        });
+        ui.label(egui::RichText::new("Tip: bass lines love the root; arpeggios use the chord notes; melodies are mostly chord notes with a few passing notes between.").size(13.0).color(Color32::from_gray(170)));
+        out
+    }
+
+    fn guide(&self, ui: &mut egui::Ui, down: &[u8]) {
+        let w = ui.available_width().min(420.0);
+        let (r, _) = ui.allocate_exact_size(egui::vec2(w, 70.0), Sense::hover());
+        let p = ui.painter();
+        // notes outside C3..B4 show on the key of the same name (low octave)
+        let folded: Vec<u8> = down.iter().map(|&n| if (48..72).contains(&n) { n } else { 48 + n % 12 }).collect();
+        let down = folded.as_slice();
+        const WHITE: [u8; 7] = [0, 2, 4, 5, 7, 9, 11];
+        let n_white = 14;
+        let kw = w / n_white as f32;
+        let lit = |n: u8| -> Option<Color32> {
+            if down.contains(&n) { return Some(role_colour(role(n, self.current.as_ref(), &self.home))); }
+            if self.current.as_ref().is_some_and(|c| c.pcs().contains(&(n % 12))) { return Some(role_colour(Role::ChordTone).gamma_multiply(0.35)); }
+            None
+        };
+        for i in 0..n_white {
+            let n = 48 + 12 * (i / 7) as u8 + WHITE[i % 7];
+            let k = Rect::from_min_size(r.min + egui::vec2(i as f32 * kw + 1.0, 0.0), egui::vec2(kw - 2.0, 70.0));
+            p.rect_filled(k, 3.0, lit(n).unwrap_or(Color32::from_gray(235)));
+        }
+        for i in 0..n_white - 1 {
+            if WHITE[i % 7] == 4 || WHITE[i % 7] == 11 { continue; }   // no black key after E or B
+            let b = 48 + 12 * (i / 7) as u8 + WHITE[i % 7] + 1;
+            let k = Rect::from_min_size(r.min + egui::vec2((i + 1) as f32 * kw - kw * 0.3, 0.0), egui::vec2(kw * 0.6, 42.0));
+            p.rect_filled(k, 2.0, lit(b).unwrap_or(Color32::from_gray(30)));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn c_major_triads() {
+        let k = Key { root: 0, mode: 0 };
+        let names: Vec<String> = (0..7).map(|d| k.stacked(d, 3).name()).collect();
+        assert_eq!(names, ["C", "Dm", "Em", "F", "G", "Am", "Bdim"]);
+        let romans: Vec<String> = (0..7).map(|d| k.stacked(d, 3).roman(&k)).collect();
+        assert_eq!(romans, ["I", "ii", "iii", "IV", "V", "vi", "vii°"]);
+    }
+    #[test]
+    fn c_major_sevenths() {
+        let k = Key { root: 0, mode: 0 };
+        let names: Vec<String> = (0..7).map(|d| k.stacked(d, 4).name()).collect();
+        assert_eq!(names, ["Cmaj7", "Dm7", "Em7", "Fmaj7", "G7", "Am7", "Bm7b5"]);
+    }
+    #[test]
+    fn a_minor_and_harmonic_minor() {
+        let am = Key { root: 9, mode: 1 };
+        let names: Vec<String> = (0..7).map(|d| am.stacked(d, 3).name()).collect();
+        assert_eq!(names, ["Am", "Bdim", "C", "Dm", "Em", "F", "G"]);
+        let hm = Key { root: 9, mode: 7 };
+        assert_eq!(hm.stacked(4, 3).name(), "E");   // the major V of harmonic minor
+        assert_eq!(hm.stacked(4, 4).name(), "E7");
+    }
+    #[test]
+    fn every_key_and_mode_stacks_known_chords() {
+        for root in 0..12 { for mode in 0..MODES.len() { for d in 0..7 { for n in [3, 4] {
+            let c = Key { root, mode }.stacked(d, n);
+            assert!(!c.name().ends_with('?'), "{} {} deg {d} n {n}: {:?}", NOTE_NAMES[root as usize], MODES[mode].0, c);
+            assert!(c.in_key(&Key { root, mode }));
+        }}}}
+    }
+    #[test]
+    fn sharp_four() {
+        let c = Key { root: 0, mode: 0 };
+        assert_eq!(Chord { root: 6, tones: vec![0, 3, 6] }.roman(&c), "#iv°");
+        assert_eq!(Chord { root: 8, tones: vec![0, 4, 7] }.roman(&c), "bVI");
+        assert_eq!(Chord { root: 2, tones: vec![0, 4, 7] }.roman(&c), "II");
+    }
+    #[test]
+    fn borrowing_marks_hollow() {
+        let c = Key { root: 0, mode: 0 };
+        let bb = Chord { root: 10, tones: vec![0, 4, 7] };   // Bb major in C: borrowed
+        assert!(!bb.in_key(&c));
+        assert_eq!(bb.roman(&c), "bVII");
+        assert_eq!(c.fifths(1).root, 7);
+        assert_eq!(c.fifths(-1).root, 5);
+    }
+    #[test]
+    fn voicings() {
+        let c = Chord { root: 0, tones: vec![0, 4, 7] };
+        assert_eq!(c.voicing(0, 0, false), vec![48, 52, 55]);
+        assert_eq!(c.voicing(1, 0, false), vec![52, 55, 60]);
+        assert_eq!(c.voicing(2, 0, false), vec![55, 60, 64]);
+        assert_eq!(c.voicing(0, 1, true), vec![48, 60, 64, 67]);
+        assert_eq!(c.voicing(3, 0, false), vec![55, 60, 64]);   // a triad has no 3rd inversion: the 2nd
+    }
+    #[test]
+    fn matching() {
+        let c = Key { root: 0, mode: 0 };
+        let m = matches(&[60, 64, 67], &c, 3);
+        assert_eq!(m[0].name(), "C");
+        let m = matches(&[57, 60, 64], &c, 3);
+        assert_eq!(m[0].name(), "Am");
+        let m = matches(&[67, 71, 74, 77], &c, 2);
+        assert_eq!(m[0].name(), "G7");
+    }
+    #[test]
+    fn roles() {
+        let k = Key { root: 0, mode: 0 };
+        let c = Chord { root: 0, tones: vec![0, 4, 7] };
+        assert_eq!(role(60, Some(&c), &k), Role::Root);
+        assert_eq!(role(64, Some(&c), &k), Role::ChordTone);
+        assert_eq!(role(62, Some(&c), &k), Role::InKey);
+        assert_eq!(role(61, Some(&c), &k), Role::Outside);
+    }
+    #[test]
+    fn midi_file_shape() {
+        let s = vec![Step { chord: Chord { root: 0, tones: vec![0, 4, 7] }, beats: 4 }, Step { chord: Chord { root: 7, tones: vec![0, 4, 7] }, beats: 2 }];
+        let f = midi_file(&s, 120, 0, 0, false);
+        assert_eq!(&f[0..4], b"MThd");
+        assert_eq!(&f[14..18], b"MTrk");
+        let len = u32::from_be_bytes([f[18], f[19], f[20], f[21]]) as usize;
+        assert_eq!(f.len(), 22 + len);
+        assert_eq!(&f[f.len() - 4..], &[0x00, 0xFF, 0x2F, 0x00]);
+        assert_eq!(f.iter().filter(|&&b| b == 0x90).count(), 6);
+    }
+    #[test]
+    fn progression_plays_and_loops() {
+        let mut c = Chords::default();
+        c.bpm = 120;   // a beat = 0.5 s
+        c.steps = vec![Step { chord: Chord { root: 0, tones: vec![0, 4, 7] }, beats: 1 }, Step { chord: Chord { root: 7, tones: vec![0, 4, 7] }, beats: 1 }];
+        let mut out = vec![];
+        c.start(&mut out);
+        assert_eq!(out.len(), 3);
+        let t0 = c.playing.unwrap().1;
+        assert!(c.tick(t0 + Duration::from_millis(100)).is_empty());
+        let o = c.tick(t0 + Duration::from_millis(510));
+        assert_eq!(o.len(), 6);              // 3 offs, 3 ons (G)
+        assert_eq!(o[3], vec![0x90, 55, 96]);
+        let o = c.tick(t0 + Duration::from_millis(1010));
+        assert_eq!(o[3], vec![0x90, 48, 96]); // looped back to C
+        assert_eq!(c.silence().len(), 3);
+    }
+}
