@@ -267,6 +267,10 @@ pub struct Chords {
     band_delay: i64,
     groove: [[u8; 16]; 6],
     euclid: [(u8, u8); 6],
+    /// Analyze a song (analyze.rs) and Chord training (train.rs)
+    pub analyzer: crate::analyze::Analyzer,
+    pub trainer: crate::train::Trainer,
+    pub melody: crate::melody::Melody,
 }
 
 impl Default for Chords {
@@ -274,7 +278,7 @@ impl Default for Chords {
         let k = Key { root: 0, mode: 0 };
         Chords { home: k, view: k, inversion: 0, octave: 0, bass: false, add_on_click: false, steps: vec![], bpm: 90, looping: true,
                  playing: None, sounding: vec![], held: None, release_at: None, held_since: None, current: None, heard: vec![], last_down: vec![], suggestions: vec![], note: String::new(), demo: Default::default(), rects: Default::default(),
-                 band: crate::band::Band::new(), band_style: 0, band_drums: true, band_bass: true, band_chords: crate::band::ChordsOn::Fm1, band_count_in: true, band_delay: 25, groove: crate::band::default_groove(), euclid: crate::band::default_euclid() }
+                 band: crate::band::Band::new(), band_style: 0, band_drums: true, band_bass: true, band_chords: crate::band::ChordsOn::Fm1, band_count_in: true, band_delay: 25, groove: crate::band::default_groove(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), melody: Default::default() }
     }
 }
 
@@ -287,6 +291,14 @@ impl Chords {
         self.on(c.voicing(self.inversion, self.octave, self.bass), out);
         self.current = Some(c.clone());
         if self.add_on_click { self.steps.push(Step { chord: c.clone(), beats: 4 }); }
+    }
+    /// A chord heard for a moment (from the analyzer's timeline).
+    fn press_chord_quick(&mut self, c: &Chord, out: &mut Vec<Vec<u8>>) {
+        self.playing = None;
+        self.off_all(out);
+        self.on(c.voicing(self.inversion, self.octave, self.bass), out);
+        self.current = Some(c.clone());
+        self.release_at = Some(Instant::now() + Duration::from_millis(1200));
     }
     pub(crate) fn let_go(&mut self, out: &mut Vec<Vec<u8>>) { if self.playing.is_none() { self.off_all(out); } }
     pub(crate) fn start_pub(&mut self, out: &mut Vec<Vec<u8>>) { self.start(out); }
@@ -313,7 +325,7 @@ impl Chords {
     fn off_all(&mut self, out: &mut Vec<Vec<u8>>) {
         for n in self.sounding.drain(..) { out.push(vec![0x80, n, 0]); }
     }
-    pub fn is_playing(&self) -> bool { self.playing.is_some() || self.release_at.is_some() || self.held.is_some() || self.band.playing() }
+    pub fn is_playing(&self) -> bool { self.playing.is_some() || self.release_at.is_some() || self.held.is_some() || self.band.playing() || self.analyzer.busy() || self.trainer.busy() || self.melody.busy() }
 
     /// Stop everything sounding (the panel closed, the FM-1 unplugged).
     pub fn silence(&mut self) -> Vec<Vec<u8>> {
@@ -328,7 +340,8 @@ impl Chords {
 
     /// The progression's clock: the messages due now. Call every frame; repaint soon while it plays.
     pub fn tick(&mut self, now: Instant) -> Vec<Vec<u8>> {
-        let mut out = vec![];
+        let mut out = self.trainer.tick(now);
+        out.extend(self.melody.tick(now));
         let Some((i, since)) = self.playing else { return out };
         if self.steps.is_empty() { self.playing = None; self.off_all(&mut out); return out; }
         let beat = Duration::from_secs_f64(60.0 / self.bpm.max(20) as f64);
@@ -525,6 +538,20 @@ impl Chords {
         if r.clicked() { self.save_file(file_dir, true); }
         if !self.note.is_empty() { let l = ui.label(egui::RichText::new(&self.note).size(13.0).color(Color32::from_gray(190))); self.mark("note", l.rect); }
         self.band_ui(ui, &mut out);
+        ui.separator();
+        let (hear, use_it) = self.analyzer.ui(ui);
+        if let Some(c) = hear { self.press_chord_quick(&c, &mut out); }
+        if let Some((chords, bpm, key)) = use_it {
+            self.steps = chords.into_iter().map(|(chord, beats)| Step { chord, beats: beats.clamp(1, 8) }).collect();
+            self.bpm = bpm.clamp(40, 220);
+            self.home = key;
+            self.view = key;
+            self.note = format!("The song's chords are your progression now ({} · {} BPM): press Play, or Play with the band", key.name(), self.bpm);
+        }
+        ui.separator();
+        out.extend(self.trainer.ui(ui, down));
+        ui.separator();
+        out.extend(self.melody.ui(ui, down));
         ui.separator();
 
         // match what I played

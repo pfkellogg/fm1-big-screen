@@ -250,7 +250,7 @@ pub struct Voice {
 
 /// The microphone to use: the one PICKed, else FM1_VOICE_INPUT (part of its name) if set, else the computer's default input, but never
 /// the FM-1's own USB sound.
-fn mic() -> Option<cpal::Device> {
+pub(crate) fn mic() -> Option<cpal::Device> {
     let host = cpal::default_host();
     let is_fm1 = |n: &str| { let n = n.to_lowercase(); n.contains("fm-1") || n.contains("fm1") || n.contains("felucca") || n.contains("m-vave") };
     let picked = PICK.lock().map(|p| p.clone()).unwrap_or_default();

@@ -185,6 +185,9 @@ impl Demo {
             }
             "style" => { if let Some(i) = crate::band::STYLES.iter().position(|n| n.eq_ignore_ascii_case(&w[1..].join(" "))) { c.band_style = i; } self.ring("bandstyle", 1200); }
             "band" => { self.ring("bandplay", 1000); if on(1) { c.stop_pub(out); c.band.start(w.get(2).is_some_and(|x| *x == "count")); } else { c.band.stop(); } }
+            "open" => { c.analyzer.open_file(std::path::PathBuf::from(w[1..].join(" "))); }
+            "mark" => { if let (Some(a), Some(b)) = (w.get(1).and_then(|x| x.parse().ok()), w.get(2).and_then(|x| x.parse().ok())) { c.analyzer.a = a; c.analyzer.b = b; } }
+            "analyze" => { c.analyzer.run(); }
             "silence" => { self.melody.clear(); for n in self.down.drain(..) { out.push(vec![0x80, n, 0]); } self.lit = None; self.let_go_at = None; c.stop_pub(out); }
             _ => {}
         }
