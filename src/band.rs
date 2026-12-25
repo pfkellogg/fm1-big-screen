@@ -118,6 +118,31 @@ pub struct Song {
 }
 
 /// A Euclidean rhythm (Toussaint): `hits` spread as evenly as they go over 16 steps, turned `rotate` steps.
+/// The drum hits on 16th `s` (note, velocity) for the song's style: its pattern, My groove's grid or Euclid's circles.
+fn drum_hits(song: &Song, st: &Style, s: usize) -> Vec<(u8, u8)> {
+    let mut out = vec![];
+    if song.style == 8 {
+        for (row, (_, note)) in GROOVE_ROWS.iter().enumerate() {
+            let v = song.groove[row][s];
+            if v > 0 { out.push((*note, v)); }
+        }
+    } else if song.style == 9 {
+        for (row, (_, note)) in GROOVE_ROWS.iter().enumerate() {
+            let (h, r) = song.euclid[row];
+            let pat = euclid(h, r);
+            // the first hit of the pattern a little louder, so its shape is heard
+            let first = pat.iter().position(|&x| x);
+            if pat[s] { out.push((*note, if first == Some(s) { 112 } else { 90 })); }
+        }
+    } else {
+        for (note, pat) in st.drums {
+            let v = vel(pat.as_bytes()[s] as char);
+            if v > 0 { out.push((*note, v)); }
+        }
+    }
+    out
+}
+
 pub fn euclid(hits: u8, rotate: u8) -> [bool; 16] {
     let k = hits.min(16) as usize;
     let mut a = [false; 16];
@@ -322,25 +347,7 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
                 q.push_back((at, Ev::Program(0, 0)));
             }
             if song.drums {
-                if song.style == 8 {
-                    for (row, (_, note)) in GROOVE_ROWS.iter().enumerate() {
-                        let v = song.groove[row][s as usize];
-                        if v > 0 { q.push_back((at, Ev::On(9, *note, v))); }
-                    }
-                } else if song.style == 9 {
-                    for (row, (_, note)) in GROOVE_ROWS.iter().enumerate() {
-                        let (h, r) = song.euclid[row];
-                        let pat = euclid(h, r);
-                        // the first hit of the pattern a little louder, so its shape is heard
-                        let first = pat.iter().position(|&x| x);
-                        if pat[s as usize] { q.push_back((at, Ev::On(9, *note, if first == Some(s as usize) { 112 } else { 90 }))); }
-                    }
-                } else {
-                    for (note, pat) in st.drums {
-                        let v = vel(pat.as_bytes()[s as usize] as char);
-                        if v > 0 { q.push_back((at, Ev::On(9, *note, v))); }
-                    }
-                }
+                for (note, v) in drum_hits(&song, st, s as usize) { q.push_back((at, Ev::On(9, note, v))); }
             }
             if song.bass {
                 for &(bs, len, tone) in st.bass {
@@ -378,11 +385,9 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
             }
         } else {
             // no progression: the drums alone
-            if song.drums && song.style < 8 {
-                for (note, pat) in st.drums {
-                    let v = vel(pat.as_bytes()[s as usize] as char);
-                    if v > 0 { q.push_back((at, Ev::On(9, *note, v))); }
-                }
+            // (every style, My groove and Euclid too: they were silent here before 1.4.12)
+            if song.drums {
+                for (note, v) in drum_hits(&song, st, s as usize) { q.push_back((at, Ev::On(9, note, v))); }
             }
         }
         // keep the queue in time order (swing puts some events later than the next 16th's)
@@ -411,6 +416,15 @@ mod tests {
             for (_, p) in s.drums { assert_eq!(p.len(), 16, "{} drums", STYLES[i]); }
             for &(st, len, _) in s.bass { assert!(st < 16 && len > 0); }
             for &(st, len) in s.comp { assert!(st < 16 && len > 0); }
+        }
+    }
+    #[test]
+    fn drums_alone_in_every_style() {
+        // no progression: My groove and Euclid play too (they were silent before 1.4.12)
+        for i in 0..STYLES.len() {
+            let song = Song { steps: vec![], bpm: 90, inversion: 0, octave: 0, style: i, drums: true, bass: true, chords: ChordsOn::Fm1, groove: default_groove(), fm1_delay: 0, euclid: default_euclid() };
+            let hits: usize = (0..16).map(|s| drum_hits(&song, style(i), s).len()).sum();
+            assert!(hits > 0, "{} is silent", STYLES[i]);
         }
     }
     #[test]

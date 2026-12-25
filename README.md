@@ -50,6 +50,12 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.12: the user manual, in 8 languages
+
+- **The manual:** all 130 functions of FM-1 Big Screen, numbered, in a large-type PDF in English, Spanish, Portuguese, French, German, Italian, Japanese and Russian, with a 12-minute video that walks through it live: [aikellogg.com/manual](https://aikellogg.com/manual/). Its source is in [docs/manual](docs/manual) (`python3 make_pdf.py`).
+- **Chord training** no longer gives the answer away: the spyglass used to name the chord being asked.
+- **My groove and Euclid** now play with the band when there's no progression yet (they were silent).
+
 ### New in 1.4.11: a band, a song analyzer and two courses (in Chords, press H)
 
 - **Play with the band:** drums and a base line on the computer, the chords on the FM-1, while you play along on its keys. Ten styles: Rock, Pop, Funk, Swing, Bossa, Latin, Reggae, Ballad, **My groove** (a 16-step drum grid you click) and **Euclid** (each drum's hits spread evenly round a circle, drawn as a polygon: add hits, turn the circle). Count-in, levels, and an FM-1 timing slider.

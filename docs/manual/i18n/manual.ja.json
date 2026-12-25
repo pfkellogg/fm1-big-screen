@@ -1,0 +1,1012 @@
+{
+ "meta": {
+  "lang": "ja",
+  "title": "FM-1 Big Screen",
+  "subtitle": "ユーザーマニュアル",
+  "version": "1.4.11",
+  "date": "2026-12-25",
+  "by": "作者 Patrick F. Kellogg · aikellogg.com",
+  "platforms": "Mac、Windows、Linux 対応",
+  "not_affiliated": "FM-1 Big Screen は、無料の独立したソフトウェアです。M-VAVE が作ったり、販売したり、サポートしたりするものではありません。",
+  "contact": "お問い合わせ: pfkellogg@gmail.com"
+ },
+ "labels": {
+  "version": "バージョン",
+  "contents": "目次",
+  "getting_started": "はじめに",
+  "functions": "すべての機能(番号つき)",
+  "where": "場所",
+  "shortcuts": "キーボードショートカット",
+  "key": "キー",
+  "does": "できること",
+  "troubleshooting": "困ったときは",
+  "numbers": "機能 {a} から {b}",
+  "total": "機能は全部で {n} 個です。番号は、どの言語でも同じです。",
+  "how_to_read": "このマニュアルの読み方: 機能にはそれぞれ番号があります。アプリに表示される名前、見つける場所、できることの順に書いてあります。「 」でかこんだ名前や太字の名前は、アプリのボタンやメニューです。",
+  "picture_caption": "設定バーの4つのグループ: 画面、サウンド、FM-1、言語とヘルプ。(画像はバージョン 1.4.0 のものです。1.4.11 では、「Chords」ボタンは FM-1 グループにあり、バーは「設定」ボタンの後ろにたたまれます。)",
+  "page": "ページ",
+  "support": "コロンビアの舞台芸術のための Patrick Kellogg 財団を応援してください",
+  "kofi": "ko-fi.com/aikellogg",
+  "thanks": "演奏してくださって、ありがとうございます。"
+ },
+ "getting_started": [
+  {
+   "h": "1. アプリをダウンロードする",
+   "p": "aikellogg.com にアクセスして、お使いのコンピューター(Mac、Windows、Linux)用の FM-1 Big Screen をダウンロードします。無料です。バージョンは2種類あります。Max には、メロトロンのフルート、ストリングス、コーラスが入っています。Basic はサイズが小さく、サウンドはあとからダウンロードできます。"
+  },
+  {
+   "h": "2. はじめて開く",
+   "p": "Mac: ファイルを展開し、FM-1 Big Screen を「アプリケーション」にドラッグして開きます。macOS が開くのを拒否したら、システム設定の「プライバシーとセキュリティ」を開き、「このまま開く」をクリックします。Windows: ファイルをダブルクリックします。「WindowsによってPCが保護されました」と出たら、「詳細情報」をクリックし、「実行」をクリックします。Linux: ファイルを実行可能にして、実行します。"
+  },
+  {
+   "h": "3. FM-1 をつなぐ",
+   "p": "USB データケーブルを使います(充電専用のケーブルもあります)。FM-1 は、ハブを通さず、コンピューターに直接つなぎます。FM-1 の電源を入れます。アプリは1秒ほどで自動的に FM-1 を見つけます。"
+  },
+  {
+   "h": "4. ファームウェアに Big Screen が必要です",
+   "p": "FM-1 は、ファームウェアに Big Screen の部分があるときだけ、画面を送ります。SLOOP、JIANT、Melodee などの通常のリリースには、それがありません。お好みのファームウェアの Big Screen 版は、Big Screen FWs のページ(aikellogg.com/#/make-big-screen)から無料で入手できます。何も足さなくてよいファームウェアもあります。SHRUB、Skiff Atlatl、そして Polly のように、ミラーをオンにした fm1-base のファームウェアです。"
+  },
+  {
+   "h": "5. 演奏する",
+   "p": "ノブを回し、ボタンを押し、音を弾くと、小さい画面といっしょに大きい画面も変わります。F キーを押すと全画面になります。画面の下にある「設定」をクリックすると、すべてのボタンが見えます。"
+  }
+ ],
+ "chapters": [
+  {
+   "title": "FM-1 をつなぐ",
+   "entries": [
+    {
+     "name": "USB でつなぐ",
+     "ui": null,
+     "where": "自動",
+     "text": "USB データケーブルで FM-1 をつなぎ、電源を入れます。アプリが自動的に FM-1 を見つけます。1秒ごとに探し続けているので、いつつないでも大丈夫です。FM-1 の画面は、ウィンドウの中央に大きく表示されます。"
+    },
+    {
+     "name": "Bluetooth でつなぐ(Mac)",
+     "ui": null,
+     "where": "自動(Audio MIDI 設定で、最初に1回だけ設定します)",
+     "text": "FM-1 で、Bluetooth MIDI をオンにします(HOME を押したまま GLO を押します)。Mac で「Audio MIDI 設定」を開き、「ウインドウ」、「MIDIスタジオを表示」の順に選び、「Bluetooth」をクリックして、FM-1 の横の「接続」をクリックします。そのあとは、アプリが自動的に FM-1 を見つけます。ケーブルがつながっているときは、いつも USB が優先されます。"
+    },
+    {
+     "name": "ファームウェア名",
+     "ui": null,
+     "where": "設定 › FM-1 グループ、灰色の行「FM-1: …」",
+     "text": "FM-1 が自分で名乗っているファームウェアを表示します。たとえば「FM-1: SLOOP 2.8.5」です。FM-1 がつながっていないときは、「FM-1: not found」と表示されます。"
+    },
+    {
+     "name": "演奏中のサウンド",
+     "ui": null,
+     "where": "設定 › FM-1 グループ、音符マークのある金色のボックス",
+     "text": "ファームウェアが送ってくれるときは、FM-1 が演奏しているサウンドの名前を、金色の大きな文字で表示します。多くの Big Screen ビルドが送ります。"
+    },
+    {
+     "name": "Big Screen をインストール…",
+     "ui": "Install Big Screen…",
+     "where": "ウィンドウの中央(FM-1 が M-VAVE の Open ファームウェアで動いているとき)",
+     "text": "M-VAVE の Open ファームウェアの Big Screen 版を FM-1 に入れます。{{Install Big Screen…}} をクリックし、次に {{Install now}} をクリックします。約2分かかります。FM-1 はつないだまま電源を入れたままにして、ほかの音楽アプリは先に閉じてください。"
+    },
+    {
+     "name": "aikellogg.com で選ぶ ›",
+     "ui": "Choose one at aikellogg.com  ›",
+     "where": "ウィンドウの中央(ファームウェアが画面を送らないとき)",
+     "text": "アプリに {{You need to install a Big Screen firmware of your choice.}} と表示されます。このボタンで「Make a Big Screen」のページが開きます。そこで好きな FM-1 ファームウェアを選ぶと、Big Screen、Big Knobs、Key Lights つきでダウンロードできます。"
+    },
+    {
+     "name": "FM-1 の Big Screen ファームウェアを更新…",
+     "ui": "Update the FM-1's Big Screen firmware…",
+     "where": "設定 › FM-1 グループ(アプリに新しいビルドが入っているときだけ)",
+     "text": "このバージョンのアプリに入っている、新しい Big Screen ビルドを提案します。クリックして、{{Install now (keep the FM-1 plugged in)}} を押します。やめるときは {{Cancel}} を押します。"
+    },
+    {
+     "name": "Big Screen のインストールを完了する",
+     "ui": "Finish installing Big Screen",
+     "where": "ウィンドウの中央(更新が中断されたあと)",
+     "text": "更新が途中で止まると、アプリに {{The FM-1 is waiting in its updater}} と表示されます。壊れたわけではありません。FM-1 をつないだままにして、このボタンをクリックすると完了します。"
+    },
+    {
+     "name": "Knobs and Lights を入手 ›",
+     "ui": "Get Knobs and Lights ›",
+     "where": "設定 › FM-1 グループ(古い Big Screen ビルドのときだけ)",
+     "text": "ファームウェアが、画面だけの古い Big Screen のときに表示されます。クリックすると aikellogg.com が開き、Big Knobs と Key Lights のある新しいバージョンがあります。"
+    },
+    {
+     "name": "Mac での正しい FM-1 の名前",
+     "ui": null,
+     "where": "自動",
+     "text": "ファームウェアを変えたあとも、Mac が FM-1 の古い名前を覚えていることがあります。アプリは、FM-1 が名乗る名前を、Mac のすべてのアプリのために FM-1 に戻します。"
+    }
+   ]
+  },
+  {
+   "title": "画面を見る",
+   "entries": [
+    {
+     "name": "設定",
+     "ui": "Settings",
+     "where": "ウィンドウの下にあるボタン",
+     "text": "FM-1 の画面をできるだけ大きくするため、アプリのボタンはたたまれています。{{Settings}} をクリックすると、4つのグループ(画面、サウンド、FM-1、言語とヘルプ)のあるバーが開きます。{{Hide settings}} をクリックすると、もう一度たたまれます。"
+    },
+    {
+     "name": "シンプル表示とフル表示",
+     "ui": null,
+     "where": "画面の右上にある人形のボタン",
+     "text": "小さな人形のついたボタンをクリックします。シンプル表示では、FM-1 の画面だけを、いっぱいまで大きく表示します。フル表示では、画面のまわりにノブ、ボタン、鍵盤も含めて、アプリ全体を表示します。"
+    },
+    {
+     "name": "全画面",
+     "ui": "Full screen",
+     "where": "設定 › 画面 › {{Full screen}}、または F キー",
+     "text": "アプリがモニター全体に広がります。もとに戻すには、Esc を押すか、{{Leave full screen}} をクリックします。先にウィンドウをテレビや別のモニターへドラッグしておくこともできます。"
+    },
+    {
+     "name": "ミラーを隠す / ミラーを表示",
+     "ui": "Hide mirror",
+     "where": "設定 › 画面、または M キー",
+     "text": "FM-1 の画面を隠します。たとえば、スパイグラスだけを残したいときに使います。{{Show mirror}} で元に戻ります。このボタンは、ウィンドウの中央にも表示されます。"
+    },
+    {
+     "name": "スムーズ",
+     "ui": "Smooth: on",
+     "where": "設定 › 画面 › {{Smooth: on}}、または S キー",
+     "text": "FM-1 の文字や線のギザギザをなくし、くっきりしたまま保ちます。アプリを起動するたびにオンになります。FM-1 が送ってくるピクセルをそのまま見たいときは、オフにします。"
+    },
+    {
+     "name": "画面の色(Look メニュー)",
+     "ui": "Color",
+     "where": "設定 › 画面、いまの見た目が表示されているメニュー",
+     "text": "画面の色づけを選びます。{{Color}}、{{Bright color}}(暗い文字が読みやすくなります)、{{Yellow on black}}、{{White on black}}、{{Black on white}} です。コントラストの高い見た目は、疲れた目や弱視の目に役立ちます。"
+    },
+    {
+     "name": "FM-1 の画面の明るさ",
+     "ui": null,
+     "where": "設定 › 画面、小さなスライダー「FM-1 screen 100%」",
+     "text": "FM-1 自身の小さな画面を暗くします。100%、50%、25%、12% です。暗いステージや、画面を休ませたいときに便利です。設定は FM-1 に保存されます。2026年12月10日以降に作られた Big Screen ビルドで使えます。"
+    },
+    {
+     "name": "FM-1 に合わせる",
+     "ui": "Match the FM-1",
+     "where": "FM-1 の画面スライダーを右クリック",
+     "text": "このウィンドウの画像も、FM-1 自身の画面と同じように暗くして、2つの見た目をそろえます。"
+    },
+    {
+     "name": "画面上のスイッチをクリックする",
+     "ui": null,
+     "where": "大きな画面そのもの(B3 ORGAN)",
+     "text": "B3 ORGAN ファームウェアでは、画面に描かれたスイッチをクリックできます。PERC、LES、OD、KEYS、ビブラートです。ポインターは、その上で手の形になり、クリックすると、対応する FM-1 のボタンが押されます。"
+    }
+   ]
+  },
+  {
+   "title": "スパイグラス: 音とコード",
+   "entries": [
+    {
+     "name": "スパイグラス",
+     "ui": "Spyglass",
+     "where": "設定 › 画面 › {{Spyglass}}",
+     "text": "画面のとなりにある、丸い真鍮の接眼レンズです。弾いた音やコードを、名前、ヘルツで表した音の高さ、五線譜、鍵盤を打つ強さで表示します。音は、指をはなして3秒たつと消えます。"
+    },
+    {
+     "name": "スパイグラスを動かす・大きさを変える",
+     "ui": null,
+     "where": "スパイグラスの上",
+     "text": "スパイグラスをドラッグすると動かせます。ふちにある真鍮のつまみをドラッグするか、その上でスクロールすると、大きくも小さくもなります。"
+    },
+    {
+     "name": "フロート",
+     "ui": "Float",
+     "where": "設定 › 画面 › {{Float}}(スパイグラスがオンのとき)",
+     "text": "スパイグラスを、アプリのウィンドウから取り出して、専用の透明なウィンドウにします。ほかのウィンドウの手前に表示されます。アプリを最小化しても動き続けます。"
+    },
+    {
+     "name": "サウンド名と波形",
+     "ui": null,
+     "where": "スパイグラスの中",
+     "text": "スパイグラスの上部には、ファームウェアが教えてくれるときは、演奏中のサウンドが出ます。五線譜のとなりには、USB で届く FM-1 の実際の音の波が出ます。大きな音は高く、小さな音は低く描かれます。"
+    },
+    {
+     "name": "あらゆる入力元からの音",
+     "ui": null,
+     "where": "自動",
+     "text": "スパイグラスは、つないであるすべての MIDI キーボード、パッド、音楽ソフトからの音と、FM-1 自身のサウンドから聞こえる音を表示します。FM-1 自身の鍵盤を表示するには、FM-1 のファームウェアで KEY OUT をオンにします(SLOOP では、SEQ、ページ 6/8 MIDI TRACK、K4 KEY OUT ON)。"
+    }
+   ]
+  },
+  {
+   "title": "画面から FM-1 を演奏する",
+   "entries": [
+    {
+     "name": "ノブ(Big Knobs)",
+     "ui": "Knobs",
+     "where": "設定 › FM-1 › {{Knobs}}",
+     "text": "FM-1 の8つのノブを大きく表示します。SELECT、ALGORITHM、KNOB 1 から 4、PRESETS、MASTER です。ノブを上か右にドラッグするか、その上でスクロールすると、本物のノブが1クリックずつ回ります。Big Knobs のある Big Screen ファームウェアが必要です。"
+    },
+    {
+     "name": "ノブの名前と値",
+     "ui": null,
+     "where": "大きなノブの下、黄色",
+     "text": "値を送ってくるファームウェアでは、各ノブがいまの役割と値を表示します。たとえば SWING 0 や LEVEL 100 です。本物のノブを回すと、大きなノブもいっしょに回ります。"
+    },
+    {
+     "name": "MASTER ノブ",
+     "ui": null,
+     "where": "大きな MASTER ノブ",
+     "text": "上か右にドラッグすると、FM-1 の音量が上がります。FM-1 自身の MASTER ノブを動かしたときは、そちらが優先されます。"
+    },
+    {
+     "name": "ライト(Key Lights)",
+     "ui": "Lights",
+     "where": "設定 › FM-1 › {{Lights}}",
+     "text": "FM-1 の14個のボタンと27個の鍵盤を、大きく表示します。FM-1 で光っているものは、ここでも光るので、指が本物をおおっていても見えます。弾いている音は青で表示されます。"
+    },
+    {
+     "name": "画面からボタンや鍵盤を押す",
+     "ui": null,
+     "where": "Lights の中のボタンや鍵盤をクリックまたは長押し",
+     "text": "ボタンや鍵盤をクリックすると、本物が押されます。押し続けると、押したままになります。FX と鍵盤のように、組み合わせも使えます。"
+    },
+    {
+     "name": "画面の下の鍵盤",
+     "ui": null,
+     "where": "画面の下にあるピアノの鍵盤(フル表示)",
+     "text": "マウスで鍵盤をクリックすると、FM-1 で音が鳴ります。OCT- と OCT+ のボタン、そして選んでいるトラックに合わせて動きます。"
+    },
+    {
+     "name": "クリックを声で知らせる",
+     "ui": null,
+     "where": "{{Speak}} がオンのとき",
+     "text": "クリックしたボタンや回したノブは、ひととき金色に光り、声で読み上げられます。たとえば「GLO clicked」です。"
+    },
+    {
+     "name": "Volume clamping(音量の上限)",
+     "ui": null,
+     "where": "設定 › FM-1 › メニュー「Volume clamping: OFF」(ファームウェアに機能があるとき)",
+     "text": "FM-1 の最大音量を、10% から 95% の間に決めます。子どもが大きな音を出せないようにするためです。MASTER は最後まで動きますが、音は小さくなります。設定は FM-1 に保存され、オンの間は赤いライト「Volume clamping on」が表示されます。"
+    },
+    {
+     "name": "ボタンのライトが SHRUB に合わせて動く",
+     "ui": null,
+     "where": "自動(SHRUB のとき)",
+     "text": "SHRUB はボタンのライトを送ってきません。そこでアプリが、SHRUB がどのページを表示しているかを読み取り、そのページのボタンを光らせます。"
+    }
+   ]
+  },
+  {
+   "title": "MIDI キーボード",
+   "entries": [
+    {
+     "name": "Keys メニュー",
+     "ui": "Keys…",
+     "where": "設定 › 言語とヘルプ › {{Keys…}}",
+     "text": "コンピューターにつないだキーボードが、アプリを通して FM-1 を鳴らします。アプリが自動的に1台を選びます。ここで別のもの、{{Any keyboard plugged in}}、または {{None}} を選べます。ほかのアプリがすでに同じキーボードを FM-1 に送っているときは、None を選んでください。そうしないと、音が2回聞こえます。"
+    },
+    {
+     "name": "つないだすべてのキーボードを演奏する",
+     "ui": "Play every keyboard plugged in",
+     "where": "{{Keys…}} メニュー",
+     "text": "オン: つないだすべてのキーボードが同時に鳴ります。たとえば、MiniLab と Keystation をいっしょに使えます。"
+    },
+    {
+     "name": "送信チャンネル",
+     "ui": "Send on",
+     "where": "{{Keys…}} メニュー › {{Send on}}",
+     "text": "キーボードが送る MIDI チャンネルを選びます。ふつうはチャンネル 1 で、FM-1 が聞いているチャンネルです。{{As they come}} は、各音がもともと持っているチャンネルのままにします。"
+    },
+    {
+     "name": "キーボードごとに別のサウンド",
+     "ui": null,
+     "where": "{{Keys…}} メニュー、または各キーボードのパネルにあるボタン 1、2、3、Dr",
+     "text": "各キーボードが演奏する FM-1 のトラックを選びます。トラック 1、2、3、またはドラムです。このコンピューターのサウンドを選んでいるときは、5つ目のボタンで、そのサウンドを鳴らせます。ボタンの上には、サウンドの出どころが表示されます。"
+    },
+    {
+     "name": "画面のとなりのキーボードパネル",
+     "ui": null,
+     "where": "FM-1 の画面の左と右(フル表示)",
+     "text": "お使いのキーボード自身のコントロールが、画面のとなりに描かれます。MiniLab 3 のノブとフェーダー、Keystation の音量スライダーとピッチ・モジュレーションホイールなどです。本物と連動して動き、ドラッグもできます。2台あれば、それぞれ専用のパネルが、左右に1つずつ出ます。"
+    },
+    {
+     "name": "Keystation のボタンで FM-1 を操作する",
+     "ui": null,
+     "where": "Keystation 49 MK3 のとき",
+     "text": "Play、Stop、Rec で、再生、停止、録音をします。Up と Down で SELECT を回し、Left と Right で PRESETS を回し、まん中のボタンで SEL を押します。"
+    },
+    {
+     "name": "キーボードが OCT ボタンに合わせて動く",
+     "ui": null,
+     "where": "自動",
+     "text": "FM-1 かアプリで OCT- か OCT+ を押すと、つないだキーボードも同じ分だけオクターブが動きます。FM-1 自身の鍵盤と同じです。"
+    },
+    {
+     "name": "音楽ソフトで FM-1 を演奏する",
+     "ui": null,
+     "where": "お使いの音楽ソフト(DAW)の中",
+     "text": "Ableton Live、FL Studio、GarageBand は、USB を通して、各パートを FM-1 のそれぞれのトラックに送れます。SLOOP では、チャンネル 1、2、3 がトラック 1、2、3 で、チャンネル 10 がドラムです。"
+    }
+   ]
+  },
+  {
+   "title": "このコンピューターのサウンド",
+   "entries": [
+    {
+     "name": "Sound メニュー",
+     "ui": null,
+     "where": "設定 › サウンド › メニュー「Sound: FM-1 only」",
+     "text": "聞こえる音を選びます。{{FM-1 only (no sounds from this computer)}}、または、FM-1 の鍵盤やお使いのキーボードを弾いたときに、このコンピューターで鳴らす1つ以上のサウンドです。"
+    },
+    {
+     "name": "いくつかのサウンドをいっしょに鳴らす",
+     "ui": null,
+     "where": "Sound メニュー、緑のライト",
+     "text": "サウンドは、Keys、Strings and voices、Brass、Woodwinds、Basses などのファミリーに分かれています。サウンドをクリックすると点灯し、もう一度クリックすると消えます。いくつか点灯させると、重ねていっしょに鳴ります。"
+    },
+    {
+     "name": "バーの中のサウンドライト",
+     "ui": null,
+     "where": "設定 › サウンド、Sound メニューのすぐ右",
+     "text": "聞こえている各サウンドを、小さな緑のライトで表します。FM-1 自身のサウンドも含みます。ライトをクリックすると、そのサウンドが消えます。"
+    },
+    {
+     "name": "FM-1 の音も聞く",
+     "ui": "Hear the FM-1 too",
+     "where": "Sound メニュー",
+     "text": "オン: コンピューターのサウンドに加えて、FM-1 自身の音も聞こえます。オフ: コンピューターのサウンドだけが聞こえます。"
+    },
+    {
+     "name": "Sweeten",
+     "ui": "Sweeten",
+     "where": "Sound メニュー",
+     "text": "コンピューターのサウンドを、よいステレオで聞くような音にします。少しの温かさと空気感、やわらかいテープの飽和感、ステレオの広がり、小さな部屋の響きです。"
+    },
+    {
+     "name": "サウンドを入手…",
+     "ui": "Get sounds…",
+     "where": "Sound メニュー › {{Get sounds…}}",
+     "text": "オンラインにあるすべてのサウンドを一覧にします。サウンドの横の Download、持っているものの横の Remove、または Get all をクリックします。新しいサウンドは、アプリの更新なしで届きます。「ダウンロード」フォルダにあるサウンドの zip は、自動的に見つかって追加されます。"
+    },
+    {
+     "name": "Mellotron サウンド",
+     "ui": null,
+     "where": "Sound メニュー(Max には内蔵、Basic はダウンロード)",
+     "text": "1960年代のメロトロンのようなフルート、ストリングス、コーラス。さらに、同じ方法で作った、シタール、トランペット、バイオリン、木管楽器、シンセベースなど、たくさんのサウンドがあります。本物と同じように、各鍵盤に8秒のテープがあります。すべてプログラムで作られていて、あなたの音楽に自由に使えます。"
+    },
+    {
+     "name": "AIK Grand Piano",
+     "ui": null,
+     "where": "Sound メニュー › Keys(Get sounds…)",
+     "text": "Salamander Grand Piano の録音から作ったグランドピアノです。FM-1 を弾くと、このコンピューターで鳴ります。"
+    },
+    {
+     "name": "Rich サウンド",
+     "ui": null,
+     "where": "Sound メニュー › Rich(Get sounds… で1回ダウンロードします)",
+     "text": "FM-1 が鳴らすサウンドのための、本物のサンプル楽器です。GeneralUser GS の128種類の楽器があります。Auto は、FM-1 のサウンドの名前に合わせて選びます。リストから好きな楽器を選ぶこともできます。"
+    },
+    {
+     "name": "Studio Brass",
+     "ui": "Brass knobs",
+     "where": "Sound メニュー › Studio Brass(Rich が必要)",
+     "text": "Rich のトランペット、トロンボーン、ホルンから作った、ブラスセクションです。{{Brass knobs}} を押すと、Brightness や Reverb などの大きなノブ8つと、マスター EQ が開きます。ノブをダブルクリックすると、もとの値に戻ります。"
+    },
+    {
+     "name": "Studio Orchestra",
+     "ui": null,
+     "where": "Sound メニュー › Studio Orchestra(Rich が必要)",
+     "text": "大きなホールで鳴る映画のオーケストラです。6つのセクションがあります。Full Orchestra、Strings、Brass、Woodwinds、Choir、Eleanor Rigby Strings です。セクションをクリックすると演奏できます。"
+    },
+    {
+     "name": "BBD Resonator",
+     "ui": null,
+     "where": "Sound メニュー › BBD Resonator(内蔵)",
+     "text": "弦、パイプ、たたいたバーのように響く6つの声です。5つの設定があります。Pluck、Airy Flute、Bowed Strings、Struck Bar、Dark Drone です。"
+    },
+    {
+     "name": "メモリと音の作り方",
+     "ui": null,
+     "where": "設定 › サウンド、各サウンドの下にある金色のレベル",
+     "text": "各コンピューターサウンドが使うメモリの量と、その音の作り方を表示します。たとえば、テープのような録音した音です。ポインターを合わせると、くわしい説明が読めます。"
+    },
+    {
+     "name": "新しいファームウェア: まずサウンドをオフに",
+     "ui": null,
+     "where": "自動",
+     "text": "別のファームウェアを書き込んだあとは、新しいファームウェアの音を先に聞けるように、コンピューターのサウンドがオフになります。Sound メニューに「New firmware: Sound FM-1 only」と表示されます。サウンドを戻すには、Sound メニューでオンにします。"
+    },
+    {
+     "name": "チューニング",
+     "ui": null,
+     "where": "設定 › サウンド › スライダー「Tuning」",
+     "text": "アプリ自身のサウンドのための、昔の調律です。Regular、Stretched、Rick's flavor、Adaptive と、Werckmeister III や Just in C など、歴史的な6種類があります。FM-1 自身は、いつも普通の調律で鳴ります。"
+    },
+    {
+     "name": "基準ピッチ",
+     "ui": null,
+     "where": "設定 › サウンド › スライダー「A = 440 Hz」",
+     "text": "アプリ自身のサウンドで、中央のドの上のラの音を決めます。415、430、432、440、442、443、466 Hz から選べます。"
+    }
+   ]
+  },
+  {
+   "title": "スタジオエフェクト",
+   "entries": [
+    {
+     "name": "Studio Effects",
+     "ui": "Studio Effects",
+     "where": "設定 › サウンド › {{Studio Effects}}",
+     "text": "画面の上にエフェクトの引き出しを開きます。どのファームウェアでも、USB ケーブルを通して、FM-1 のサウンドをこのコンピューターで鳴らします。エフェクトがオンのときは、ボタンに点がつきます。ヒント: FM-1 自身の出力を下げて、コンピューターから聞いてください。"
+    },
+    {
+     "name": "エフェクトのスライダー、Buttons、Reset",
+     "ui": "Buttons",
+     "where": "エフェクトのスライダーが出ているときのバー",
+     "text": "各エフェクトのスライダーは、バーの場所に出ます。{{Buttons}} でバーのボタンが戻ります。{{Reset}} は、そのエフェクトのスライダーを最初の位置に戻します。設定は記憶されます。"
+    },
+    {
+     "name": "Double",
+     "ui": "Double",
+     "where": "Studio Effects › {{Double}}、または D キー、{{Sliders}}",
+     "text": "ワンクリックのダブルトラッキングです。FM-1 のサウンドの2つ目のコピーが、少し遅れて、ほんの少し音程をずらして鳴ります。2回目のテイクのような音です。スライダー: Delay、Drift、Level、Width。"
+    },
+    {
+     "name": "Shimmer",
+     "ui": "Shimmer",
+     "where": "Studio Effects › {{Shimmer}}、{{Sliders}}",
+     "text": "大きくきらめく空間です。残響の尾が1オクターブ上がっていくリバーブと、左右にはずむエコーです。スライダー: Space、Shimmer、Echo、Level。"
+    },
+    {
+     "name": "Leslie",
+     "ui": "Leslie",
+     "where": "Studio Effects › {{Leslie}}、または O キー、{{Slow/Fast}}",
+     "text": "1960年代のオルガンの音にかかせない、回転スピーカーです。SlowとFastを切り替えると、回転が速くなるのが聞こえます。O をもう一度押すと、SlowとFastが入れ替わります。スライダー: Drive、Level、Width。"
+    },
+    {
+     "name": "Floyd",
+     "ui": "Floyd",
+     "where": "Studio Effects › {{Floyd}}、{{Heads}}",
+     "text": "1960年代のイギリスのテープエコーです。再生ヘッドが3つあり、S、M、L のそれぞれがエコーになります。Swell で繰り返しが歌い出します。Speed、Wear、Echo、Level で音を整えます。"
+    },
+    {
+     "name": "Sieve",
+     "ui": "Sieve",
+     "where": "Studio Effects › {{Sieve}}、{{Gate}}",
+     "text": "スペクトルゲートです。音の大きな部分だけが通り、ヒスノイズや合間の小さな音は消えます。Auto、Tilt、Sharp、Attack、Release、Freeze、Delta があります。"
+    },
+    {
+     "name": "Studio",
+     "ui": "Studio",
+     "where": "Studio Effects › {{Studio}}、{{Desk}}",
+     "text": "1960年代のロンドンのスタジオの音です。温かいテープ、ゆっくりした真空管コンプレッサー、石のエコーチャンバー、テープエコーです。スライダー: Tape、Compress、Chamber、Echo、Level。"
+    },
+    {
+     "name": "Tube",
+     "ui": "Tube",
+     "where": "Studio Effects › {{Tube}}、{{Meter}}",
+     "text": "1951年の放送用リミッターのような、温かい真空管コンプレッサーです。針のメーターがついています。スライダー: Input、Recovery、Warmth、Mix、Level。"
+    },
+    {
+     "name": "Juno Chorus",
+     "ui": "Juno Chorus",
+     "where": "Studio Effects › {{Juno Chorus}}、または J キー、I / II",
+     "text": "Roland Juno-60 のステレオコーラスです。ボタンは3つ。I(ゆっくりで広い)、II(速くて深い)、I+II(すばやいきらめき)です。Mix と Dry でバランスを決めます。J をもう一度押すたびに、I、II、I+II の順に進みます。"
+    },
+    {
+     "name": "Guitars",
+     "ui": "Guitars",
+     "where": "Studio Effects › {{Guitars}}",
+     "text": "FM-1 のサウンドを、14人の名ギタリストのスタイルのリードギターにします。それぞれに専用のギターの絵があります。1つ選ぶことも、いくつか選んでいっしょに鳴らすこともできます。ギターの下の {{Pedals}} で、スライダーが開きます。1音ずつ弾くのが最適です。"
+    },
+    {
+     "name": "FM-1 / ギターのミックスと FM-1 ミュート",
+     "ui": null,
+     "where": "Guitars の引き出し",
+     "text": "スライダーで、そのままの FM-1 とギターのバランスを決めます。Mute FM-1 は、FM-1 自身のスピーカーの音を下げて、ギターだけが聞こえるようにします。SLOOP の USB AUDIO を FULL にする必要があります。もう一度クリックするか、アプリを終了すると、MASTER が戻ります。"
+    },
+    {
+     "name": "Sweeten Voice",
+     "ui": "Sweeten Voice",
+     "where": "設定 › サウンド › {{Sweeten Voice}}、または W キー",
+     "text": "あなたのマイクの声を整えて磨き、このコンピューターから出します。ヒスノイズとゴロゴロ音を減らし、音量をそろえ、サ行の音をやわらげ、温かさと空気感を足します。スライダーで声の音量を決めます。ヘッドホンを使ってください。"
+    }
+   ]
+  },
+  {
+   "title": "サンプラー",
+   "entries": [
+    {
+     "name": "サンプラー(Sampler)",
+     "ui": "Sampler",
+     "where": "設定 › サウンド › {{Sampler}}",
+     "text": "FM-1 の画面のとなりに専用のウィンドウが開き、16個のパッドが並びます。ドラム、ベース、スタブ、パッド、ループの入ったキットが内蔵されています。このコンピューターのサウンドで鳴ります。"
+    },
+    {
+     "name": "パッドの4つの鳴らし方",
+     "ui": null,
+     "where": "サンプラー、各パッド",
+     "text": "One-shot(ワンショット)は1回だけ鳴らします。Loop(ループ)はテンポに合わせて、小節の頭から繰り返し鳴らします。Slice(スライス)は同じ長さに切り分けます。Keys(キーズ)は鍵盤の上と下の音程で鳴らします。"
+    },
+    {
+     "name": "ステップとパターン",
+     "ui": null,
+     "where": "サンプラー",
+     "text": "各パッドに16ステップあり、小節の終わりで切り替わるパターンが4つあります。スウィング、アクセント、ステップ録音もできます。スペースで再生・停止します。"
+    },
+    {
+     "name": "ミキサー",
+     "ui": "Mixer",
+     "where": "サンプラー › {{Mixer}}",
+     "text": "各パッドのレベル、パン、ミュート、ソロと、ビートに合わせて動くエコーと部屋の響きへのセンドがあります。"
+    },
+    {
+     "name": "FM-1 を録音する・オートサンプル",
+     "ui": "Auto-sample the FM-1",
+     "where": "サンプラー",
+     "text": "FM-1 をパッドに直接録音します。自由な長さでも、1、2、4小節でも録音できます。{{Auto-sample the FM-1}} は、FM-1 を1音ずつ鳴らして、それぞれを録音するので、パッドが FM-1 のサウンドを鍵盤の上から下まで演奏できます。FM-1 が USB でつながっている必要があります。"
+    },
+    {
+     "name": "あなたのサウンド",
+     "ui": null,
+     "where": "サンプラーに WAV ファイルをドロップ",
+     "text": "サンプラーのウィンドウに WAV ファイルをドロップすると、選んでいるパッドに入ります。キットは、次回のために保存されます。"
+    },
+    {
+     "name": "コンピューターのキーボードでパッドを演奏する",
+     "ui": null,
+     "where": "キー 1 2 3 4、Q W E R、A S D F、Z X C V",
+     "text": "この16個のキーで、16個のパッドを演奏します。FM-1 の鍵盤とお使いのキーボードは、選んでいるパッドを鳴らします。または、C2 から D#3 で、パッド 1 から 16 を鳴らします。"
+    }
+   ]
+  },
+  {
+   "title": "コード",
+   "entries": [
+    {
+     "name": "コードパネル(Chords)",
+     "ui": "Chords",
+     "where": "設定 › FM-1 › {{Chords}}、または H キー",
+     "text": "Big Screen のとなりに専用のウィンドウで開く、コードのお助けツールです。キーのすべてのコードが、ボタンとして並びます。長調はオレンジ、短調は青、そのほかは灰色で、ローマ数字がついています。"
+    },
+    {
+     "name": "キーとモード(Key)",
+     "ui": null,
+     "where": "Chords › Key",
+     "text": "キーを C から B まで選び、モードを選びます。Major(長調)、Minor(短調)、Dorian、Phrygian、Lydian、Mixolydian、Locrian、Harmonic minor です。"
+    },
+    {
+     "name": "コードボタン",
+     "ui": null,
+     "where": "Chords › Triads、Sevenths、Sus and power",
+     "text": "コードをクリックすると、FM-1 で聞こえます。クリックを押し続けると、コードが鳴り続けます。塗りつぶした点は、すべての音がホームのキーの中にあるという意味です。中空の点は、そのコードがほかのキーから音を借りているという意味です。"
+    },
+    {
+     "name": "五度圏(コードを借りる)",
+     "ui": null,
+     "where": "Chords › ◀ と ▶ のボタン",
+     "text": "五度圏を、5度下または5度上へ進み、となりのキーからコードを借ります。「Make this home」(このキーをホームにする)で、そのキーがホームになります。「Back home」(ホームに戻る)で戻ります。"
+    },
+    {
+     "name": "転回、オクターブ、ベース音(Inversion、Octave、Bass note)",
+     "ui": null,
+     "where": "Chords、コードボタンの下",
+     "text": "Inversion は、いちばん下に来る音を選びます。Octave は、コードを下げたり上げたりします。Bass note は、1オクターブ下にルート音を足します。"
+    },
+    {
+     "name": "コード進行(Progression)",
+     "ui": "Progression",
+     "where": "Chords › Progression",
+     "text": "「Clicking a chord adds it」(コードをクリックすると追加)にチェックを入れてから、コードをクリックして列を作ります。列の中のコードをクリックすると、拍数(1、2、4、8)を変えられます。右クリックで取り除きます。Play(再生)、Loop(ループ)、BPM テンポ、Clear(消去)もあります。"
+    },
+    {
+     "name": "MIDI ファイルとして保存…(Save as a MIDI file…)",
+     "ui": "Save as a MIDI file…",
+     "where": "Chords › Progression › Save as a MIDI file…",
+     "text": "コード進行を MIDI ファイルとして、「書類」フォルダに保存します。そのファイルを、どの音楽ソフトのトラックにもドラッグできます。"
+    },
+    {
+     "name": "弾いたものに合わせる(Match what I played)",
+     "ui": "Match what I played",
+     "where": "Chords › Match what I played › Find chords for my notes",
+     "text": "キーボードか FM-1 で音をいくつか弾いてから、クリックします。直近8秒に弾いた音を含むコードを探します。「Find chords for my notes」(弾いた音に合うコードを探す)です。"
+    },
+    {
+     "name": "ガイドキーボード(Guide)",
+     "ui": null,
+     "where": "Chords › Guide",
+     "text": "コードを弾いて、その上で弾きます。弾いた音には色がつきます。ルート音、コードの音、キーの中の経過音、キーの外の音です。"
+    },
+    {
+     "name": "バンドといっしょに演奏する(Play with the band)",
+     "ui": "▶ Play with the band",
+     "where": "Chords › Band › ▶ Play with the band",
+     "text": "コード進行に合わせて、ドラムとベースラインはこのコンピューターで、コードは FM-1 で鳴ります。FM-1 の鍵盤でいっしょに弾いてください。「■ Stop the band」(バンドを止める)で止まります。"
+    },
+    {
+     "name": "バンドのスタイル(Band)",
+     "ui": null,
+     "where": "Chords › Band",
+     "text": "10種類のスタイルがあります。Rock、Pop、Funk、Swing、Bossa、Latin、Reggae、Ballad、My groove、Euclid です。"
+    },
+    {
+     "name": "My groove",
+     "ui": "My groove",
+     "where": "Chords › Band › My groove",
+     "text": "あなた自身の16ステップのドラムグリッドです。ステップをクリックするとヒットが入り、もう一度クリックするとアクセント、さらにクリックすると消えます。"
+    },
+    {
+     "name": "Euclid",
+     "ui": "Euclid",
+     "where": "Chords › Band › Euclid",
+     "text": "各ドラムのヒットが、16ステップの円の上に、できるだけ均等に並び、図形として描かれます。− と + でヒットを減らしたり増やしたりし、↻ で円を回します。"
+    },
+    {
+     "name": "バンドの設定(Band)",
+     "ui": null,
+     "where": "Chords › Band",
+     "text": "Drums(ドラム)と Base(ベースライン)をオン・オフします。「Chords on」(コードを鳴らすもの): FM-1、Piano、Off。「Count in」(カウントイン)は、最初にスティックを1小節鳴らします。各パートにレベルスライダーがあります。「FM-1 timing」(FM-1 タイミング)は、ドラムに対して早すぎたり遅すぎたりするコードを直します。"
+    },
+    {
+     "name": "曲を分析する(Analyze a song)",
+     "ui": "Analyze a song",
+     "where": "Chords › Analyze a song › Open a song…",
+     "text": "MP3、M4A、WAV、AIFF、FLAC、OGG のファイルを開くか、ドロップします。緑(イン)と赤(アウト)の線をドラッグして、好きな部分を印にし、「Analyze」(分析)をクリックします。キー、テンポ、コードを見つけます。"
+    },
+    {
+     "name": "コードタイムライン",
+     "ui": null,
+     "where": "Chords › Analyze a song、波形の下",
+     "text": "印をつけた部分のコードが、波形の下に1列に表示されます。クリックすると、FM-1 でそのコードが聞こえます。紫は、キーの外という意味です。「▶ Play the part」(その部分を再生)で曲を再生します。「Loop」(ループ)もあります。"
+    },
+    {
+     "name": "うまくいく理由(What makes it work)",
+     "ui": "What makes it work",
+     "where": "Chords › Analyze a song › What makes it work",
+     "text": "曲をやさしい言葉で説明します。使われている有名なコードのループ、借りたコード、終止形、セブンス、ベースライン、コードが変わる頻度などです。"
+    },
+    {
+     "name": "このコードを使う(Use these chords)",
+     "ui": "Use these chords",
+     "where": "Chords › Analyze a song › Use these chords",
+     "text": "曲のコードを、曲のテンポとキーのまま、あなたのコード進行にします。バンドが、あなたといっしょに演奏できます。"
+    },
+    {
+     "name": "コードトレーニング(Chord training)",
+     "ui": "Chord training",
+     "where": "Chords › Chord training",
+     "text": "コードの耳のトレーニングです。FM-1 が鳴らし、あなたがそのコードを答えます。レッスンは7つ。「Major or minor?」(長調か短調か)、「The four triads」(4つの三和音)、「Sevenths」(セブンス)、「Inversions」(転回形)、「Which number in the key?」(キーの何番目か)、「Famous progressions」(有名なコード進行)、「Play it yourself」(自分で弾く)です。直近10問のうち8問正解すると、次のレッスンが開きます。進み具合は保存されます。"
+    },
+    {
+     "name": "コードトレーニングのボタン",
+     "ui": null,
+     "where": "Chords › Chord training",
+     "text": "「▶ Start」(開始)で最初の問題が出ます。「🔁 Hear it again」(もう一度聞く)で繰り返し、「Arpeggio」(アルペジオ)で音を1つずつ鳴らし、「Show me」(見せて)で音を表示し、「Next ▶」(次へ)で進みます。練習のコードは、答えがわかってしまわないように、スパイグラスには表示されません。"
+    },
+    {
+     "name": "コードの上でメロディを歌う(Sing a melody over chords)",
+     "ui": "Sing a melody over chords",
+     "where": "Chords › Sing a melody over chords",
+     "text": "メロディがコードにどう合うかを学ぶコースです。C – G – Am – F のループの上で行います。レッスンは7つ。「Why some notes fit」(合う音がある理由)、「Follow the root」(ルートに沿う)、「Move to the nearest note」(いちばん近い音へ動く)、「Strong beats and passing notes」(強拍と経過音)、「Tension and release」(緊張と解決)、「Write a melody」(メロディを書く)、「Sing over the loop」(ループの上で歌う)です。"
+    },
+    {
+     "name": "自分の声を使う(Use my voice)",
+     "ui": "Use my voice",
+     "where": "Chords › Sing a melody over chords › Use my voice",
+     "text": "オン: アプリが、コンピューターのマイクを通して、あなたの声を聞きます。オフ: FM-1 の鍵盤を聞きます。各音には色がつきます。ルート音、コードの音、キーの中、キーの外です。"
+    }
+   ]
+  },
+  {
+   "title": "読み上げ、学習、マクロ",
+   "entries": [
+    {
+     "name": "読み上げ(Speak)",
+     "ui": "Speak",
+     "where": "設定 › 言語とヘルプ › {{Speak}}、または V キー",
+     "text": "FM-1 の画面を声で読み上げます。最初に画面全体を1回読み、そのあとは変わったところだけを読みます。VoiceOver、Narrator、NVDA、JAWS、Orca が動いているときは、そのスクリーンリーダーを通して話します。オンにしていれば、次回もオンのままです。何もどこにも送られません。"
+    },
+    {
+     "name": "画面全体をもう一度読む",
+     "ui": null,
+     "where": "R キー(読み上げオンのとき)",
+     "text": "画面全体を、最初からもう一度読み上げます。"
+    },
+    {
+     "name": "このファームウェアを学ぶ",
+     "ui": "Learn",
+     "where": "設定 › 言語とヘルプ › {{Learn}}、または L キー",
+     "text": "お使いの FM-1 のファームウェアの音声ツアーです。約3分で、ゆっくり落ち着いた話し方です。各ページは自動で開かれます。何も録音、保存、消去されません。ツアーがあるのは SLOOP と h1 です。ほかのファームウェアでは、FM-1 のパネルのツアーになります。{{Stop tour}} で終わります。"
+    },
+    {
+     "name": "マクロ",
+     "ui": "Macros",
+     "where": "設定 › FM-1 › {{Macros}}、または K キー",
+     "text": "お使いの FM-1 のファームウェア用の、ワンクリックの作業が集まったウィンドウです。それぞれが、何度もボタンを押す作業をしてくれます。SLOOP には72個あり、演奏、テンポ、ミックス、アルペジエーター、キーとスケール、パターン、MIDI、セクションのためのものです。マクロにポインターを合わせると、その働きがわかります。"
+    },
+    {
+     "name": "SHRUB レッスンのマクロ",
+     "ui": null,
+     "where": "Macros(SHRUB のとき)",
+     "text": "FM-1 Academy の SHRUB コースの各レッスンに1つずつのマクロと、Play マクロ、Perform マクロがあります。押すたびに金色に光ります。SAVE を押すマクロは1つもなく、回したノブは元に戻ります。"
+    },
+    {
+     "name": "先に確認するマクロ",
+     "ui": "Yes, do it",
+     "where": "Macros › Save and clear",
+     "text": "作ったものを変えたり消したりするマクロは、先に確認します。{{Yes, do it}} か {{Cancel}} です。マクロが終わると、アプリは「Done」と言います。"
+    }
+   ]
+  },
+  {
+   "title": "複数の FM-1",
+   "entries": [
+    {
+     "name": "FM-1 ごとのタブ",
+     "ui": null,
+     "where": "バーの上部(FM-1 を2台以上つないだとき)",
+     "text": "各 FM-1 に、ファームウェア名のついたタブが、それぞれの色で出ます。黄色の輪と ▶ がついているのが、ボタン、ノブ、ライト、お使いのキーボードが操作する FM-1 です。別のタブをクリックすると切り替わります。"
+    },
+    {
+     "name": "色、ふち、名前",
+     "ui": null,
+     "where": "タブまたは画面を右クリック",
+     "text": "FM-1 の色、ふち(なし、細い、中くらい、太い)、そして「Drums」や「Bass」のような名前を選べます。アプリはそれを覚えています。"
+    },
+    {
+     "name": "並べて表示",
+     "ui": "Side by side",
+     "where": "バーの上部 › {{Side by side}}",
+     "text": "すべての FM-1 の画面を、名前つきで、同時にライブで表示します。画面をクリックすると、その FM-1 を操作します。"
+    },
+    {
+     "name": "ロック",
+     "ui": "LOCKED: knobs move all",
+     "where": "バーの上部",
+     "text": "{{LOCKED: knobs move all}} は、Big Knob を回したときと Key Lights を押したときの操作を、すべての FM-1 にいっしょに送ります。{{Unlocked: one FM-1}} は、選んでいる1台だけに送ります。"
+    }
+   ]
+  },
+  {
+   "title": "Shuttle リモコン",
+   "entries": [
+    {
+     "name": "ShuttleXpress ノブリモコン",
+     "ui": null,
+     "where": "Contour ShuttleXpress または ShuttlePRO をつなぐ",
+     "text": "アプリが見つけてくれるので、ほかのソフトは要りません。内側のダイヤルは、選んだノブを、ひと刻みで1クリック回します。外側のリングは、速く回します。"
+    },
+    {
+     "name": "Shuttle のボタン",
+     "ui": null,
+     "where": "Shuttle の上",
+     "text": "ボタン 1 と 2: 前のノブと次のノブ(1を押し続けると、いまの位置が聞こえます。2を押し続けると、読み上げのオン・オフです)。ボタン 3: SEL。ボタン 4: 次の FM-1(押し続けると、並べて表示)。ボタン 5: ロック。"
+    },
+    {
+     "name": "音声",
+     "ui": "Voice",
+     "where": "設定 › 言語とヘルプ › {{Voice}}(Shuttle をつないでいるとき)",
+     "text": "Shuttle の動作を声で知らせます。最初はオフです。"
+    }
+   ]
+  },
+  {
+   "title": "世界の鳥",
+   "entries": [
+    {
+     "name": "バードパックを入手",
+     "ui": "Get bird pack",
+     "where": "設定 › FM-1 › {{Get bird pack}}、または Sound › Get sounds…",
+     "text": "BIG SCREEN BIRDS OF THE WORLD ファームウェア用です。各鳥の本物の録音、写真、名前が入っています。約 7 MB です。"
+    },
+    {
+     "name": "本物の鳥の声を聞く",
+     "ui": null,
+     "where": "FM-1 で SEL を押す",
+     "text": "コンピューターが、その鳥の本物の録音を鳴らします。FM-1 の口笛は、その録音のまさにその部分からなぞって作られているので、違いが聞こえます。スパイグラスには、鳥の写真と名前が表示されます。"
+    },
+    {
+     "name": "鳥の歌をアップロード…",
+     "ui": "Upload bird song…",
+     "where": "設定 › FM-1 › {{Upload bird song…}}",
+     "text": "好きな鳥の録音を選びます。口笛としてなぞられて、FM-1 に送られ、FM-1 は YOUR BIRD として保存します。"
+    }
+   ]
+  },
+  {
+   "title": "FM-1 がつながっていないとき",
+   "entries": [
+    {
+     "name": "AIK Piano",
+     "ui": null,
+     "where": "自動(シンセがつながっていないとき)",
+     "text": "内蔵のグランドピアノが、あなたのキーボードの演奏を、このコンピューターのスピーカーから鳴らします。待つ必要はありません。"
+    },
+    {
+     "name": "AIK Piano のフレーバー",
+     "ui": null,
+     "where": "スタート画面のボタン「AIK Piano: … ›」",
+     "text": "ピアノの調律が4種類あります。Regular、Stretched(調律した本物のピアノのように)、Rick's flavor(ハ調で甘い響き)、Adaptive(どのキーでも純正)です。"
+    },
+    {
+     "name": "画面上のキーボード",
+     "ui": null,
+     "where": "スタート画面(MIDI キーボードがないとき)",
+     "text": "画面に2オクターブの鍵盤が出ます。クリックやタッチで演奏できます。"
+    },
+    {
+     "name": "The Lookout(見張り)",
+     "ui": null,
+     "where": "自動",
+     "text": "アプリは、見張りを続けています。FM-1 か USB シンセをつなぐと、画面いっぱいに「New hardware synth found」と表示されます。キーボードをつなぐと、「New MIDI keyboard found」と知らせます。"
+    },
+    {
+     "name": "FM-1 のつなぎ方 ›",
+     "ui": "How to plug in an FM-1  ›",
+     "where": "スタート画面",
+     "text": "FM-1 をつなぐための、手順ごとのヘルプが開きます。"
+    }
+   ]
+  },
+  {
+   "title": "言語",
+   "entries": [
+    {
+     "name": "言語メニュー",
+     "ui": "Language",
+     "where": "設定 › 言語とヘルプ、地球儀のついた金色のメニュー",
+     "text": "アプリの言語を選びます。Automatic(コンピューターの言語)、English、Español、Português、Français、Deutsch、Italiano、日本語、Русский です。⬇ のついた言語は、約 50 KB を1回ダウンロードします。「読み上げ」は、選んだ言語で話します。"
+    },
+    {
+     "name": "ほかの言語…",
+     "ui": "Other language…",
+     "where": "言語メニュー › {{Other language…}}",
+     "text": "お使いの言語をリクエストできるページが開きます。"
+    },
+    {
+     "name": "設定は記憶される",
+     "ui": null,
+     "where": "自動",
+     "text": "アプリは、次回のために、あなたの選択を覚えています。見た目、サウンド、エフェクト、キーボード、言語などです。"
+    }
+   ]
+  },
+  {
+   "title": "デバッガー",
+   "entries": [
+    {
+     "name": "デバッガー(虫のボタン)",
+     "ui": null,
+     "where": "人形のボタンの下にある虫のボタン、右上",
+     "text": "デバッガーがウィンドウいっぱいに開きます。アプリと FM-1 のあいだのすべてのメッセージを、解読して表示します。マクロは、1ステップずつ追跡されます。好奇心のある方や、ファームウェアを作る方向けです。"
+    },
+    {
+     "name": "Big Screen に戻る",
+     "ui": "◀ Back to the Big Screen",
+     "where": "デバッガーの上部、または Esc",
+     "text": "Big Screen に戻ります。"
+    },
+    {
+     "name": "メッセージログ(Messages)",
+     "ui": null,
+     "where": "デバッガー › Messages",
+     "text": "両方向のメッセージの一覧です。「Follow the newest」(最新を追う)、「Hide the screen's pictures」(画面の画像を隠す)、「Copy as hex」(16進数でコピー)、そして「Save the log…」(ログを保存…)でファイルに保存できます。"
+    },
+    {
+     "name": "ブレークポイント(Breakpoints)",
+     "ui": null,
+     "where": "デバッガー › Breakpoints",
+     "text": "何かが起きたときに止まります。たとえば、ファームウェアがあいさつを送ったとき、サウンド名が来たとき、Key Lights が来たとき、選んだバイトが来たときです。アプリの状態には、前に止まってから変わったことが表示されます。"
+    },
+    {
+     "name": "FM-1 にバイトを送る(Send bytes to an FM-1)",
+     "ui": null,
+     "where": "デバッガー › Send bytes to an FM-1",
+     "text": "バイトを入力して FM-1 に送ります。記録されたメッセージをもう一度送ることもできます。"
+    },
+    {
+     "name": "プロトコルアナライザー(Protocol analyzer)",
+     "ui": null,
+     "where": "デバッガー › Protocol analyzer",
+     "text": "両方向のバイト、メッセージの種類ごとの割合、何も変わらなかった画面の画像の数を、提案つきで表示します。「Copy report」(レポートをコピー)で、すべてをテキストにできます。"
+    },
+    {
+     "name": "ダークまたはライト",
+     "ui": null,
+     "where": "デバッガー",
+     "text": "デバッガーは、Big Screen と同じように暗い表示です。ワンクリックでライトに切り替えられます。"
+    }
+   ]
+  }
+ ],
+ "shortcuts": [
+  [
+   "F",
+   "全画面のオン・オフ"
+  ],
+  [
+   "Esc",
+   "全画面を終了する。デバッガーを終了する"
+  ],
+  [
+   "M",
+   "FM-1 の画面を隠す・表示する"
+  ],
+  [
+   "S",
+   "スムーズのオン・オフ"
+  ],
+  [
+   "V",
+   "画面の読み上げのオン・オフ"
+  ],
+  [
+   "R",
+   "画面全体をもう一度読み上げる(読み上げオンのとき)"
+  ],
+  [
+   "L",
+   "このファームウェアを学ぶ(音声ツアー)のオン・オフ"
+  ],
+  [
+   "K",
+   "マクロのウィンドウを開く・閉じる"
+  ],
+  [
+   "H",
+   "コードのウィンドウを開く・閉じる"
+  ],
+  [
+   "D",
+   "ダブルのオン・オフ"
+  ],
+  [
+   "O",
+   "レスリーをオン。もう一度押すと、スローとファストが切り替わる"
+  ],
+  [
+   "J",
+   "Juno Chorus をオン。もう一度押すと、I、II、I+II の順に切り替わる"
+  ],
+  [
+   "W",
+   "Sweeten Voice のオン・オフ"
+  ],
+  [
+   "1 2 3 4 · Q W E R · A S D F · Z X C V",
+   "サンプラーのウィンドウ: 16個のパッドを演奏する"
+  ],
+  [
+   "スペース",
+   "サンプラーのウィンドウ: 再生・停止"
+  ]
+ ],
+ "troubleshooting": [
+  [
+   "FM-1 の画面が表示されない。",
+   "ファームウェアに Big Screen の部分が必要です。Big Screen 版を aikellogg.com/#/make-big-screen から入手してください。"
+  ],
+  [
+   "「FM-1: not found」と表示される。",
+   "充電専用ではなく、USB データケーブルを使ってください。FM-1 は、ハブを通さず、コンピューターに直接つなぎ、電源を入れてください。"
+  ],
+  [
+   "インストール中に FM-1 が何度も見えなくなる。",
+   "FM-1 を使っているほかのアプリ(音楽ソフト、ブラウザのタブ)をすべて閉じてください。Windows では、いちどに1つのアプリしか FM-1 を使えません。"
+  ],
+  [
+   "すべての音が2回聞こえる。",
+   "ほかのアプリも、あなたのキーボードを FM-1 に送っています。どちらか一方で、Keys を None にしてください。"
+  ],
+  [
+   "音が出ない。",
+   "キーボードの音量スライダー(Keystation にあります)が、FM-1 の音量を決めます。上げておいてください。Sound メニューと Volume clamping も確認してください。"
+  ],
+  [
+   "ノブとライトが動かない。",
+   "Big Knobs と Key Lights のある Big Screen ファームウェアが必要です。「Get Knobs and Lights ›」をクリックするか、aikellogg.com にアクセスしてください。"
+  ],
+  [
+   "エフェクトが地味な音に聞こえる。",
+   "FM-1 自身の出力からも、エフェクトのかかっていない音が出ています。FM-1 の音量を下げて、コンピューターから聞いてください。"
+  ],
+  [
+   "Mac がアプリを開いてくれない。",
+   "システム設定 › プライバシーとセキュリティ › このまま開く。"
+  ]
+ ]
+}

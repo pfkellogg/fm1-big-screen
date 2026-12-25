@@ -1,0 +1,1012 @@
+{
+ "meta": {
+  "lang": "en",
+  "title": "FM-1 Big Screen",
+  "subtitle": "User Manual",
+  "version": "1.4.11",
+  "date": "2026-12-25",
+  "by": "by Patrick F. Kellogg · aikellogg.com",
+  "platforms": "For Mac, Windows and Linux",
+  "not_affiliated": "FM-1 Big Screen is free, independent software. It is not made, sold or supported by M-VAVE.",
+  "contact": "Questions: pfkellogg@gmail.com"
+ },
+ "labels": {
+  "version": "Version",
+  "contents": "Contents",
+  "getting_started": "Getting started",
+  "functions": "All the functions, numbered",
+  "where": "Where",
+  "shortcuts": "Keyboard shortcuts",
+  "key": "Key",
+  "does": "What it does",
+  "troubleshooting": "Troubleshooting",
+  "numbers": "Functions {a} to {b}",
+  "total": "{n} functions in all. The numbers are the same in every language.",
+  "how_to_read": "How to read this manual: each function has a number, its name as the app shows it, where to find it, and what it does. A name in quotation marks or bold is a button or menu in the app.",
+  "picture_caption": "The four groups of the Settings bar: Screen, Sound, FM-1, and Language and help. (Picture from version 1.4.0. In 1.4.11 the Chords button is in the FM-1 group, and the bar folds away behind the Settings button.)",
+  "page": "Page",
+  "support": "Support the Patrick Kellogg Foundation for the Performing Arts in Colombia",
+  "kofi": "ko-fi.com/aikellogg",
+  "thanks": "Thank you for playing."
+ },
+ "getting_started": [
+  {
+   "h": "1. Download the app",
+   "p": "Go to aikellogg.com and download FM-1 Big Screen for your computer: Mac, Windows or Linux. It is free. There are two versions. Max has the Mellotron flute, strings and choir built in. Basic is smaller and can download the sounds later."
+  },
+  {
+   "h": "2. Open it the first time",
+   "p": "Mac: unzip the file, drag FM-1 Big Screen to Applications and open it. If macOS refuses, open System Settings, Privacy & Security, and click Open Anyway. Windows: double-click the file. If Windows says it protected your PC, click More info, then Run anyway. Linux: make the file executable and run it."
+  },
+  {
+   "h": "3. Plug in the FM-1",
+   "p": "Use a USB data cable (some cables only charge). Plug the FM-1 straight into the computer, not through a hub. Turn the FM-1 on. The app finds it by itself within a second."
+  },
+  {
+   "h": "4. The firmware needs Big Screen",
+   "p": "The FM-1 only sends its screen when its firmware has the Big Screen part. The regular releases of SLOOP, JIANT, Melodee and others do not have it. Get the Big Screen version of your favourite firmware, free, on the Big Screen FWs page: aikellogg.com/#/make-big-screen. Some firmwares need nothing extra: SHRUB, Skiff Atlatl, and fm1-base firmwares with their mirror on, such as Polly."
+  },
+  {
+   "h": "5. Play",
+   "p": "Turn a knob, press a button, play a note: the big screen changes with the little one. Press F for full screen. Click Settings at the bottom to see all the buttons."
+  }
+ ],
+ "chapters": [
+  {
+   "title": "Connecting the FM-1",
+   "entries": [
+    {
+     "name": "Connect over USB",
+     "ui": null,
+     "where": "Automatic",
+     "text": "Plug the FM-1 in with a USB data cable and turn it on. The app finds it by itself and keeps looking every second, so you can plug it in at any time. Its screen appears big in the middle of the window."
+    },
+    {
+     "name": "Connect over Bluetooth (Mac)",
+     "ui": null,
+     "where": "Automatic, after a one-time setup in Audio MIDI Setup",
+     "text": "On the FM-1, turn Bluetooth MIDI on (hold HOME and press GLO). On the Mac, open Audio MIDI Setup, Window, Show MIDI Studio, click Bluetooth and Connect next to the FM-1. The app then finds it by itself. USB comes first whenever the cable is plugged in."
+    },
+    {
+     "name": "Firmware name",
+     "ui": null,
+     "where": "Settings › FM-1 group, the grey line \"FM-1: …\"",
+     "text": "Shows the firmware your FM-1 says it runs, for example \"FM-1: SLOOP 2.8.5\". It says \"FM-1: not found\" when no FM-1 is plugged in."
+    },
+    {
+     "name": "The sound playing",
+     "ui": null,
+     "where": "Settings › FM-1 group, the gold box with a note sign",
+     "text": "Shows the name of the sound the FM-1 is playing, big and in gold, when the firmware sends it. Many Big Screen builds do."
+    },
+    {
+     "name": "Install Big Screen…",
+     "ui": "Install Big Screen…",
+     "where": "In the middle of the window, when the FM-1 runs M-VAVE's Open firmware",
+     "text": "Puts the Big Screen version of M-VAVE's Open firmware on the FM-1. Click {{Install Big Screen…}}, then {{Install now}}. It takes about two minutes; keep the FM-1 plugged in and on, and close other music apps first."
+    },
+    {
+     "name": "Choose one at aikellogg.com ›",
+     "ui": "Choose one at aikellogg.com  ›",
+     "where": "In the middle of the window, when the firmware sends no screen",
+     "text": "The app says {{You need to install a Big Screen firmware of your choice.}} This button opens the Make a Big Screen page, where you pick any FM-1 firmware and download it with Big Screen, Big Knobs and Key Lights."
+    },
+    {
+     "name": "Update the FM-1's Big Screen firmware…",
+     "ui": "Update the FM-1's Big Screen firmware…",
+     "where": "Settings › FM-1 group (only when a newer build is in the app)",
+     "text": "Offers the newer Big Screen build that came with this version of the app. Click it, then {{Install now (keep the FM-1 plugged in)}}, or {{Cancel}}."
+    },
+    {
+     "name": "Finish installing Big Screen",
+     "ui": "Finish installing Big Screen",
+     "where": "In the middle of the window, after an interrupted update",
+     "text": "If an update stopped partway, the app says {{The FM-1 is waiting in its updater}}. Nothing is broken. Keep the FM-1 plugged in and click this button to finish."
+    },
+    {
+     "name": "Get Knobs and Lights ›",
+     "ui": "Get Knobs and Lights ›",
+     "where": "Settings › FM-1 group (older Big Screen builds only)",
+     "text": "Shows when the firmware has the older Big Screen, with the screen only. It opens aikellogg.com, where the new version with Big Knobs and Key Lights is waiting."
+    },
+    {
+     "name": "Correct FM-1 name on a Mac",
+     "ui": null,
+     "where": "Automatic",
+     "text": "A Mac can remember an old name for the FM-1 after you change its firmware. The app gives the FM-1 back the name it reports, for every app on the Mac."
+    }
+   ]
+  },
+  {
+   "title": "Seeing the screen",
+   "entries": [
+    {
+     "name": "Settings",
+     "ui": "Settings",
+     "where": "The button at the bottom of the window",
+     "text": "The app's buttons fold away so the FM-1's screen is as big as possible. Click {{Settings}} to open the bar with its four groups: Screen, Sound, FM-1, and Language and help. Click {{Hide settings}} to fold it again."
+    },
+    {
+     "name": "Simple view and full view",
+     "ui": null,
+     "where": "The figure button, top right of the screen",
+     "text": "Click the button with the little figure. Simple view shows only the FM-1's screen, as big as it goes. Full view shows the whole app, with the knobs, buttons and keys around the screen."
+    },
+    {
+     "name": "Full screen",
+     "ui": "Full screen",
+     "where": "Settings › Screen › {{Full screen}}, or the F key",
+     "text": "Fills the whole monitor with the app. Press Esc, or click {{Leave full screen}}, to go back. Drag the window to a TV or another monitor first if you like."
+    },
+    {
+     "name": "Hide mirror / Show mirror",
+     "ui": "Hide mirror",
+     "where": "Settings › Screen, or the M key",
+     "text": "Hides the FM-1's screen, for example to keep only the spyglass. {{Show mirror}} brings it back; that button also appears in the middle of the window."
+    },
+    {
+     "name": "Smooth",
+     "ui": "Smooth: on",
+     "where": "Settings › Screen › {{Smooth: on}}, or the S key",
+     "text": "Takes the jagged steps off the FM-1's letters and lines, and keeps them sharp. It is on each time the app starts. Turn it off to see exactly the pixels the FM-1 sends."
+    },
+    {
+     "name": "Screen colours (Look menu)",
+     "ui": "Color",
+     "where": "Settings › Screen, the menu that shows the current look",
+     "text": "Picks how the screen is coloured: {{Color}}, {{Bright color}} (dark text made easy to read), {{Yellow on black}}, {{White on black}} or {{Black on white}}. High-contrast looks help tired or low-vision eyes."
+    },
+    {
+     "name": "FM-1 screen brightness",
+     "ui": null,
+     "where": "Settings › Screen, the small slider \"FM-1 screen 100%\"",
+     "text": "Dims the FM-1's own little screen: 100%, 50%, 25% or 12%. Good for a dark stage or to rest the screen. It is kept on the FM-1. It shows with Big Screen builds made from 10 December 2026 on."
+    },
+    {
+     "name": "Match the FM-1",
+     "ui": "Match the FM-1",
+     "where": "Right-click the FM-1 screen slider",
+     "text": "Dims the picture in this window the same way as the FM-1's own screen, so the two look alike."
+    },
+    {
+     "name": "Click switches on the screen",
+     "ui": null,
+     "where": "On the big screen itself (B3 ORGAN)",
+     "text": "With the B3 ORGAN firmware, the switches drawn on its screen can be clicked: PERC, LES, OD, KEYS and the vibrato. The pointer turns into a hand over them, and a click presses the right FM-1 button."
+    }
+   ]
+  },
+  {
+   "title": "The spyglass: notes and chords",
+   "entries": [
+    {
+     "name": "Spyglass",
+     "ui": "Spyglass",
+     "where": "Settings › Screen › {{Spyglass}}",
+     "text": "A round brass eyepiece beside the screen. It shows the note or chord you play by name, with its pitch in hertz, on a music staff, and how hard you hit the key. A note clears three seconds after you let go."
+    },
+    {
+     "name": "Move and resize the spyglass",
+     "ui": null,
+     "where": "On the spyglass",
+     "text": "Drag the spyglass to move it. Drag the brass grip on its rim, or scroll over it, to make it bigger or smaller."
+    },
+    {
+     "name": "Float",
+     "ui": "Float",
+     "where": "Settings › Screen › {{Float}} (when the spyglass is on)",
+     "text": "Lifts the spyglass out of the window into one of its own, see-through and on top of other windows. It keeps going when the app is minimized."
+    },
+    {
+     "name": "Sound name and waveform",
+     "ui": null,
+     "where": "In the spyglass",
+     "text": "On top of the spyglass: the sound playing, when the firmware says it. Beside the staff: the wave of the FM-1's real sound over USB. A loud sound is drawn tall, a quiet one small."
+    },
+    {
+     "name": "Notes from every source",
+     "ui": null,
+     "where": "Automatic",
+     "text": "The spyglass shows notes from every MIDI keyboard, pad or music program plugged in, and the notes it hears in the FM-1's own sound. To show the FM-1's own keys, turn KEY OUT on in the FM-1's firmware (on SLOOP: SEQ, page 6/8 MIDI TRACK, K4 KEY OUT ON)."
+    }
+   ]
+  },
+  {
+   "title": "Playing the FM-1 from the screen",
+   "entries": [
+    {
+     "name": "Knobs (Big Knobs)",
+     "ui": "Knobs",
+     "where": "Settings › FM-1 › {{Knobs}}",
+     "text": "Shows the FM-1's eight knobs big: SELECT, ALGORITHM, KNOB 1 to 4, PRESETS and MASTER. Drag a knob up or right, or scroll on it, and the real knob turns, one click at a time. Needs a Big Screen firmware with Big Knobs."
+    },
+    {
+     "name": "Knob names and values",
+     "ui": null,
+     "where": "Under the big knobs, in yellow",
+     "text": "With firmware that sends them, each knob shows what it does now and its value, such as SWING 0 or LEVEL 100. When you turn a real knob, its big knob turns with it."
+    },
+    {
+     "name": "MASTER knob",
+     "ui": null,
+     "where": "The MASTER big knob",
+     "text": "Drag up or right to turn the FM-1's volume up. The FM-1's own MASTER knob takes over when you move it."
+    },
+    {
+     "name": "Lights (Key Lights)",
+     "ui": "Lights",
+     "where": "Settings › FM-1 › {{Lights}}",
+     "text": "Shows the FM-1's 14 buttons and 27 keys big. They light when they are lit on the FM-1, so you can see them while your fingers cover the real ones. The notes you play show in blue."
+    },
+    {
+     "name": "Press buttons and keys from the screen",
+     "ui": null,
+     "where": "Click or hold a button or key in Lights",
+     "text": "Click a button or key and the real one is pressed. Hold it to hold it. Combinations work too, such as FX plus a key."
+    },
+    {
+     "name": "Keys under the screen",
+     "ui": null,
+     "where": "The piano keys under the screen (full view)",
+     "text": "Click a key with the mouse to play it on the FM-1. They follow the OCT- and OCT+ buttons and the selected track."
+    },
+    {
+     "name": "Clicks said out loud",
+     "ui": null,
+     "where": "With {{Speak}} on",
+     "text": "Each button you click and each knob you turn glows gold for a moment and is said out loud, for example \"GLO clicked\"."
+    },
+    {
+     "name": "Volume clamping",
+     "ui": null,
+     "where": "Settings › FM-1 › the menu \"Volume clamping: OFF\" (when the firmware has it)",
+     "text": "Sets a top volume for the FM-1, from 10% to 95%, so children cannot make it too loud. MASTER still works all the way, only quieter. It is kept on the FM-1, and a red light \"Volume clamping on\" shows while it is on."
+    },
+    {
+     "name": "Button lights follow SHRUB",
+     "ui": null,
+     "where": "Automatic, with SHRUB",
+     "text": "SHRUB does not send its button lights, so the app reads which page SHRUB shows and lights that page's button for you."
+    }
+   ]
+  },
+  {
+   "title": "Your MIDI keyboard",
+   "entries": [
+    {
+     "name": "Keys menu",
+     "ui": "Keys…",
+     "where": "Settings › Language and help › {{Keys…}}",
+     "text": "A keyboard plugged into the computer plays the FM-1 through the app. The app picks one by itself. Choose another, {{Any keyboard plugged in}}, or {{None}} here. Pick None if another app already sends the same keyboard to the FM-1, or you will hear notes twice."
+    },
+    {
+     "name": "Play every keyboard plugged in",
+     "ui": "Play every keyboard plugged in",
+     "where": "{{Keys…}} menu",
+     "text": "On: every keyboard plugged in plays at once, for example a MiniLab and a Keystation together."
+    },
+    {
+     "name": "Send on (channel)",
+     "ui": "Send on",
+     "where": "{{Keys…}} menu › {{Send on}}",
+     "text": "Picks the MIDI channel the keyboard sends on. Channel 1 is the usual one, where the FM-1 listens. {{As they come}} keeps each note's own channel."
+    },
+    {
+     "name": "Each keyboard its own sound",
+     "ui": null,
+     "where": "{{Keys…}} menu, or the buttons 1, 2, 3, Dr in each keyboard's panel",
+     "text": "Picks the FM-1 track each keyboard plays: track 1, 2, 3, or the drums. With a sound from this computer picked, a fifth button plays that sound instead. Above the buttons it says where the sound comes from."
+    },
+    {
+     "name": "Keyboard panels beside the screen",
+     "ui": null,
+     "where": "Left and right of the FM-1 screen (full view)",
+     "text": "Your keyboard's own controls are drawn beside the screen: a MiniLab 3's knobs and faders, or a Keystation's volume slider, pitch and mod wheels. They follow the real ones and can be dragged. With two keyboards, each has its own panel, one on each side."
+    },
+    {
+     "name": "Keystation buttons work the FM-1",
+     "ui": null,
+     "where": "On a Keystation 49 MK3",
+     "text": "Play, Stop and Rec start, stop and record. Up and Down turn SELECT, Left and Right turn PRESETS, and the middle button presses SEL."
+    },
+    {
+     "name": "Keyboard follows the OCT buttons",
+     "ui": null,
+     "where": "Automatic",
+     "text": "Press OCT- or OCT+ on the FM-1 or in the app, and your plugged-in keyboard moves by the same octave, like the FM-1's own keys."
+    },
+    {
+     "name": "Music programs play the FM-1",
+     "ui": null,
+     "where": "In your music program (DAW)",
+     "text": "Ableton Live, FL Studio or GarageBand can send each part to its own FM-1 track over USB: on SLOOP, channels 1, 2 and 3 are tracks 1, 2 and 3, and channel 10 is the drums."
+    }
+   ]
+  },
+  {
+   "title": "Sounds from this computer",
+   "entries": [
+    {
+     "name": "Sound menu",
+     "ui": null,
+     "where": "Settings › Sound › the menu \"Sound: FM-1 only\"",
+     "text": "Picks what you hear. {{FM-1 only (no sounds from this computer)}}, or one or more sounds played on this computer as you play the FM-1's keys or your keyboard."
+    },
+    {
+     "name": "Play several sounds together",
+     "ui": null,
+     "where": "Sound menu, the green lights",
+     "text": "The sounds are sorted in families: Keys, Strings and voices, Brass, Woodwinds, Basses and more. Click a sound to light it, click again to turn it off. Light several to play them together, layered."
+    },
+    {
+     "name": "Sound lights in the bar",
+     "ui": null,
+     "where": "Settings › Sound, right after the Sound menu",
+     "text": "A small green light shows each sound you hear, the FM-1's own included. Click a light to turn that sound off."
+    },
+    {
+     "name": "Hear the FM-1 too",
+     "ui": "Hear the FM-1 too",
+     "where": "Sound menu",
+     "text": "On: you hear the FM-1's own sound as well as the computer's sounds. Off: only the computer's sounds."
+    },
+    {
+     "name": "Sweeten",
+     "ui": "Sweeten",
+     "where": "Sound menu",
+     "text": "Makes the computer's sounds sound the way a good stereo does: a little warmth and air, soft tape saturation, stereo width and a small room."
+    },
+    {
+     "name": "Get sounds…",
+     "ui": "Get sounds…",
+     "where": "Sound menu › {{Get sounds…}}",
+     "text": "Lists every sound online. Click Download next to one, Remove next to one you have, or Get all. New sounds arrive without an app update. Sound zips in your Downloads folder are found and added by themselves."
+    },
+    {
+     "name": "Mellotron sounds",
+     "ui": null,
+     "where": "Sound menu (built into Max; Basic downloads them)",
+     "text": "Flute, strings and choir like the 1960s Mellotron, plus many more made the same way: sitar, trumpet, violin, woodwinds, synth basses and others. Like the real one, each key has an 8-second tape strip. All are made by programs, free to use in your music."
+    },
+    {
+     "name": "AIK Grand Piano",
+     "ui": null,
+     "where": "Sound menu › Keys (Get sounds…)",
+     "text": "A grand piano made from the Salamander Grand Piano recordings, played on this computer with the FM-1."
+    },
+    {
+     "name": "Rich sounds",
+     "ui": null,
+     "where": "Sound menu › Rich (download it once with Get sounds…)",
+     "text": "A real sampled instrument for the sound the FM-1 plays: 128 instruments from GeneralUser GS. Auto follows the FM-1's sound by its name, or pick any instrument from the list."
+    },
+    {
+     "name": "Studio Brass",
+     "ui": "Brass knobs",
+     "where": "Sound menu › Studio Brass (needs Rich)",
+     "text": "A brass section from Rich's trumpets, trombones and horns. {{Brass knobs}} opens eight big knobs, such as Brightness and Reverb, and a master EQ. Double-click a knob to put it back."
+    },
+    {
+     "name": "Studio Orchestra",
+     "ui": null,
+     "where": "Sound menu › Studio Orchestra (needs Rich)",
+     "text": "A film orchestra in a big hall, in six sections: Full Orchestra, Strings, Brass, Woodwinds, Choir and Eleanor Rigby Strings. Click a section to play it."
+    },
+    {
+     "name": "BBD Resonator",
+     "ui": null,
+     "where": "Sound menu › BBD Resonator (built in)",
+     "text": "Six voices that ring like a string, a pipe or a struck bar. Five settings: Pluck, Airy Flute, Bowed Strings, Struck Bar and Dark Drone."
+    },
+    {
+     "name": "Memory and how a sound is made",
+     "ui": null,
+     "where": "Settings › Sound, the gold level under each sound",
+     "text": "Shows how much memory each computer sound uses and how it is made, for example recorded notes like tape. Point at it to read more."
+    },
+    {
+     "name": "New firmware: sound off first",
+     "ui": null,
+     "where": "Automatic",
+     "text": "After you flash a different firmware, the computer's sounds turn off so you hear the new firmware first. The Sound menu says \"New firmware: Sound FM-1 only\". Turn sounds back on in the Sound menu."
+    },
+    {
+     "name": "Tuning",
+     "ui": null,
+     "where": "Settings › Sound › the slider \"Tuning\"",
+     "text": "Old tunings for the app's own sounds: Regular, Stretched, Rick's flavor, Adaptive, and six historical ones such as Werckmeister III and Just in C. The FM-1 itself always plays in regular tuning."
+    },
+    {
+     "name": "Concert pitch",
+     "ui": null,
+     "where": "Settings › Sound › the slider \"A = 440 Hz\"",
+     "text": "Sets the A above middle C for the app's own sounds: 415, 430, 432, 440, 442, 443 or 466 Hz."
+    }
+   ]
+  },
+  {
+   "title": "Studio Effects",
+   "entries": [
+    {
+     "name": "Studio Effects",
+     "ui": "Studio Effects",
+     "where": "Settings › Sound › {{Studio Effects}}",
+     "text": "Opens a drawer of effects over the screen. They play the FM-1's sound on this computer, with any firmware, over the USB cable. A dot on the button means an effect is on. Tip: turn the FM-1's own output down and listen to the computer."
+    },
+    {
+     "name": "Effect sliders, Buttons and Reset",
+     "ui": "Buttons",
+     "where": "The bar, while an effect's sliders show",
+     "text": "Each effect's sliders take the bar's place. {{Buttons}} brings the bar's buttons back. {{Reset}} puts that effect's sliders back where they start. The settings are remembered."
+    },
+    {
+     "name": "Double",
+     "ui": "Double",
+     "where": "Studio Effects › {{Double}}, or the D key; {{Sliders}}",
+     "text": "Double tracking in one click: a second copy of the FM-1's sound, a little late and a hair out of tune, like a second take. Sliders: Delay, Drift, Level, Width."
+    },
+    {
+     "name": "Shimmer",
+     "ui": "Shimmer",
+     "where": "Studio Effects › {{Shimmer}}; {{Sliders}}",
+     "text": "A big glowing space: a reverb whose tail climbs an octave, and echoes that bounce left and right. Sliders: Space, Shimmer, Echo, Level."
+    },
+    {
+     "name": "Leslie",
+     "ui": "Leslie",
+     "where": "Studio Effects › {{Leslie}}, or the O key; {{Slow/Fast}}",
+     "text": "The spinning speaker of the 1960s organ sound. Switch between Slow and Fast and hear it speed up. Pressing O again flips Slow and Fast. Sliders: Drive, Level, Width."
+    },
+    {
+     "name": "Floyd",
+     "ui": "Floyd",
+     "where": "Studio Effects › {{Floyd}}; {{Heads}}",
+     "text": "A 1960s British tape echo. Three playback heads, S, M and L, each an echo. Swell makes the repeats sing; Speed, Wear, Echo and Level shape it."
+    },
+    {
+     "name": "Sieve",
+     "ui": "Sieve",
+     "where": "Studio Effects › {{Sieve}}; {{Gate}}",
+     "text": "A spectral gate: only the loud part of the sound passes, the hiss and quiet in-between go. Auto, Tilt, Sharp, Attack, Release, Freeze and Delta."
+    },
+    {
+     "name": "Studio",
+     "ui": "Studio",
+     "where": "Studio Effects › {{Studio}}; {{Desk}}",
+     "text": "The sound of a 1960s London studio: warm tape, a slow tube compressor, a stone echo chamber and a tape echo. Sliders: Tape, Compress, Chamber, Echo, Level."
+    },
+    {
+     "name": "Tube",
+     "ui": "Tube",
+     "where": "Studio Effects › {{Tube}}; {{Meter}}",
+     "text": "A warm tube compressor in the style of a 1951 broadcast limiter, with a needle meter. Sliders: Input, Recovery, Warmth, Mix, Level."
+    },
+    {
+     "name": "Juno Chorus",
+     "ui": "Juno Chorus",
+     "where": "Studio Effects › {{Juno Chorus}}, or the J key; I / II",
+     "text": "The stereo chorus of the Roland Juno-60. Three buttons: I (slow and wide), II (faster and deeper), I+II (a quick shimmer). Mix and Dry set the balance. J again steps through I, II and I+II."
+    },
+    {
+     "name": "Guitars",
+     "ui": "Guitars",
+     "where": "Studio Effects › {{Guitars}}",
+     "text": "The FM-1's sound as a lead guitar in the style of 14 great players, each with its own drawn guitar. Pick one, or several to play together. {{Pedals}} under a guitar opens its sliders. Best with one note at a time."
+    },
+    {
+     "name": "FM-1 / Guitar mix and Mute FM-1",
+     "ui": null,
+     "where": "Guitars drawer",
+     "text": "The slider blends the plain FM-1 and the guitars. Mute FM-1 turns the FM-1's own speaker down so you hear only the guitars; it needs SLOOP's USB AUDIO set to FULL. Click again, or quit, and MASTER comes back."
+    },
+    {
+     "name": "Sweeten Voice",
+     "ui": "Sweeten Voice",
+     "where": "Settings › Sound › {{Sweeten Voice}}, or the W key",
+     "text": "Your microphone, cleaned and polished, out of this computer: less hiss and rumble, even level, softer S sounds, warmth and air. A slider sets your voice's level. Use headphones."
+    }
+   ]
+  },
+  {
+   "title": "Sampler",
+   "entries": [
+    {
+     "name": "Sampler",
+     "ui": "Sampler",
+     "where": "Settings › Sound › {{Sampler}}",
+     "text": "Sixteen pads in a window of their own beside the FM-1 screen, with a built-in kit of drums, bass, stab, pad and loops. It plays on this computer's sound."
+    },
+    {
+     "name": "Four ways to play a pad",
+     "ui": null,
+     "where": "Sampler, each pad",
+     "text": "One-shot plays it once. Loop plays in time with the tempo, starting on the bar. Slice cuts it into equal parts. Keys plays it up and down the keyboard."
+    },
+    {
+     "name": "Steps and patterns",
+     "ui": null,
+     "where": "Sampler",
+     "text": "Sixteen steps for every pad and four patterns that change at the end of the bar, with swing, accents and step recording. Space plays and stops."
+    },
+    {
+     "name": "Mixer",
+     "ui": "Mixer",
+     "where": "Sampler › {{Mixer}}",
+     "text": "Level, pan, mute and solo for each pad, and sends to an echo and a room that keep time with the beat."
+    },
+    {
+     "name": "Record the FM-1 and Auto-sample",
+     "ui": "Auto-sample the FM-1",
+     "where": "Sampler",
+     "text": "Record the FM-1 straight into a pad, free or for 1, 2 or 4 bars. {{Auto-sample the FM-1}} plays it note by note and records each one, so a pad plays the FM-1's sound up and down your keyboard. Needs the FM-1 on USB."
+    },
+    {
+     "name": "Your own sounds",
+     "ui": null,
+     "where": "Drop WAV files on the Sampler",
+     "text": "Drop WAV files on the Sampler window: they go into the selected pad. The kit is kept for next time."
+    },
+    {
+     "name": "Play pads from the computer keyboard",
+     "ui": null,
+     "where": "Keys 1 2 3 4, Q W E R, A S D F, Z X C V",
+     "text": "These 16 keys play the 16 pads. The FM-1's keys and your keyboard play the selected pad, or C2 to D#3 play pads 1 to 16."
+    }
+   ]
+  },
+  {
+   "title": "Chords",
+   "entries": [
+    {
+     "name": "Chords panel",
+     "ui": "Chords",
+     "where": "Settings › FM-1 › {{Chords}}, or the H key",
+     "text": "A chord helper in its own window beside the Big Screen. Every chord of a key is laid out as buttons: orange for major, blue for minor, grey for the rest, with Roman numerals."
+    },
+    {
+     "name": "Key and mode",
+     "ui": null,
+     "where": "Chords › Key",
+     "text": "Pick the key, from C to B, and the mode: Major, Minor, Dorian, Phrygian, Lydian, Mixolydian, Locrian or Harmonic minor."
+    },
+    {
+     "name": "Chord buttons",
+     "ui": null,
+     "where": "Chords › Triads, Sevenths, Sus and power",
+     "text": "Click a chord to hear it on the FM-1; hold the click to hold the chord. A filled dot means every note is in your home key. A hollow dot means the chord borrows a note."
+    },
+    {
+     "name": "Circle of fifths (borrow chords)",
+     "ui": null,
+     "where": "Chords › the ◀ and ▶ buttons",
+     "text": "Steps a fifth down or up round the circle of fifths to borrow chords from a neighbouring key. Make this home makes that key your home key; Back home goes back."
+    },
+    {
+     "name": "Inversion, Octave and Bass note",
+     "ui": null,
+     "where": "Chords, under the chord buttons",
+     "text": "Inversion picks which note is at the bottom. Octave moves the chord down or up. Bass note adds the root an octave below."
+    },
+    {
+     "name": "Progression",
+     "ui": "Progression",
+     "where": "Chords › Progression",
+     "text": "Tick Clicking a chord adds it, then click chords to build a row. Click a chord in the row to change its beats (1, 2, 4 or 8); right-click to take it out. Play, Loop, the BPM tempo, and Clear."
+    },
+    {
+     "name": "Save as a MIDI file…",
+     "ui": "Save as a MIDI file…",
+     "where": "Chords › Progression › Save as a MIDI file…",
+     "text": "Saves the progression as a MIDI file in your Documents folder. Drag the file onto a track in any music program."
+    },
+    {
+     "name": "Match what I played",
+     "ui": "Match what I played",
+     "where": "Chords › Match what I played › Find chords for my notes",
+     "text": "Play a few notes on your keyboard or the FM-1, then click. It finds the chords that hold the notes you played in the last 8 seconds."
+    },
+    {
+     "name": "Guide keyboard",
+     "ui": null,
+     "where": "Chords › Guide",
+     "text": "Play a chord, then play over it. Each note you play is coloured: the root, a chord note, a passing note in the key, or a note outside the key."
+    },
+    {
+     "name": "Play with the band",
+     "ui": "▶ Play with the band",
+     "where": "Chords › Band › ▶ Play with the band",
+     "text": "Drums and a bass line play on this computer and the chords on the FM-1, following your progression. Play along on the FM-1's keys. ■ Stop the band stops it."
+    },
+    {
+     "name": "Band styles",
+     "ui": null,
+     "where": "Chords › Band",
+     "text": "Ten styles: Rock, Pop, Funk, Swing, Bossa, Latin, Reggae, Ballad, My groove and Euclid."
+    },
+    {
+     "name": "My groove",
+     "ui": "My groove",
+     "where": "Chords › Band › My groove",
+     "text": "Your own 16-step drum grid. Click a step to add a hit, again for an accent, again to clear it."
+    },
+    {
+     "name": "Euclid",
+     "ui": "Euclid",
+     "where": "Chords › Band › Euclid",
+     "text": "Each drum's hits are spread as evenly as possible round a circle of 16 steps, drawn as a shape. Use − and + to take away or add hits, and ↻ to turn the circle."
+    },
+    {
+     "name": "Band settings",
+     "ui": null,
+     "where": "Chords › Band",
+     "text": "Turn Drums and Base (the bass line) on or off. Chords on: FM-1, Piano or Off. Count in plays one bar of sticks first. Level sliders for each part. FM-1 timing fixes chords that sound early or late against the drums."
+    },
+    {
+     "name": "Analyze a song",
+     "ui": "Analyze a song",
+     "where": "Chords › Analyze a song › Open a song…",
+     "text": "Open or drop an MP3, M4A, WAV, AIFF, FLAC or OGG file. Drag the green (in) and red (out) lines to mark the part you love, then click Analyze. It finds the key, the tempo and the chords."
+    },
+    {
+     "name": "Chord timeline",
+     "ui": null,
+     "where": "Chords › Analyze a song, under the waveform",
+     "text": "The chords of the marked part are shown in a row under the waveform. Click one to hear it on the FM-1; purple means outside the key. ▶ Play the part plays the song, with Loop."
+    },
+    {
+     "name": "What makes it work",
+     "ui": "What makes it work",
+     "where": "Chords › Analyze a song › What makes it work",
+     "text": "Explains the song in plain words: a famous chord loop it uses, borrowed chords, cadences, sevenths, the bass line, and how often the chords change."
+    },
+    {
+     "name": "Use these chords",
+     "ui": "Use these chords",
+     "where": "Chords › Analyze a song › Use these chords",
+     "text": "Makes the song's chords your progression, at the song's tempo and key, so the band can play them with you."
+    },
+    {
+     "name": "Chord training",
+     "ui": "Chord training",
+     "where": "Chords › Chord training",
+     "text": "Ear training for chords. The FM-1 plays, you name it. Seven lessons: Major or minor?, The four triads, Sevenths, Inversions, Which number in the key?, Famous progressions, and Play it yourself. 8 right out of the last 10 opens the next lesson; your progress is kept."
+    },
+    {
+     "name": "Chord training buttons",
+     "ui": null,
+     "where": "Chords › Chord training",
+     "text": "▶ Start asks the first question. 🔁 Hear it again repeats it, Arpeggio plays the notes one at a time, Show me shows the notes, and Next ▶ goes on. The training chord is kept out of the spyglass so it does not give the answer away."
+    },
+    {
+     "name": "Sing a melody over chords",
+     "ui": "Sing a melody over chords",
+     "where": "Chords › Sing a melody over chords",
+     "text": "A course on how a melody fits the chords, over a C – G – Am – F loop. Seven lessons: Why some notes fit, Follow the root, Move to the nearest note, Strong beats and passing notes, Tension and release, Write a melody, and Sing over the loop."
+    },
+    {
+     "name": "Use my voice",
+     "ui": "Use my voice",
+     "where": "Chords › Sing a melody over chords › Use my voice",
+     "text": "On: the app listens to your voice through the computer's microphone. Off: it listens to the FM-1's keys. Each note is coloured: root, chord note, in the key, or outside."
+    }
+   ]
+  },
+  {
+   "title": "Speak, Learn and Macros",
+   "entries": [
+    {
+     "name": "Speak",
+     "ui": "Speak",
+     "where": "Settings › Language and help › {{Speak}}, or the V key",
+     "text": "Reads the FM-1's screen out loud: the whole screen once, then only what changes. With VoiceOver, Narrator, NVDA, JAWS or Orca running, it speaks through your screen reader. It stays on next time if it was on. Nothing is sent anywhere."
+    },
+    {
+     "name": "Read the whole screen again",
+     "ui": null,
+     "where": "The R key (with Speak on)",
+     "text": "Reads the whole screen again from the top."
+    },
+    {
+     "name": "Learn this firmware",
+     "ui": "Learn",
+     "where": "Settings › Language and help › {{Learn}}, or the L key",
+     "text": "A spoken tour of the firmware on your FM-1, about three minutes, slow and relaxed. Each page is opened for you; nothing is recorded, saved or cleared. Tours for SLOOP and h1; other firmwares get a tour of the FM-1's panel. {{Stop tour}} ends it."
+    },
+    {
+     "name": "Macros",
+     "ui": "Macros",
+     "where": "Settings › FM-1 › {{Macros}}, or the K key",
+     "text": "A window of one-click jobs for the firmware on your FM-1, each doing what takes many presses. SLOOP has 72, for play, tempo, mix, arpeggiator, key and scale, patterns, MIDI and sections. Point at a macro to see what it does."
+    },
+    {
+     "name": "SHRUB lesson macros",
+     "ui": null,
+     "where": "Macros, with SHRUB",
+     "text": "One macro for each lesson of FM-1 Academy's SHRUB course, plus Play and Perform macros. Each press glows gold. No macro ever presses SAVE, and turned knobs go back."
+    },
+    {
+     "name": "Macros that ask first",
+     "ui": "Yes, do it",
+     "where": "Macros › Save and clear",
+     "text": "Macros that change or erase your work ask first: {{Yes, do it}} or {{Cancel}}. The app says \"Done\" when a macro finishes."
+    }
+   ]
+  },
+  {
+   "title": "Several FM-1s",
+   "entries": [
+    {
+     "name": "A tab for each FM-1",
+     "ui": null,
+     "where": "Top of the bar, with two or more FM-1s plugged in",
+     "text": "Each FM-1 gets a tab with its firmware, in its own colour. The one with a yellow ring and ▶ is the one the buttons, knobs, lights and your keyboard work with. Click another tab to switch."
+    },
+    {
+     "name": "Colour, border and name",
+     "ui": null,
+     "where": "Right-click a tab or a screen",
+     "text": "Choose the FM-1's colour, its border (none, thin, medium, thick) and a name such as \"Drums\" or \"Bass\". The app remembers them."
+    },
+    {
+     "name": "Side by side",
+     "ui": "Side by side",
+     "where": "Top of the bar › {{Side by side}}",
+     "text": "Shows every FM-1's screen at once, live, each with its name. Click a screen to work with that FM-1."
+    },
+    {
+     "name": "Lock",
+     "ui": "LOCKED: knobs move all",
+     "where": "Top of the bar",
+     "text": "{{LOCKED: knobs move all}} sends every Big Knob turn and Key Lights press to all the FM-1s together. {{Unlocked: one FM-1}} sends them only to the one picked."
+    }
+   ]
+  },
+  {
+   "title": "Shuttle remote",
+   "entries": [
+    {
+     "name": "ShuttleXpress knob remote",
+     "ui": null,
+     "where": "Plug in a Contour ShuttleXpress or ShuttlePRO",
+     "text": "The app finds it, no other software needed. The inner dial turns the chosen knob one click per notch; the outer ring turns it fast."
+    },
+    {
+     "name": "Shuttle buttons",
+     "ui": null,
+     "where": "On the Shuttle",
+     "text": "Buttons 1 and 2: previous and next knob (hold 1 to hear where you are; hold 2 for speech on or off). Button 3: SEL. Button 4: the next FM-1 (hold: Side by side). Button 5: the lock."
+    },
+    {
+     "name": "Voice",
+     "ui": "Voice",
+     "where": "Settings › Language and help › {{Voice}} (while a Shuttle is plugged in)",
+     "text": "Says out loud what the Shuttle does. Off at first."
+    }
+   ]
+  },
+  {
+   "title": "Birds of the World",
+   "entries": [
+    {
+     "name": "Get bird pack",
+     "ui": "Get bird pack",
+     "where": "Settings › FM-1 › {{Get bird pack}}, or Sound › Get sounds…",
+     "text": "For the BIG SCREEN BIRDS OF THE WORLD firmware: each bird's real recording, its photo and its names, about 7 MB."
+    },
+    {
+     "name": "Hear the real bird",
+     "ui": null,
+     "where": "Press SEL on the FM-1",
+     "text": "The computer plays the bird's real recording, the very part the FM-1's whistles were traced from, so you hear the difference. The spyglass shows the bird's photo and names."
+    },
+    {
+     "name": "Upload bird song…",
+     "ui": "Upload bird song…",
+     "where": "Settings › FM-1 › {{Upload bird song…}}",
+     "text": "Pick any recording of a bird. It is traced into whistles and sent to the FM-1, which keeps it as YOUR BIRD."
+    }
+   ]
+  },
+  {
+   "title": "When no FM-1 is plugged in",
+   "entries": [
+    {
+     "name": "AIK Piano",
+     "ui": null,
+     "where": "Automatic, with no synth plugged in",
+     "text": "The built-in grand piano plays what your keyboard plays, out of this computer's speakers. Nobody waits."
+    },
+    {
+     "name": "AIK Piano flavors",
+     "ui": null,
+     "where": "The button \"AIK Piano: … ›\" on the start screen",
+     "text": "Four tunings for the piano: Regular, Stretched (like a tuned real piano), Rick's flavor (sweet in C) and Adaptive (pure in every key)."
+    },
+    {
+     "name": "Keyboard on the screen",
+     "ui": null,
+     "where": "On the start screen, with no MIDI keyboard",
+     "text": "Two octaves of keys on the screen. Click or touch them to play."
+    },
+    {
+     "name": "The Lookout",
+     "ui": null,
+     "where": "Automatic",
+     "text": "The app keeps watching. Plug in an FM-1 or any USB synth and \"New hardware synth found\" fills the screen; plug in a keyboard and \"New MIDI keyboard found\" says so."
+    },
+    {
+     "name": "How to plug in an FM-1 ›",
+     "ui": "How to plug in an FM-1  ›",
+     "where": "On the start screen",
+     "text": "Opens step-by-step help for plugging in an FM-1."
+    }
+   ]
+  },
+  {
+   "title": "Language",
+   "entries": [
+    {
+     "name": "Language menu",
+     "ui": "Language",
+     "where": "Settings › Language and help, the gold menu with a globe",
+     "text": "Picks the app's language: Automatic (the computer's own), English, Español, Português, Français, Deutsch, Italiano, 日本語 or Русский. Languages marked ⬇ download once, about 50 KB. Speak talks in the language you pick."
+    },
+    {
+     "name": "Other language…",
+     "ui": "Other language…",
+     "where": "Language menu › {{Other language…}}",
+     "text": "Opens a page where you can ask for your language."
+    },
+    {
+     "name": "Settings are remembered",
+     "ui": null,
+     "where": "Automatic",
+     "text": "The app remembers your choices for next time: the look, sounds, effects, keyboard, language and more."
+    }
+   ]
+  },
+  {
+   "title": "The debugger",
+   "entries": [
+    {
+     "name": "Debugger (bug button)",
+     "ui": null,
+     "where": "The bug button, under the figure button, top right",
+     "text": "The debugger takes the window. It shows every message between the app and the FM-1, decoded. Macros are traced step by step. For the curious and for firmware authors."
+    },
+    {
+     "name": "Back to the Big Screen",
+     "ui": "◀ Back to the Big Screen",
+     "where": "Top of the debugger, or Esc",
+     "text": "Goes back to the Big Screen."
+    },
+    {
+     "name": "Messages log",
+     "ui": null,
+     "where": "Debugger › Messages",
+     "text": "The list of messages, each way. Follow the newest, Hide the screen's pictures, Copy as hex, and Save the log… to a file."
+    },
+    {
+     "name": "Breakpoints",
+     "ui": null,
+     "where": "Debugger › Breakpoints",
+     "text": "Stops when something happens, for example when the firmware says hello, on the sound name, on Key Lights, or on bytes you choose. The app's state shows what changed since the last stop."
+    },
+    {
+     "name": "Send bytes to an FM-1",
+     "ui": null,
+     "where": "Debugger › Send bytes to an FM-1",
+     "text": "Type bytes and send them to the FM-1, or send a logged message again."
+    },
+    {
+     "name": "Protocol analyzer",
+     "ui": null,
+     "where": "Debugger › Protocol analyzer",
+     "text": "The bytes each way, each kind of message's share, and how many screen pictures changed nothing, with suggestions. Copy report puts it all in text."
+    },
+    {
+     "name": "Dark or Light",
+     "ui": null,
+     "where": "Debugger",
+     "text": "The debugger is dark, like the Big Screen. Light is one click away."
+    }
+   ]
+  }
+ ],
+ "shortcuts": [
+  [
+   "F",
+   "Full screen on or off"
+  ],
+  [
+   "Esc",
+   "Leave full screen; leave the debugger"
+  ],
+  [
+   "M",
+   "Hide or show the FM-1's screen"
+  ],
+  [
+   "S",
+   "Smooth on or off"
+  ],
+  [
+   "V",
+   "Speak the screen on or off"
+  ],
+  [
+   "R",
+   "Read the whole screen again (Speak on)"
+  ],
+  [
+   "L",
+   "Learn this firmware (spoken tour) on or off"
+  ],
+  [
+   "K",
+   "Macros window open or closed"
+  ],
+  [
+   "H",
+   "Chords window open or closed"
+  ],
+  [
+   "D",
+   "Double on or off"
+  ],
+  [
+   "O",
+   "Leslie on; again: Slow or Fast"
+  ],
+  [
+   "J",
+   "Juno Chorus on; again: I, II, I+II"
+  ],
+  [
+   "W",
+   "Sweeten Voice on or off"
+  ],
+  [
+   "1 2 3 4 · Q W E R · A S D F · Z X C V",
+   "Sampler window: play the 16 pads"
+  ],
+  [
+   "Space",
+   "Sampler window: play or stop"
+  ]
+ ],
+ "troubleshooting": [
+  [
+   "The FM-1's screen does not show.",
+   "The firmware needs the Big Screen part. Get the Big Screen version at aikellogg.com/#/make-big-screen."
+  ],
+  [
+   "\"FM-1: not found\".",
+   "Use a USB data cable, not a charge-only one. Plug the FM-1 straight into the computer, not a hub, and turn it on."
+  ],
+  [
+   "The install keeps losing the FM-1.",
+   "Close every other app that uses the FM-1 (music programs, browser tabs). On Windows only one app can use it at a time."
+  ],
+  [
+   "I hear every note twice.",
+   "Another app also sends your keyboard to the FM-1. Set Keys to None in one of them."
+  ],
+  [
+   "No sound.",
+   "A keyboard's volume slider (a Keystation has one) sets the FM-1's volume: keep it up. Check the Sound menu and Volume clamping."
+  ],
+  [
+   "The knobs and lights do nothing.",
+   "They need a Big Screen firmware with Big Knobs and Key Lights. Click Get Knobs and Lights › or visit aikellogg.com."
+  ],
+  [
+   "An effect sounds plain.",
+   "The FM-1's own output plays the plain sound too. Turn the FM-1 down and listen through the computer."
+  ],
+  [
+   "The Mac will not open the app.",
+   "System Settings › Privacy & Security › Open Anyway."
+  ]
+ ]
+}
