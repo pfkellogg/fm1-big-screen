@@ -12,6 +12,8 @@ mod bigscreen2;
 mod birds;
 mod chord;
 mod chords;
+mod chords_demo;
+mod band;
 mod controls;
 mod debug;
 mod debugui;
@@ -1085,7 +1087,8 @@ impl App {
             glass_float: saved["spyglass_float"].as_bool().unwrap_or(false),
             simple_view: saved["simple_view"].as_bool().unwrap_or(false),
             float: Arc::new(Mutex::new(Float { glass: glass::Glass::default(), size: float_size, at: float_at, close: false, dirty: false })),
-            float_open: (float_size, float_at),
+            // FM1_GLASS_AT=x,y: the floating spyglass there (filming)
+            float_open: (float_size, std::env::var("FM1_GLASS_AT").ok().and_then(|v| { let (x, y) = v.split_once(',')?; Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?)) }).or(float_at)),
         };
         app.start_mellotron();   // the sound it played last time
         app.apply_fm1_light();
@@ -2674,6 +2677,8 @@ impl App {
             for m in msgs { self.screen_note(&m); }
             return;
         }
+        let felucca = self.shared.lock().unwrap().firmware.as_deref().is_some_and(|f| f.starts_with("FELUCCA"));
+        self.chords.band.set_fm1(self.link.as_ref().map(|l| (l.out.clone(), felucca)));
         let down = self.played.lock().unwrap().keys_down();
         let docs = std::path::PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_else(|| ".".into())).join("Documents");
         let mut open = true;
@@ -2695,11 +2700,13 @@ impl App {
                 if !plugged {
                     ui.label(egui::RichText::new(tr("Plug in the FM-1 to hear the chords on it.")).color(Color32::from_rgb(255, 196, 40)));
                 }
-                egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+                let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
+                if let Some(y) = chords.demo.scroll() { area = area.vertical_scroll_offset(y); }   // (FM1_CHORDS_DEMO)
+                area.show(ui, |ui| {
                     msgs.extend(chords.ui(ui, &down, &docs));
                 });
             });
-            if chords.is_playing() || ctx.input(|i| i.pointer.any_down()) {
+            if chords.is_playing() || chords.demo.active() || ctx.input(|i| i.pointer.any_down()) {
                 ctx.request_repaint_after(Duration::from_millis(16));
             } else {
                 ctx.request_repaint_after(Duration::from_millis(120));   // the guide follows what's played
@@ -2709,6 +2716,8 @@ impl App {
             self.chords_open = false;
             msgs.extend(self.chords.silence());
         }
+        if let Some(on) = self.chords.demo.smooth.take() { self.smooth_on = on; }
+        if std::env::var_os("FM1_CHORDS_DEMO").is_some() { ctx.request_repaint_after(Duration::from_millis(30)); }   // (a script's start)
         for m in msgs { self.screen_note(&m); }
     }
 
@@ -6178,6 +6187,8 @@ fn main() -> eframe::Result {
     }
     i18n::set(saved["language"].as_str().unwrap_or("auto"));   // the app's words: the language picked, or the computer's
     let at = saved["window_x"].as_f64().zip(saved["window_y"].as_f64()).map(|(x, y)| [x as f32, y as f32]);
+    // FM1_WINDOW=x,y: open there (filming); else where it was last time
+    let at = std::env::var("FM1_WINDOW").ok().and_then(|v| { let (x, y) = v.split_once(',')?; Some([x.trim().parse().ok()?, y.trim().parse().ok()?]) }).or(at);
     let mut viewport = egui::ViewportBuilder::default();
     if let Some(at) = at {
         viewport = viewport.with_position(at);
