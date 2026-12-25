@@ -270,6 +270,8 @@ pub struct Chords {
     /// Analyze a song (analyze.rs) and Chord training (train.rs)
     pub analyzer: crate::analyze::Analyzer,
     pub trainer: crate::train::Trainer,
+    /// The chord training's notes, heard but kept out of the spyglass (its chord name would give the answer away)
+    pub(crate) quiz_out: Vec<Vec<u8>>,
     pub melody: crate::melody::Melody,
 }
 
@@ -278,7 +280,7 @@ impl Default for Chords {
         let k = Key { root: 0, mode: 0 };
         Chords { home: k, view: k, inversion: 0, octave: 0, bass: false, add_on_click: false, steps: vec![], bpm: 90, looping: true,
                  playing: None, sounding: vec![], held: None, release_at: None, held_since: None, current: None, heard: vec![], last_down: vec![], suggestions: vec![], note: String::new(), demo: Default::default(), rects: Default::default(),
-                 band: crate::band::Band::new(), band_style: 0, band_drums: true, band_bass: true, band_chords: crate::band::ChordsOn::Fm1, band_count_in: true, band_delay: 25, groove: crate::band::default_groove(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), melody: Default::default() }
+                 band: crate::band::Band::new(), band_style: 0, band_drums: true, band_bass: true, band_chords: crate::band::ChordsOn::Fm1, band_count_in: true, band_delay: 25, groove: crate::band::default_groove(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), quiz_out: Vec::new(), melody: Default::default() }
     }
 }
 
@@ -340,8 +342,10 @@ impl Chords {
 
     /// The progression's clock: the messages due now. Call every frame; repaint soon while it plays.
     pub fn tick(&mut self, now: Instant) -> Vec<Vec<u8>> {
-        let mut out = self.trainer.tick(now);
-        out.extend(self.melody.tick(now));
+        // the chord training's questions go out apart (quiz_out): they must not show their names in the spyglass
+        let quiz = self.trainer.tick(now);
+        self.quiz_out.extend(quiz);
+        let mut out = self.melody.tick(now);
         let Some((i, since)) = self.playing else { return out };
         if self.steps.is_empty() { self.playing = None; self.off_all(&mut out); return out; }
         let beat = Duration::from_secs_f64(60.0 / self.bpm.max(20) as f64);
@@ -549,7 +553,8 @@ impl Chords {
             self.note = format!("The song's chords are your progression now ({} · {} BPM): press Play, or Play with the band", key.name(), self.bpm);
         }
         ui.separator();
-        out.extend(self.trainer.ui(ui, down));
+        let quiz = self.trainer.ui(ui, down);
+        self.quiz_out.extend(quiz);
         ui.separator();
         out.extend(self.melody.ui(ui, down));
         ui.separator();

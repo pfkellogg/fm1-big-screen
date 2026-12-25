@@ -2672,6 +2672,7 @@ impl App {
     /// Its notes go to the FM-1 the way the on-screen keyboard's do (screen_note).
     fn chords_frame(&mut self, ctx: &egui::Context) {
         let mut msgs = self.chords.tick(Instant::now());
+        for m in std::mem::take(&mut self.chords.quiz_out) { self.quiz_note(&m); }
         if self.chords.is_playing() {
             ctx.request_repaint_after(Duration::from_millis(10));
         }
@@ -2721,6 +2722,7 @@ impl App {
         }
         if let Some(on) = self.chords.demo.smooth.take() { self.smooth_on = on; }
         if std::env::var_os("FM1_CHORDS_DEMO").is_some() { ctx.request_repaint_after(Duration::from_millis(30)); }   // (a script's start)
+        for m in std::mem::take(&mut self.chords.quiz_out) { self.quiz_note(&m); }
         for m in msgs { self.screen_note(&m); }
     }
 
@@ -6139,6 +6141,18 @@ impl App {
         crate::mellotron::feed_keys("Screen", m);
         crate::sampler::feed(m);
         self.vk_parser.feed(m, &mut self.played.lock().unwrap());
+    }
+
+    /// A chord training question: heard on the FM-1 (or this computer's sound) like screen_note, but kept out of
+    /// the spyglass, whose chord name would give the answer away.
+    fn quiz_note(&mut self, m: &[u8]) {
+        let fm1 = self.link.as_ref().map(|l| l.out.clone());
+        if let Some(o) = &fm1 {
+            let felucca = self.shared.lock().unwrap().firmware.as_deref().is_some_and(|f| f.starts_with("FELUCCA"));
+            let _ = o.lock().unwrap().send(&screen_key_msg(m, felucca));
+        }
+        lookout::others(m, fm1.is_some());
+        crate::mellotron::feed_keys("Screen", m);
     }
 }
 
