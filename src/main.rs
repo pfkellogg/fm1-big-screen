@@ -449,7 +449,10 @@ fn hellos(
                 let _ = send(&fm1base::request(2));
             } else if base_at.elapsed() >= Duration::from_secs(2) {
                 base_at = Instant::now();
-                let _ = send(&fm1base::request(1));
+                // no picture yet (it said hello, but its screen stood still: only changes were coming): the whole
+                // screen, until one comes; then on / keep-alive
+                let none_yet = fb.last_seq.load(Ordering::Relaxed) == 256;
+                let _ = send(&fm1base::request(if none_yet { 2 } else { 1 }));
             }
         } else if base_asked < BASE_ASK_AT.len() && opened.elapsed() > Duration::from_millis(BASE_ASK_AT[base_asked]) {
             base_asked += 1;
@@ -6175,19 +6178,29 @@ impl eframe::App for App {
         }
         let side_by_side = (self.side_by_side || simple) && !self.others.is_empty() && !showing_help;   // (simple view, several FM-1s: their screens in a grid, as on the wooden Big Screen)
         // the Wi-Fi lamp: a round green light, always shown while the FM-1 comes over Wi-Fi, the bar hidden or not
-        if self.link.as_ref().is_some_and(|l| l.wifi_gen.is_some()) {
+        // the connection lamp, just below the bug button at the top right (the user's asks 2026-12-26): always says how
+        // the FM-1 is linked: green Wi-Fi, or gold USB (Bluetooth: blue BT), and "Wi-Fi ready" under USB when this
+        // computer is on the FM-1's network too (the cable wins: unplug it and Wi-Fi takes over)
+        if let Some(l) = self.link.as_ref() {
             let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("wifi_lamp")));
             let win = ctx.screen_rect();
-            // just below the bug button at the top right, with room round it (the user's ask 2026-12-26), on every page
             let c = match self.bug_at {
                 Some(b) => egui::pos2(b.center().x, b.bottom() + 24.0),
-                None => egui::pos2(win.right() - 33.0, win.top() + 134.0),   // (the first frame: the same place)
+                None => egui::pos2(win.right() - 33.0, win.top() + 134.0),
             };
-            p.circle_filled(c, 8.0, Color32::from_rgba_unmultiplied(40, 255, 90, 40)); // the glow
-            p.circle_filled(c, 6.5, Color32::from_rgba_unmultiplied(40, 255, 90, 80));
-            p.circle_filled(c, 5.0, Color32::from_rgb(40, 230, 80));
-            p.circle_filled(c - vec2(1.6, 1.6), 1.4, Color32::from_rgb(210, 255, 220)); // the shine
-            p.text(c + vec2(0.0, 17.0), Align2::CENTER_CENTER, "Wi-Fi", FontId::proportional(12.0), Color32::from_rgb(120, 255, 140));
+            let low = l.name.to_lowercase();
+            let (rgb, word) = if l.wifi_gen.is_some() { ((40u8, 230u8, 80u8), "Wi-Fi") }
+                else if low.contains("ble") || low.contains("bluetooth") { ((70, 150, 255), "BT") }
+                else { ((0xf5, 0xd7, 0x6e), "USB") };
+            let (r, g, b) = rgb;
+            p.circle_filled(c, 8.0, Color32::from_rgba_unmultiplied(r, g, b, 40)); // the glow
+            p.circle_filled(c, 6.5, Color32::from_rgba_unmultiplied(r, g, b, 80));
+            p.circle_filled(c, 5.0, Color32::from_rgb(r, g, b));
+            p.circle_filled(c - vec2(1.6, 1.6), 1.4, Color32::from_rgb(255, 255, 240)); // the shine
+            p.text(c + vec2(0.0, 17.0), Align2::CENTER_CENTER, word, FontId::proportional(12.0), Color32::from_rgb(r, g, b));
+            if word != "Wi-Fi" && wifi::NET.load(std::sync::atomic::Ordering::Relaxed) {
+                p.text(c + vec2(0.0, 32.0), Align2::CENTER_CENTER, tr("Wi-Fi ready"), FontId::proportional(10.0), Color32::from_rgb(120, 255, 140));
+            }
         }
         self.draw_flip(ctx);   // (the card turning back from the debugger)
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ctx, |ui| {

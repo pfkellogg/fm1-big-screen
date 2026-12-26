@@ -33,6 +33,8 @@ const FM1: &str = "192.168.4.1:5959";
 /// viewer at a time, and both links to the one FM-1 would leave one of them with nothing (the one on USB, as its
 /// firmware gives Wi-Fi's viewer the screen). Unplugged: Wi-Fi again.
 pub static USB_HERE: AtomicBool = AtomicBool::new(false);
+/// This computer is on the FM-1's Wi-Fi network (checked every 2 s): Wi-Fi is ready, even while the cable is used.
+pub static NET: AtomicBool = AtomicBool::new(false);
 
 /// Whether the bridge is up (this computer on an FM-1's network).
 pub static UP: AtomicBool = AtomicBool::new(false);
@@ -134,6 +136,7 @@ pub fn start() {
             loop {
                 let was_off = off > 0;
                 off = if on_fm1_network() { 0 } else { off + 1 };
+                NET.store(off == 0, Ordering::Relaxed);
                 rejoin.look(off == 0);
                 if was_off && off == 0 && bridge.is_some() {
                     // back on the FM-1's network after losing it (the FM-1 restarted, say): the ports are kept, but the
