@@ -454,6 +454,23 @@ fn twice(m: &[u8]) -> bool {
     is_release(m) || (m.len() <= 24 && m.first() == Some(&0xF0))
 }
 
+/// The mirror's messages: an ask (0x50: Some(1 or 2)) or a remote press or turn (0x54: Some(1)), which the FM-1
+/// answers with the same command. (0, off, is not one to be asked again.)
+fn mirror_ask(m: &[u8]) -> Option<u8> {
+    match crate::install::parse(m)? {
+        (crate::fm1base::REQUEST, p) if p.len() == 1 && p[0] != 0 => Some(p[0]),
+        (0x54, _) => Some(1),
+        _ => None,
+    }
+}
+
+/// An ask not answered yet: which (2: the whole screen), when it was last sent, how often. fm1-base's Wi-Fi mirror (to
+/// Dec 2026) takes about half the asks as from the future (its clock's last bit) and switches the screen OFF, with no
+/// answer, until a later ask: the display stood still for seconds with a key lit. So: no answer in 40 ms, again.
+type Asked = Arc<Mutex<Option<(u8, Instant, u32)>>>;
+const ASK_AGAIN: Duration = Duration::from_millis(40);
+const ASK_TRIES: u32 = 40;
+
 /// Sends to the FM-1 (what the app sends it, through the ports or straight).
 #[derive(Clone)]
 pub struct Sender {
@@ -465,12 +482,13 @@ pub struct Sender {
     released: Arc<Mutex<Vec<(Instant, Vec<u8>)>>>,
     /// when the app first sent something not yet answered by anything from the FM-1 (None: all answered)
     waiting: Arc<Mutex<Option<Instant>>>,
+    asked: Asked,
 }
 
 impl Sender {
     fn new(sock: UdpSocket) -> Option<Sender> {
         sock.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
-        Some(Sender { sock: Arc::new(RwLock::new(Arc::new(sock))), released: Arc::default(), waiting: Arc::default() })
+        Some(Sender { sock: Arc::new(RwLock::new(Arc::new(sock))), released: Arc::default(), waiting: Arc::default(), asked: Arc::default() })
     }
 
     fn now(&self) -> Arc<UdpSocket> {
@@ -486,8 +504,15 @@ impl Sender {
             r.push((Instant::now(), m.to_vec()));
         }
         let sock = self.now();
+        let ask = mirror_ask(m);
+        if let Some(op) = ask {
+            let mut a = self.asked.lock().unwrap();
+            let op = a.map_or(op, |(o, ..)| o.max(op));   // (the whole screen still owed: not forgotten)
+            *a = Some((op, Instant::now(), 0));
+        }
         let r = sock.send(m);
-        if twice(m) {
+        // (an ask is watched and sent again if need be; its second copy could switch the screen off again)
+        if twice(m) && ask.is_none() {
             std::thread::sleep(Duration::from_millis(3));
             let _ = sock.send(m);
         }
@@ -505,18 +530,34 @@ struct Wire {
 
 impl Wire {
     fn run(sender: Sender, mut deliver: impl FnMut(&[u8]) + Send + 'static) -> Option<Wire> {
-        let Sender { sock, released, waiting } = sender;
+        let Sender { sock, released, waiting, asked } = sender;
         let stop = Arc::new(AtomicBool::new(false));
         let dead = Arc::new(AtomicBool::new(false));
         // the Mac's Wi-Fi kept awake: a byte the FM-1 ignores, every 0.2 s. Left alone it dozes between its own
         // sends and misses the FM-1's datagrams (measured: no screen at all without it, all of it with it)
-        let (ws, wst) = (sock.clone(), stop.clone());
+        let (ws, wst, wa) = (sock.clone(), stop.clone(), asked.clone());
         std::thread::Builder::new()
             .name("FM-1 Wi-Fi awake".into())
             .spawn(move || {
+                let mut woke = Instant::now() - Duration::from_secs(1);
                 while !wst.load(Ordering::Relaxed) {
-                    let _ = ws.read().unwrap().send(&[0]);
-                    std::thread::sleep(Duration::from_millis(200));
+                    if woke.elapsed() >= Duration::from_millis(200) {
+                        woke = Instant::now();
+                        let _ = ws.read().unwrap().send(&[0]);
+                    }
+                    let again = {
+                        let mut a = wa.lock().unwrap();
+                        match a.as_mut() {
+                            Some((_, _, n)) if *n >= ASK_TRIES => { *a = None; None }   // (not this mirror's, or gone)
+                            Some((op, t, n)) if t.elapsed() >= ASK_AGAIN => { *t = Instant::now(); *n += 1; Some(*op) }
+                            _ => None,
+                        }
+                    };
+                    if let Some(op) = again {
+                        if std::env::var_os("FM1_WIFI_LOG").is_some() { eprintln!("wifi: asked again ({op})"); }
+                        let _ = ws.read().unwrap().send(&crate::fm1base::request(op));
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
                 }
             })
             .ok()?;
@@ -559,6 +600,7 @@ impl Wire {
                                         }
                                     }
                                 }
+                                *asked.lock().unwrap() = Some((2, Instant::now(), 0));
                                 let _ = sock.read().unwrap().send(&crate::fm1base::request(2));   // (always answered, with its hello)
                             }
                             continue;
@@ -583,12 +625,16 @@ impl Wire {
                     swapped = false;
                     let log = std::env::var_os("FM1_WIFI_LOG").is_some();
                     let got = stream.feed(&buf[..n], &mut |m| {
+                        if m.len() < 32 && mirror_ask(m).is_some() || crate::install::parse(m).is_some_and(|(c, _)| c == crate::fm1base::REQUEST) {
+                            *asked.lock().unwrap() = None;          // (answered: its screen is on)
+                        }
                         if log { eprintln!("wifi in msg {} B", m.len()); }
                         deliver(m);
                     });
                     if let Got::Gap = got {
-                        if refreshed.elapsed() > Duration::from_millis(500) {
+                        if refreshed.elapsed() > Duration::from_millis(150) {
                             refreshed = Instant::now();
+                            *asked.lock().unwrap() = Some((2, Instant::now(), 0));
                             let _ = now.send(&crate::fm1base::request(2));
                         }
                     }
@@ -809,6 +855,27 @@ mod tests {
         assert_eq!(rx.recv_timeout(w).unwrap(), vec![0xF0, 5, 0xF7]);
         assert!(got(&fm1, Duration::from_millis(300)).contains(&crate::fm1base::request(2)));
         assert!(wire.waiting.lock().unwrap().is_none() && !wire.unanswered() && !wire.dead());
+        drop(wire);
+    }
+
+    #[test]
+    fn an_ask_not_answered_is_asked_again() {
+        let (fm1, app) = pretend_fm1();
+        let sender = Sender::new(app).unwrap();
+        let wire = Wire::run(sender.clone(), |_| {}).unwrap();
+        let (one, two) = (crate::fm1base::request(1), crate::fm1base::request(2));
+        sender.send(&two);
+        sender.send(&one);                                          // (the whole screen is still owed)
+        let g = got(&fm1, Duration::from_millis(300));
+        assert_eq!(g[..2], [two.clone(), one.clone()]);
+        assert!(g.len() >= 4 && g[2..].iter().all(|m| *m == two), "{}", g.len());
+        // its hello: answered, nothing more asked
+        let mut d = vec![0, 0];
+        d.extend(crate::install::frame(crate::fm1base::REQUEST, &[5, 1, 239, 239]));
+        fm1.send(&d).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        got(&fm1, Duration::from_millis(60));
+        assert!(got(&fm1, Duration::from_millis(300)).is_empty());
         drop(wire);
     }
 

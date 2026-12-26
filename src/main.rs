@@ -5131,7 +5131,8 @@ const LID_BG: Color32 = Color32::from_rgb(0x0b, 0x0c, 0x0f);
 /// Composite"); over Bluetooth only an FM-1 that isn't also on USB (it would be the same one, slower).
 fn fm1_ports(scanner: Option<&MidiOutput>) -> Vec<String> {
     let Some(o) = scanner else { return Vec::new() };
-    let mut names: Vec<String> = o.ports().iter().filter_map(|p| o.port_name(p).ok()).filter(|n| is_fm1(n)).collect();
+    let mut names: Vec<String> = o.ports().iter().filter_map(|p| o.port_name(p).ok())
+        .filter(|n| is_fm1(n) && !usbname::unplugged(n)).collect();   // (macOS can go on listing one whose cable is out)
     if wifi::direct_up() {
         names.push(wifi::PORT_NAME.to_string()); // (Windows: the FM-1 over Wi-Fi with no port, wifi.rs)
     }
@@ -6526,6 +6527,7 @@ fn app_icon() -> std::sync::Arc<egui::IconData> {
 }
 
 fn main() -> eframe::Result {
+    usbname::watch_unplugged(is_fm1); // (macOS can go on listing an FM-1 whose cable is out)
     wifi::start(); // the FM-1 over its own Wi-Fi network, as one more MIDI port (wifi.rs)
     // where the main window was last time (so it opens on the same screen)
     let saved: Value = settings_path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
