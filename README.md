@@ -598,42 +598,40 @@ Also playing it from a USB keyboard? [Synth Spyglass](https://youtu.be/KoUeE4bOo
 app) recognises the Big Screen FM-1 too, shows the name of the sound it's playing, and has a **See
 big screen** button of its own.
 
-## Over Wi-Fi (beta, Mac and Windows)
+## Over Wi-Fi (beta: Mac, Windows and Linux)
 
-**A beta, on the `wifi-bigscreen-test` branch, not in a release yet.** No cable and no router: the FM-1 makes
-its own Wi-Fi network, and the Mac joins it. It needs an fm1-base firmware built with Wi-Fi, the mirror and the
-Wi-Fi remote (`wifi_remote = true`: fm1-base's docs/wifi/REMOTE.md, [pull request #132](https://github.com/charlesvestal/fm1-base/pull/132); so far only test builds).
+No cable and no router: the FM-1 makes its own Wi-Fi network, and the computer joins it. It needs an fm1-base
+firmware built with the Wi-Fi remote (`wifi_remote = true`, merged into fm1-base in
+[pull request #132](https://github.com/charlesvestal/fm1-base/pull/132); see fm1-base's docs/wifi/REMOTE.md). So far
+that is the test firmware **Big Screen Classical Wi-Fi**; Wi-Fi comes to the other Big Screen firmwares next.
 
-1. Switch the FM-1 on. As it starts, its screen shows its network's name (**FM1-** and four letters) and its
-   password for a moment.
-2. Join that network from the Mac's Wi-Fi menu, with that password. The Mac has no internet over Wi-Fi while it's
-   on the FM-1's network: use Ethernet for the internet, or join your own network again afterwards.
-3. FM-1 Big Screen finds the FM-1 by itself. The first time (after each time the FM-1 is switched on), the FM-1
-shows **WI-FI CODE** and four numbers at the bottom of its screen, and the app opens a box for them: type the four
-   numbers and press Return. The first time (after each time the FM-1 is switched on), the FM-1 shows **WI-FI: HOLD PLAY** at the bottom
-   of its screen, and the app says, big and out loud, **Hold PLAY on the FM-1 for 2 seconds**. Hold PLAY for 2 seconds: this Mac is let in
-   (a quick press still plays the music, so a stray device on the network can't take PLAY away mid-set). Until then the FM-1 takes nothing from this Mac, so no one else on its
-   network can play it or watch it without being at the FM-1. (Or type the code shown under it in the app's box and
-   press Return.)
+1. Switch the FM-1 on and **hold PLAY for 2 seconds**: its screen shows its network's name (**FM1-** and four
+   letters) and its password, for 30 seconds.
+2. Join that network with that password: on the Mac from the Wi-Fi menu, on Windows from the network icon on the
+   taskbar, on Linux from your network settings. The computer has no internet over Wi-Fi while it's on the FM-1's
+   network: use Ethernet for the internet, or join your own network again afterwards.
+3. FM-1 Big Screen finds the FM-1 by itself. The first time (after each time the FM-1 is switched on), the app says,
+   big and out loud, **Hold PLAY on the FM-1 for 2 seconds**. Hold PLAY for 2 seconds: this computer is let in. A quick
+   press still plays the music, so a stray device on the network can't take PLAY away mid-set. Until then the FM-1
+   takes nothing from this computer, so no one else on its network can play it or watch it without being at the FM-1.
+   (Or type the four-digit code the FM-1 shows under WI-FI: HOLD PLAY in the app's box and press Return.)
 4. A small **green light marked Wi-Fi** beside the FM-1's screen says the screen comes over Wi-Fi; the keys, knobs,
    buttons and your MIDI keyboard play the FM-1 over it too.
 
-**On Windows** it works the same way: join the FM-1's network (**FM1-** and four letters) in Windows' Wi-Fi settings
-(the network icon on the taskbar), with the password its screen shows; the app finds the FM-1 by itself, and it shows
-as **FM-1 Wi-Fi** with the same green light and the same box for the code. The first time, Windows' firewall may ask
-whether FM-1 Big Screen may use the network: allow it (private networks are enough), or the FM-1's screen never
-arrives. Windows has no virtual MIDI ports, so there the FM-1 over Wi-Fi is the app's alone (a DAW can't play it over
-Wi-Fi as on the Mac), and the app doesn't move Windows back onto the FM-1's network after the FM-1 was switched off
-and on (on the Mac it does): tick **Connect automatically** when you join it, or join it again in the Wi-Fi settings.
+**On Windows** the first time, Windows' firewall may ask whether FM-1 Big Screen may use the network: allow it
+(private networks are enough), or the FM-1's screen never arrives. Windows has no virtual MIDI ports, so there the
+FM-1 over Wi-Fi is the app's alone (a DAW can't play it over Wi-Fi as on the Mac or Linux). The app doesn't move
+Windows back onto the FM-1's network after the FM-1 was switched off and on (on the Mac it does): tick **Connect
+automatically** when you join it.
 
 - **The cable wins:** plug the FM-1 in and the app moves to USB; unplug it and Wi-Fi takes over within about 10 seconds.
 - **Switched off:** the FM-1 disappears from the app. Switched on again within 3 minutes, the Mac rejoins its network
-  by itself (macOS otherwise goes back to your home network and stays there).
-- **Several at once:** the FM-1 serves up to four paired devices over Wi-Fi, plus one on its cable (this Mac and a
-  tablet watch the same FM-1; each types the code once).
-- **The Mac's Wi-Fi dozes** when it has nothing to send, and then misses the FM-1's answers; the app keeps it awake
-  with a 1-byte message five times a second. Every key release is sent twice, and the FM-1 lets go of every key if
-  the app goes quiet for 3 seconds.
+  by itself (macOS otherwise goes back to your home network and stays there); hold PLAY again to let it back in.
+- **Several at once:** the FM-1 serves up to four paired devices over Wi-Fi, plus one on its cable (a computer and a
+  tablet can watch the same FM-1; each is let in once).
+- **The computer's Wi-Fi dozes** when it has nothing to send, and then misses the FM-1's answers; the app keeps it
+  awake with a 1-byte message five times a second. Every key release is sent twice, and the FM-1 lets go of every key
+  if the app goes quiet for 3 seconds.
 
 Why Wi-Fi rather than Bluetooth for the screen: Bluetooth MIDI carries about 10 KB/s at best, and a busy FM-1 screen
 needs up to about 100 KB/s, which we measured going through over Wi-Fi with room to spare. The FM-1 has one radio
