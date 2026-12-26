@@ -3,7 +3,7 @@
   "lang": "es",
   "title": "FM-1 Big Screen",
   "subtitle": "Manual del usuario",
-  "version": "1.4.11",
+  "version": "1.4.13",
   "date": "2026-12-25",
   "by": "por Patrick F. Kellogg · aikellogg.com",
   "platforms": "Para Mac, Windows y Linux",
@@ -319,7 +319,7 @@
      "name": "Los programas de música tocan el FM-1",
      "ui": null,
      "where": "En tu programa de música (DAW)",
-     "text": "Ableton Live, FL Studio o GarageBand pueden enviar cada parte a su propia pista del FM-1 por USB: en SLOOP, los canales 1, 2 y 3 son las pistas 1, 2 y 3, y el canal 10 es la batería."
+     "text": "Ableton Live, FL Abbey o GarageBand pueden enviar cada parte a su propia pista del FM-1 por USB: en SLOOP, los canales 1, 2 y 3 son las pistas 1, 2 y 3, y el canal 10 es la batería."
     }
    ]
   },
@@ -458,9 +458,9 @@
      "text": "El altavoz giratorio del sonido de órgano de los años sesenta. Cambia entre Slow y Fast y oirás cómo acelera. Si pulsas O otra vez, alterna Slow y Fast. Controles: Drive, Level, Width."
     },
     {
-     "name": "Floyd",
-     "ui": "Floyd",
-     "where": "Studio Effects › {{Floyd}}; {{Heads}}",
+     "name": "Wright",
+     "ui": "Wright",
+     "where": "Studio Effects › {{Wright}}; {{Heads}}",
      "text": "Un eco de cinta británico de los años sesenta. Tres cabezales de reproducción, S, M y L, cada uno un eco. Swell hace cantar las repeticiones; Speed, Wear, Echo y Level le dan forma."
     },
     {
@@ -470,9 +470,9 @@
      "text": "Una puerta espectral: solo pasa la parte fuerte del sonido; se van el siseo y el silencio entre notas. Auto, Tilt, Sharp, Attack, Release, Freeze y Delta."
     },
     {
-     "name": "Studio",
-     "ui": "Studio",
-     "where": "Studio Effects › {{Studio}}; {{Desk}}",
+     "name": "Abbey",
+     "ui": "Abbey",
+     "where": "Studio Effects › {{Abbey}}; {{Desk}}",
      "text": "El sonido de un estudio de Londres de los años sesenta: cinta cálida, un compresor de válvulas lento, una cámara de eco de piedra y un eco de cinta. Controles: Tape, Compress, Chamber, Echo, Level."
     },
     {

@@ -3,7 +3,7 @@
   "lang": "ru",
   "title": "FM-1 Big Screen",
   "subtitle": "Руководство пользователя",
-  "version": "1.4.11",
+  "version": "1.4.13",
   "date": "2026-12-25",
   "by": "от Patrick F. Kellogg · aikellogg.com",
   "platforms": "Для Mac, Windows и Linux",
@@ -319,7 +319,7 @@
      "name": "Музыкальные программы играют на FM-1",
      "ui": null,
      "where": "В вашей музыкальной программе (DAW)",
-     "text": "Ableton Live, FL Studio или GarageBand могут отправлять каждую партию на свою дорожку FM-1 по USB: в SLOOP каналы 1, 2 и 3 — это дорожки 1, 2 и 3, а канал 10 — ударные."
+     "text": "Ableton Live, FL Abbey или GarageBand могут отправлять каждую партию на свою дорожку FM-1 по USB: в SLOOP каналы 1, 2 и 3 — это дорожки 1, 2 и 3, а канал 10 — ударные."
     }
    ]
   },
@@ -458,9 +458,9 @@
      "text": "Вращающийся динамик органного звука 1960-х. Переключайтесь между Slow и Fast и слушайте, как он разгоняется. Повторное нажатие O переключает Slow и Fast. Ползунки: Drive, Level, Width."
     },
     {
-     "name": "Floyd",
-     "ui": "Floyd",
-     "where": "Studio Effects › {{Floyd}}; {{Heads}}",
+     "name": "Wright",
+     "ui": "Wright",
+     "where": "Studio Effects › {{Wright}}; {{Heads}}",
      "text": "Британское ленточное эхо 1960-х. Три головки воспроизведения, S, M и L, каждая даёт своё эхо. Swell заставляет повторы петь; Speed, Wear, Echo и Level формируют звук."
     },
     {
@@ -470,9 +470,9 @@
      "text": "Спектральный гейт: проходит только громкая часть звука, а шипение и тишина между нотами пропадают. Auto, Tilt, Sharp, Attack, Release, Freeze и Delta."
     },
     {
-     "name": "Studio",
-     "ui": "Studio",
-     "where": "Studio Effects › {{Studio}}; {{Desk}}",
+     "name": "Abbey",
+     "ui": "Abbey",
+     "where": "Studio Effects › {{Abbey}}; {{Desk}}",
      "text": "Звук лондонской студии 1960-х: тёплая плёнка, медленный ламповый компрессор, каменная эхо-камера и ленточное эхо. Ползунки: Tape, Compress, Chamber, Echo, Level."
     },
     {

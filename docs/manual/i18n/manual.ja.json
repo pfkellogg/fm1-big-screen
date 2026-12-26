@@ -3,7 +3,7 @@
   "lang": "ja",
   "title": "FM-1 Big Screen",
   "subtitle": "ユーザーマニュアル",
-  "version": "1.4.11",
+  "version": "1.4.13",
   "date": "2026-12-25",
   "by": "作者 Patrick F. Kellogg · aikellogg.com",
   "platforms": "Mac、Windows、Linux 対応",
@@ -319,7 +319,7 @@
      "name": "音楽ソフトで FM-1 を演奏する",
      "ui": null,
      "where": "お使いの音楽ソフト(DAW)の中",
-     "text": "Ableton Live、FL Studio、GarageBand は、USB を通して、各パートを FM-1 のそれぞれのトラックに送れます。SLOOP では、チャンネル 1、2、3 がトラック 1、2、3 で、チャンネル 10 がドラムです。"
+     "text": "Ableton Live、FL Abbey、GarageBand は、USB を通して、各パートを FM-1 のそれぞれのトラックに送れます。SLOOP では、チャンネル 1、2、3 がトラック 1、2、3 で、チャンネル 10 がドラムです。"
     }
    ]
   },
@@ -458,9 +458,9 @@
      "text": "1960年代のオルガンの音にかかせない、回転スピーカーです。SlowとFastを切り替えると、回転が速くなるのが聞こえます。O をもう一度押すと、SlowとFastが入れ替わります。スライダー: Drive、Level、Width。"
     },
     {
-     "name": "Floyd",
-     "ui": "Floyd",
-     "where": "Studio Effects › {{Floyd}}、{{Heads}}",
+     "name": "Wright",
+     "ui": "Wright",
+     "where": "Studio Effects › {{Wright}}、{{Heads}}",
      "text": "1960年代のイギリスのテープエコーです。再生ヘッドが3つあり、S、M、L のそれぞれがエコーになります。Swell で繰り返しが歌い出します。Speed、Wear、Echo、Level で音を整えます。"
     },
     {
@@ -470,9 +470,9 @@
      "text": "スペクトルゲートです。音の大きな部分だけが通り、ヒスノイズや合間の小さな音は消えます。Auto、Tilt、Sharp、Attack、Release、Freeze、Delta があります。"
     },
     {
-     "name": "Studio",
-     "ui": "Studio",
-     "where": "Studio Effects › {{Studio}}、{{Desk}}",
+     "name": "Abbey",
+     "ui": "Abbey",
+     "where": "Studio Effects › {{Abbey}}、{{Desk}}",
      "text": "1960年代のロンドンのスタジオの音です。温かいテープ、ゆっくりした真空管コンプレッサー、石のエコーチャンバー、テープエコーです。スライダー: Tape、Compress、Chamber、Echo、Level。"
     },
     {

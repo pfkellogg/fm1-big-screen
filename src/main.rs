@@ -9,6 +9,7 @@
 //! what's played (keys.rs, glass.rs), as in FM-1 Big Screen + Spyglass on Android.
 
 mod bigscreen2;
+mod proslider;
 mod birds;
 mod chord;
 mod chords;
@@ -831,24 +832,29 @@ impl App {
         style.spacing.interact_size.y = 44.0;
         // Flat buttons, every one, as SHRUB's editor draws them (shrub.audio: 2 px corners, no outline, slate fill,
         // grey-blue Barlow-weight letters; the user's ask 2026-12-24)
-        let flat = egui::CornerRadius::same(2);
+        // buttons in the same studio look as the sliders: soft corners, a thin edge, an amber edge while hovered,
+        // amber while pressed; on (selected) = a dark amber face with amber letters
+        let soft = egui::CornerRadius::same(5);
         for w in [&mut style.visuals.widgets.inactive, &mut style.visuals.widgets.hovered, &mut style.visuals.widgets.active,
                   &mut style.visuals.widgets.open, &mut style.visuals.widgets.noninteractive] {
-            w.corner_radius = flat;
+            w.corner_radius = soft;
         }
-        for (w, f) in [(&mut style.visuals.widgets.inactive, [42, 51, 58]), (&mut style.visuals.widgets.hovered, [54, 64, 72]),
-                       (&mut style.visuals.widgets.active, [64, 75, 84]), (&mut style.visuals.widgets.open, [54, 64, 72])] {
+        let amber = Color32::from_rgb(236, 176, 52);
+        for (w, f, e) in [(&mut style.visuals.widgets.inactive, [44, 51, 58], Color32::from_rgb(64, 73, 82)),
+                          (&mut style.visuals.widgets.hovered, [54, 63, 71], amber.gamma_multiply(0.75)),
+                          (&mut style.visuals.widgets.active, [88, 70, 30], amber),
+                          (&mut style.visuals.widgets.open, [54, 63, 71], amber.gamma_multiply(0.75))] {
             w.weak_bg_fill = Color32::from_rgb(f[0], f[1], f[2]);
             w.bg_fill = w.weak_bg_fill;
-            w.bg_stroke = egui::Stroke::NONE;
+            w.bg_stroke = egui::Stroke::new(1.0, e);
             w.expansion = 0.0;
         }
-        style.visuals.widgets.inactive.fg_stroke.color = Color32::from_rgb(143, 155, 166);
-        style.visuals.widgets.hovered.fg_stroke.color = Color32::from_rgb(228, 234, 239);
-        style.visuals.widgets.active.fg_stroke.color = Color32::from_rgb(228, 234, 239);
-        // on (selected): near black with SHRUB's yellow letters
-        style.visuals.selection.bg_fill = Color32::from_rgb(15, 20, 23);
-        style.visuals.selection.stroke = egui::Stroke::new(1.0_f32, Color32::from_rgb(252, 222, 103));
+        style.visuals.widgets.inactive.fg_stroke.color = Color32::from_rgb(200, 208, 215);
+        style.visuals.widgets.hovered.fg_stroke.color = Color32::from_rgb(240, 244, 247);
+        style.visuals.widgets.active.fg_stroke.color = Color32::WHITE;
+        style.visuals.selection.bg_fill = Color32::from_rgb(66, 50, 16);
+        style.visuals.selection.stroke = egui::Stroke::new(1.0_f32, Color32::from_rgb(252, 214, 110));
+        style.visuals.button_frame = true;
         ctx.set_style(style);
         let saved: Value = settings_path()
             .and_then(|p| std::fs::read_to_string(p).ok())
@@ -1403,7 +1409,7 @@ impl App {
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, scale: f32, name: &str, unit: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32 / scale;
-                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix(unit).max_decimals(1)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix(unit).max_decimals(1)).on_hover_text(tip);
                     if r.changed() {
                         a.store((v * scale).round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1448,7 +1454,7 @@ impl App {
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, scale: f32, name: &str, unit: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32 / scale;
-                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix(unit).max_decimals(1)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix(unit).max_decimals(1)).on_hover_text(tip);
                     if r.changed() {
                         a.store((v * scale).round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1499,12 +1505,13 @@ impl App {
                     ui.label(egui::RichText::new(format!("{:.1} {}", horn, tr("turns/s"))).color(Color32::from_gray(200))).on_hover_text(tr("How fast the horn spins now"));
                     ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                         .on_hover_text(tr("A real Leslie is all spin. The FM-1's own output plays it plain at the same time and hides the spin: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
+                    self.own_sound_slider(ui);
                 });
                 ui.spacing_mut().slider_width = 50.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1568,7 +1575,7 @@ impl App {
                 };
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, top: f32, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(egui::Slider::new(&mut v, 0.0..=top).text(name).max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, 0.0..=top).text(name).max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1602,13 +1609,13 @@ impl App {
     fn tape_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Floyd off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Wright off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
                     self.toggle_tape();
                 }
                 if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.tape_view = false;
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("Floyd's sliders and heads back to where they start")).clicked() {
+                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("Wright's sliders and heads back to where they start")).clicked() {
                     for (s, x) in [&tapeecho::SPEED, &tapeecho::SWELL, &tapeecho::WEAR, &tapeecho::ECHO, &tapeecho::LEVEL].iter().zip(tapeecho::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1633,7 +1640,7 @@ impl App {
                 ui.spacing_mut().slider_width = 50.0;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1648,7 +1655,7 @@ impl App {
                     slide(ui, &tapeecho::ECHO, 0.0..=100.0, tr("Echo"), tr("How loud the echoes are"));
                 });
                 ui.horizontal(|ui| {
-                    slide(ui, &tapeecho::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Floyd is"));
+                    slide(ui, &tapeecho::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Wright is"));
                 });
                 if changed {
                     self.store();
@@ -1696,11 +1703,12 @@ impl App {
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("Tube changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
+                self.own_sound_slider(ui);
                 ui.spacing_mut().slider_width = 50.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1727,13 +1735,13 @@ impl App {
     fn studio_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Studio off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Abbey off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
                     self.toggle_studio();
                 }
                 if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.studio_view = false;
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The Studio sliders back to where they start")).clicked() {
+                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The Abbey sliders back to where they start")).clicked() {
                     for (s, x) in [&studio::TAPE, &studio::COMPRESS, &studio::CHAMBER, &studio::ECHO, &studio::LEVEL].iter().zip(studio::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1742,12 +1750,13 @@ impl App {
             });
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
-                    .on_hover_text(tr("Studio changes the sound itself (tape, compressor). The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
+                    .on_hover_text(tr("Abbey changes the sound itself (tape, compressor). The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
+                self.own_sound_slider(ui);
                 ui.spacing_mut().slider_width = 50.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1762,7 +1771,7 @@ impl App {
                     slide(ui, &studio::ECHO, 0.0..=100.0, tr("Echo"), tr("A tape echo feeding the chamber: short repeats that bloom into the room"));
                 });
                 ui.horizontal(|ui| {
-                    slide(ui, &studio::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Studio is"));
+                    slide(ui, &studio::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Abbey is"));
                 });
                 if changed {
                     self.store();
@@ -1790,17 +1799,33 @@ impl App {
             .collect();
     }
 
+    /// Beside each "Best: hear only this computer": a slider for the FM-1's own sound (its MASTER), so it can be turned
+    /// down right there. The FM-1's MASTER knob on the screen moves with it.
+    fn own_sound_slider(&mut self, ui: &mut egui::Ui) {
+        let mut pct = (self.knobs.master / 1023.0 * 100.0).clamp(0.0, 100.0);
+        let r = ui.scope(|ui| {
+            ui.spacing_mut().slider_width = 110.0;
+            ui.add(crate::proslider::ProSlider::new(&mut pct, 0.0..=100.0).text(tr("FM-1's own sound")).suffix("%").max_decimals(0))
+        }).inner.on_hover_text(tr("Slide it to 0 to hear only this computer: the FM-1's MASTER goes down, so its own speaker and headphones go quiet. If this computer goes quiet too, set USB AUDIO to FULL on the FM-1 (SLOOP: hold HOME, SELECT to AUDIO, KNOB 2 to FULL)."));
+        if r.changed() {
+            let v = (pct / 100.0 * 1023.0).round() as u16;
+            self.knobs.set_master(v);
+            self.send_knob(&knobs::master(v));
+        }
+    }
+
     /// Mute FM-1 on or off: MASTER to 0, or back to where it was.
     fn mute_fm1(&mut self, on: bool) {
         if on {
             let was = self.knobs.master.round().clamp(0.0, 1023.0) as u16;
             self.fm1_muted = Some(if was == 0 { 800 } else { was });
             self.mute_quiet = 0.0;
+            self.knobs.set_master(0);
             self.send_knob(&knobs::master(0));
             self.sh_say(tr("FM-1 muted: only this computer plays").into(), "F M 1 muted");
         } else if let Some(v) = self.fm1_muted.take() {
             self.send_knob(&knobs::master(v));
-            self.knobs.master = v as f32;
+            self.knobs.set_master(v);
             self.sh_say(tr("FM-1's own sound back on").into(), "F M 1 sound back on");
         }
     }
@@ -1875,7 +1900,7 @@ impl App {
                         ui.label(tr("FM-1"));
                         ui.spacing_mut().slider_width = 220.0;
                         let mut m = guitar::MIX.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                        let r = ui.add(egui::Slider::new(&mut m, 0.0..=100.0).show_value(false))
+                        let r = ui.add(crate::proslider::ProSlider::new(&mut m, 0.0..=100.0).show_value(false))
                             .on_hover_text(tr("Mix: all the way right, the guitars only (the FM-1's plain sound muted here); left, the FM-1 plain; between, a blend. The FM-1's own speaker still plays: plug headphones into the FM-1 to quiet it, and listen on this computer."));
                         if r.changed() {
                             guitar::MIX.store(m.round() as u32, std::sync::atomic::Ordering::Relaxed);
@@ -1965,12 +1990,13 @@ impl App {
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("The guitar changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
+                self.own_sound_slider(ui);
                 ui.spacing_mut().slider_width = 70.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, i: usize, name: &str, tip: &str| {
                     let a = &guitar::SLIDERS[k][i];
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(egui::Slider::new(&mut v, 0.0..=if i == 4 { 150.0 } else { 100.0 }).text(name).max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, 0.0..=if i == 4 { 150.0 } else { 100.0 }).text(name).max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -2022,12 +2048,13 @@ impl App {
                     }
                     ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                         .on_hover_text(tr("The chorus is the plain sound and the sweeping copy together. If the FM-1's own output is heard too, turn Dry down to 0 (the FM-1 brings the plain sound)."));
+                    self.own_sound_slider(ui);
                 });
                 ui.spacing_mut().slider_width = 70.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -2063,11 +2090,12 @@ impl App {
             ui.vertical(|ui| {
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("Melancholy changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
+                self.own_sound_slider(ui);
                 ui.spacing_mut().slider_width = 50.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(egui::Slider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -2346,7 +2374,7 @@ impl App {
                         ui.allocate_ui_with_layout(egui::vec2(64.0, 200.0), egui::Layout::top_down(egui::Align::Center), |ui| {
                             let a = &brass::KNOBS[i];
                             let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                            let r = ui.add_sized([30.0, 150.0], egui::Slider::new(&mut v, 0.0..=100.0).vertical().show_value(false)).on_hover_text(tr(brass::TIPS[i]));
+                            let r = ui.add_sized([30.0, 150.0], crate::proslider::ProSlider::new(&mut v, 0.0..=100.0).vertical().show_value(false)).on_hover_text(tr(brass::TIPS[i]));
                             if r.changed() {
                                 a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                             }
@@ -2413,12 +2441,12 @@ impl App {
                 self.shimmer_view = false;
             }
         ui.end_row();
-            if ui.selectable_label(self.tape.is_some(), tr("Floyd"))
-                .on_hover_text(tr("Floyd: a 1960s British tape echo, inspired by the WEM Copicat (Charlie Watkins) and Knightsnare's Knightcat. Three playback heads, Swell for repeats that sing, Speed, and the tape's Wear. Any firmware: it plays on this computer's sound."))
+            if ui.selectable_label(self.tape.is_some(), tr("Wright"))
+                .on_hover_text(tr("Wright: a 1960s British tape echo, inspired by the WEM Copicat (Charlie Watkins) and Knightsnare's Knightcat. Three playback heads, Swell for repeats that sing, Speed, and the tape's Wear. Any firmware: it plays on this computer's sound."))
                 .clicked() {
                 self.toggle_tape();
             }
-            if self.tape.is_some() && ui.button(tr("Heads")).on_hover_text(tr("Floyd's heads and sliders")).clicked() {
+            if self.tape.is_some() && ui.button(tr("Heads")).on_hover_text(tr("Wright's heads and sliders")).clicked() {
                 self.tape_view = true;
                 self.tube_view = false;
                 self.studio_view = false;
@@ -2436,12 +2464,12 @@ impl App {
                 self.studio_view = false;
             }
         ui.end_row();
-            if ui.selectable_label(self.studio.is_some(), tr("Studio"))
-                .on_hover_text(tr("Studio: the FM-1's sound through a 1960s London studio, inspired by the Waves Abbey Road Collection. A tube tape machine, a tube compressor, then the echo chamber fed by a tape echo. Any firmware: it plays on this computer's sound."))
+            if ui.selectable_label(self.studio.is_some(), tr("Abbey"))
+                .on_hover_text(tr("Abbey: the FM-1's sound through a 1960s London studio, inspired by the Waves Abbey Road Collection. A tube tape machine, a tube compressor, then the echo chamber fed by a tape echo. Any firmware: it plays on this computer's sound."))
                 .clicked() {
                 self.toggle_studio();
             }
-            if self.studio.is_some() && ui.button(tr("Desk")).on_hover_text(tr("Studio's sliders: Tape, Compress, Chamber, Echo, Level")).clicked() {
+            if self.studio.is_some() && ui.button(tr("Desk")).on_hover_text(tr("Abbey's sliders: Tape, Compress, Chamber, Echo, Level")).clicked() {
                 self.studio_view = true;
                 self.tube_view = false;
                 self.double_view = false;
@@ -2524,7 +2552,7 @@ impl App {
     /// Floyd (tapeecho.rs) on or off: the button.
     fn toggle_tape(&mut self) {
         if self.tape.take().is_some() {
-            self.sh_say(tr("Floyd off").into(), "Floyd off");
+            self.sh_say(tr("Wright off").into(), "Wright off");
         } else {
             match tapeecho::TapeEcho::start() {
                 Ok(m) => {
@@ -2536,7 +2564,7 @@ impl App {
                     self.shimmer_view = false;
                     self.leslie_view = false;
                     self.melancholy_view = false;
-                    self.sh_say(tr("Floyd on: the FM-1 through a 1960s tape echo").into(), "Floyd on");
+                    self.sh_say(tr("Wright on: the FM-1 through a 1960s tape echo").into(), "Wright on");
                 }
                 Err(why) => self.sh_say(tr(why).into(), why),
             }
@@ -2546,7 +2574,7 @@ impl App {
     /// Studio (studio.rs) on or off: the button.
     fn toggle_studio(&mut self) {
         if self.studio.take().is_some() {
-            self.sh_say(tr("Studio off").into(), "Studio off");
+            self.sh_say(tr("Abbey off").into(), "Abbey off");
         } else {
             match studio::Studio::start() {
                 Ok(m) => {
@@ -2557,7 +2585,7 @@ impl App {
                     self.shimmer_view = false;
                     self.leslie_view = false;
                     self.melancholy_view = false;
-                    self.sh_say(tr("Studio on: the FM-1 through a 1960s London studio").into(), "Studio on");
+                    self.sh_say(tr("Abbey on: the FM-1 through a 1960s London studio").into(), "Abbey on");
                 }
                 Err(why) => self.sh_say(tr(why).into(), why),
             }
@@ -4460,7 +4488,7 @@ impl App {
                 }
                 let any_fx = self.double.is_some() || self.shimmer.is_some() || self.leslie.is_some() || self.tape.is_some() || self.sieve.is_some() || self.studio.is_some() || self.tube.is_some() || self.melancholy.is_some() || self.juno.is_some() || self.guitar.is_some();
                 if Self::toggle(ui, self.effects_open || any_fx, if any_fx { format!("{} ●", tr("Studio Effects")) } else { tr("Studio Effects").to_string() })
-                    .on_hover_text(tr("Studio Effects: Double, Shimmer, Leslie, Floyd, Sieve, Studio, Tube and Juno Chorus, in a drawer over the screen (a dot while one is on). Any firmware: they play the FM-1's sound on this computer."))
+                    .on_hover_text(tr("Studio Effects: Double, Shimmer, Leslie, Wright, Sieve, Abbey, Tube and Juno Chorus, in a drawer over the screen (a dot while one is on). Any firmware: they play the FM-1's sound on this computer."))
                     .clicked() {
                     self.effects_open = !self.effects_open;
                 }
@@ -4500,7 +4528,7 @@ impl App {
                     let meter = (voicefx::METER.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0).min(1.0);
                     ui.add(egui::ProgressBar::new(meter).desired_width(40.0)).on_hover_text(tr("How loud your voice is coming out"));
                     ui.spacing_mut().slider_width = 70.0;
-                    let r = ui.add(egui::Slider::new(&mut lv, 0.0..=150.0).suffix("%").max_decimals(0)).on_hover_text(tr("How loud your voice is"));
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut lv, 0.0..=150.0).suffix("%").max_decimals(0)).on_hover_text(tr("How loud your voice is"));
                     if r.changed() {
                         voicefx::LEVEL.store(lv.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -4519,7 +4547,7 @@ impl App {
                         let cur = lookout::TUNING.load(Relaxed) as usize;
                         let mut t = cur;
                         ui.label(egui::RichText::new(trf("Tuning: {}", &[&tr(lookout::SHORT[t])])).size(13.0).color(Color32::from_gray(150)));
-                        ui.add(egui::Slider::new(&mut t, 0..=lookout::TUNINGS.len() - 1).show_value(false))
+                        ui.add(crate::proslider::ProSlider::new(&mut t, 0..=lookout::TUNINGS.len() - 1).show_value(false))
                             .on_hover_text(tr(lookout::TUNINGS[t]));
                         if t != cur {
                             lookout::TUNING.store(t as u8, Relaxed);
@@ -4533,7 +4561,7 @@ impl App {
                         let a4 = lookout::A4.load(Relaxed);
                         let mut ci = lookout::CONCERT.iter().position(|&c| c == a4).unwrap_or(3);
                         ui.label(egui::RichText::new(format!("A = {} Hz", lookout::CONCERT[ci])).size(13.0).color(Color32::from_gray(150)));
-                        ui.add(egui::Slider::new(&mut ci, 0..=lookout::CONCERT.len() - 1).show_value(false));
+                        ui.add(crate::proslider::ProSlider::new(&mut ci, 0..=lookout::CONCERT.len() - 1).show_value(false));
                         if lookout::CONCERT[ci] != a4 {
                             lookout::A4.store(lookout::CONCERT[ci], Relaxed);
                             self.store();
@@ -5283,7 +5311,7 @@ impl App {
 
     /// The spyglass's top line: the Mellotron's or a tuning's when on, else the FM-1's sound; "+ Double" when on.
     fn glass_sound(&self, shared: &Mutex<Shared>) -> Option<String> {
-        lookout::header(mellotron::label().or_else(lookout::label).or_else(|| shared.lock().unwrap().sound.clone().map(|s| format!("FM-1 \u{00B7} {s}"))).map(|s| if double::is_on() { format!("{s} + Double") } else { s }).map(|s| if shimmer::is_on() { format!("{s} + Shimmer") } else { s }).map(|s| if leslie::is_on() { format!("{s} + Leslie") } else { s }).map(|s| if melancholy::is_on() { format!("{s} + Melancholy") } else { s }).map(|s| if juno::is_on() { format!("{s} + {}", juno::label()) } else { s }).map(|s| if studio::is_on() { format!("{s} + Studio") } else { s }).map(|s| if tapeecho::is_on() { format!("{s} + Floyd") } else { s }).map(|s| if sieve::is_on() { format!("{s} + Sieve") } else { s }).map(|s| match guitar::label() { Some(g) => format!("{s} + {g}"), None => s }))
+        lookout::header(mellotron::label().or_else(lookout::label).or_else(|| shared.lock().unwrap().sound.clone().map(|s| format!("FM-1 \u{00B7} {s}"))).map(|s| if double::is_on() { format!("{s} + Double") } else { s }).map(|s| if shimmer::is_on() { format!("{s} + Shimmer") } else { s }).map(|s| if leslie::is_on() { format!("{s} + Leslie") } else { s }).map(|s| if melancholy::is_on() { format!("{s} + Melancholy") } else { s }).map(|s| if juno::is_on() { format!("{s} + {}", juno::label()) } else { s }).map(|s| if studio::is_on() { format!("{s} + Abbey") } else { s }).map(|s| if tapeecho::is_on() { format!("{s} + Wright") } else { s }).map(|s| if sieve::is_on() { format!("{s} + Sieve") } else { s }).map(|s| match guitar::label() { Some(g) => format!("{s} + {g}"), None => s }))
     }
 
     /// The real FM-1's controls beside its screen: left MASTER SELECT / PRESETS ALGORITHM, then OCT- OCT+; right KNOB 1 2 /
@@ -5439,7 +5467,7 @@ fn float_ui(ctx: &egui::Context, float: &Mutex<Float>, played: &Mutex<keys::Play
         f.at = at;
         f.dirty = true;
     }
-    let sound = lookout::header(mellotron::label().or_else(lookout::label).or_else(|| shared.lock().unwrap().sound.clone().map(|s| format!("FM-1 \u{00B7} {s}"))).map(|s| if double::is_on() { format!("{s} + Double") } else { s }).map(|s| if shimmer::is_on() { format!("{s} + Shimmer") } else { s }).map(|s| if leslie::is_on() { format!("{s} + Leslie") } else { s }).map(|s| if melancholy::is_on() { format!("{s} + Melancholy") } else { s }).map(|s| if juno::is_on() { format!("{s} + {}", juno::label()) } else { s }).map(|s| if studio::is_on() { format!("{s} + Studio") } else { s }).map(|s| if tapeecho::is_on() { format!("{s} + Floyd") } else { s }).map(|s| if sieve::is_on() { format!("{s} + Sieve") } else { s }).map(|s| match guitar::label() { Some(g) => format!("{s} + {g}"), None => s }));
+    let sound = lookout::header(mellotron::label().or_else(lookout::label).or_else(|| shared.lock().unwrap().sound.clone().map(|s| format!("FM-1 \u{00B7} {s}"))).map(|s| if double::is_on() { format!("{s} + Double") } else { s }).map(|s| if shimmer::is_on() { format!("{s} + Shimmer") } else { s }).map(|s| if leslie::is_on() { format!("{s} + Leslie") } else { s }).map(|s| if melancholy::is_on() { format!("{s} + Melancholy") } else { s }).map(|s| if juno::is_on() { format!("{s} + {}", juno::label()) } else { s }).map(|s| if studio::is_on() { format!("{s} + Abbey") } else { s }).map(|s| if tapeecho::is_on() { format!("{s} + Wright") } else { s }).map(|s| if sieve::is_on() { format!("{s} + Sieve") } else { s }).map(|s| match guitar::label() { Some(g) => format!("{s} + {g}"), None => s }));
     egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
         let area = ui.max_rect();
         let (c, d) = (area.center(), f.size);

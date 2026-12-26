@@ -640,12 +640,12 @@ impl Chords {
             for (i, n) in ["Drums", "Base", "Piano"].iter().enumerate() {
                 let mut v = self.band.volume(i);
                 ui.label(egui::RichText::new(*n).size(13.0));
-                if ui.add(egui::Slider::new(&mut v, 0..=127).show_value(false)).changed() { self.band.set_volume(i, v); }
+                if ui.add(crate::proslider::ProSlider::new(&mut v, 0..=127).show_value(false)).changed() { self.band.set_volume(i, v); }
             }
         });
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("FM-1 timing").size(13.0)).on_hover_text("If the FM-1's chords sound early or late against the drums, move this");
-            ui.add(egui::Slider::new(&mut self.band_delay, -150..=150).suffix(" ms"));
+            ui.add(crate::proslider::ProSlider::new(&mut self.band_delay, -150..=150).suffix(" ms"));
         });
         if self.band_style == 8 {
             ui.label(egui::RichText::new("My groove: click a step to add a hit, again for an accent, again to clear").size(13.0).color(Color32::from_gray(170)));

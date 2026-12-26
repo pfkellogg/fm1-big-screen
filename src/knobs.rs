@@ -128,6 +128,10 @@ pub fn real_turn(m: &[u8]) -> Option<(usize, i32)> {
 }
 
 /// The v2 panel: where the real MASTER knob is, `F0 7D 'B' 'S' 0A <value (14)> F7` (0..1023).
+/// How far the real MASTER knob has to move (0..1023) before it takes over from the app again: SLOOP's own margin
+/// (felucca.c, 24), so the app lets go when the FM-1 does.
+pub const POT_MOVE: i32 = 24;
+
 pub fn real_master(m: &[u8]) -> Option<u16> {
     if m.len() != 8 || m[..5] != [0xF0, 0x7D, b'B', b'S', 0x0A] || m[7] != 0xF7 {
         return None;
@@ -150,6 +154,12 @@ pub struct Knobs {
     angle: [f32; 8],
     pub master: f32,
     master_sent: Option<(u16, Instant)>,
+    /// Where the real MASTER knob is (the v2 panel reports it about three times a second).
+    pot: Option<u16>,
+    /// The app set MASTER: the FM-1 keeps that until its real knob moves (by more than POT_MOVE), so the knob's place
+    /// is not followed till then. `held_at`: the real knob's place when it was set (None: not reported yet).
+    hold: bool,
+    held_at: Option<u16>,
     /// The knob a Contour Shuttle turns (shuttle.rs): ringed in yellow, so it's easy to see which.
     pub shuttle: Option<usize>,
     /// What each knob does now and its value, from a firmware that sends them (the v2 panel's 08).
@@ -158,7 +168,7 @@ pub struct Knobs {
 
 impl Default for Knobs {
     fn default() -> Self {
-        Knobs { left: [0.0; 8], angle: [0.0; 8], master: 512.0, master_sent: None, shuttle: None, labels: Default::default() }
+        Knobs { left: [0.0; 8], angle: [0.0; 8], master: 512.0, master_sent: None, pot: None, hold: false, held_at: None, shuttle: None, labels: Default::default() }
     }
 }
 
@@ -171,9 +181,31 @@ impl Knobs {
     }
     /// The real MASTER knob moved (the v2 panel): drawn there, nothing sent back.
     pub fn follow_master(&mut self, v: u16) {
+        self.pot = Some(v);
+        if self.hold {
+            match self.held_at {
+                None => { self.held_at = Some(v); return; }
+                Some(p) if (v as i32 - p as i32).abs() <= POT_MOVE => return,   // (the knob's wobble: still the app's)
+                _ => { self.hold = false; self.held_at = None; }               // turned by hand: it takes over
+            }
+        }
         self.master = v as f32;
         self.angle[MASTER] = (self.master / 1023.0 - 0.5) * 270f32.to_radians();
         self.master_sent = Some((v, Instant::now()));
+    }
+
+    /// MASTER set from here (the big knob, the Shuttle, a slider, Mute FM-1): the real knob's place isn't followed
+    /// until the real knob is turned.
+    pub fn hold_master(&mut self) {
+        self.hold = true;
+        self.held_at = self.pot;
+    }
+    /// MASTER set from here to `v` (0..1023): drawn there and held (send `master(v)` to the FM-1).
+    pub fn set_master(&mut self, v: u16) {
+        self.master = v.min(1023) as f32;
+        self.angle[MASTER] = (self.master / 1023.0 - 0.5) * 270f32.to_radians();
+        self.master_sent = Some((v.min(1023), Instant::now()));
+        self.hold_master();
     }
 
     /// `clicks` of knob `i` from elsewhere (the Shuttle): the message for the FM-1, and the knob drawn turned.
@@ -183,6 +215,7 @@ impl Knobs {
             self.angle[i] = (self.master / 1023.0 - 0.5) * 270f32.to_radians();
             let v = self.master.round() as u16;
             self.master_sent = Some((v, Instant::now()));
+            self.hold_master();
             master(v)
         } else {
             self.angle[i] += clicks as f32 * 18f32.to_radians();
@@ -240,6 +273,7 @@ fn knob(ui: &mut egui::Ui, k: &mut Knobs, i: usize, c: Pos2, r: f32, cell: f32, 
             if due && (d != 0.0 || k.master_sent.is_some_and(|(s, _)| s != v)) {
                 send(&master(v));
                 k.master_sent = Some((v, Instant::now()));
+                k.hold_master();
             }
             k.angle[i] = (k.master / 1023.0 - 0.5) * 270f32.to_radians();
         } else if d != 0.0 {
@@ -556,5 +590,14 @@ mod tests {
         assert_eq!(knob_label(&m), None); // (a wrong length)
         assert_eq!(real_turn(&[0xF0, 0x7D, b'B', b'S', 9, 5, 125, 0xF7]), Some((5, -3)));
         assert_eq!(real_master(&[0xF0, 0x7D, b'B', b'S', 0x0A, 127, 7, 0xF7]), Some(1023));
+        // set from the app, the real knob wobbling stays the app's; turned by hand, the knob takes over
+        let mut k = Knobs::default();
+        k.follow_master(787);
+        k.set_master(0);
+        k.follow_master(788);
+        k.follow_master(787);
+        assert_eq!(k.master, 0.0);
+        k.follow_master(700);
+        assert_eq!(k.master, 700.0);
     }
 }

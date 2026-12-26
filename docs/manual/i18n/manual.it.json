@@ -3,7 +3,7 @@
   "lang": "it",
   "title": "FM-1 Big Screen",
   "subtitle": "Manuale d'uso",
-  "version": "1.4.11",
+  "version": "1.4.13",
   "date": "2026-12-25",
   "by": "di Patrick F. Kellogg · aikellogg.com",
   "platforms": "Per Mac, Windows e Linux",
@@ -65,7 +65,7 @@
      "name": "Collegare via Bluetooth (Mac)",
      "ui": null,
      "where": "Automatico, dopo una configurazione una tantum in Configurazione MIDI Audio",
-     "text": "Sull'FM-1 attiva il Bluetooth MIDI (tieni premuto HOME e premi GLO). Sul Mac apri Configurazione MIDI Audio, Finestra, Mostra Studio MIDI, fai clic su Bluetooth e poi su Connetti accanto all'FM-1. Da quel momento l'app lo trova da sola. L'USB ha la precedenza ogni volta che il cavo è collegato."
+     "text": "Sull'FM-1 attiva il Bluetooth MIDI (tieni premuto HOME e premi GLO). Sul Mac apri Configurazione MIDI Audio, Finestra, Mostra Abbey MIDI, fai clic su Bluetooth e poi su Connetti accanto all'FM-1. Da quel momento l'app lo trova da sola. L'USB ha la precedenza ogni volta che il cavo è collegato."
     },
     {
      "name": "Nome del firmware",
@@ -319,7 +319,7 @@
      "name": "I programmi musicali suonano l'FM-1",
      "ui": null,
      "where": "Nel tuo programma musicale (DAW)",
-     "text": "Ableton Live, FL Studio o GarageBand possono inviare ogni parte alla sua traccia dell'FM-1 via USB: su SLOOP, i canali 1, 2 e 3 sono le tracce 1, 2 e 3, e il canale 10 è la batteria."
+     "text": "Ableton Live, FL Abbey o GarageBand possono inviare ogni parte alla sua traccia dell'FM-1 via USB: su SLOOP, i canali 1, 2 e 3 sono le tracce 1, 2 e 3, e il canale 10 è la batteria."
     }
    ]
   },
@@ -458,9 +458,9 @@
      "text": "L'altoparlante rotante del suono d'organo degli anni '60. Passa da Slow a Fast e senti che accelera. Premere di nuovo O alterna Slow e Fast. Cursori: Drive, Level, Width."
     },
     {
-     "name": "Floyd",
-     "ui": "Floyd",
-     "where": "Studio Effects › {{Floyd}}; {{Heads}}",
+     "name": "Wright",
+     "ui": "Wright",
+     "where": "Studio Effects › {{Wright}}; {{Heads}}",
      "text": "Un eco a nastro britannico degli anni '60. Tre testine di lettura, S, M e L, ognuna un eco. Swell fa cantare le ripetizioni; Speed, Wear, Echo e Level le modellano."
     },
     {
@@ -470,9 +470,9 @@
      "text": "Un gate spettrale: passa solo la parte forte del suono, il soffio e il silenzio nel mezzo spariscono. Auto, Tilt, Sharp, Attack, Release, Freeze e Delta."
     },
     {
-     "name": "Studio",
-     "ui": "Studio",
-     "where": "Studio Effects › {{Studio}}; {{Desk}}",
+     "name": "Abbey",
+     "ui": "Abbey",
+     "where": "Studio Effects › {{Abbey}}; {{Desk}}",
      "text": "Il suono di uno studio di Londra degli anni '60: nastro caldo, un lento compressore a valvole, una camera d'eco in pietra e un eco a nastro. Cursori: Tape, Compress, Chamber, Echo, Level."
     },
     {

@@ -50,6 +50,15 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.13: Abbey and Wright, a slider for the FM-1's own sound, new-look sliders
+
+- **Studio is now Abbey, and Floyd is now Wright** (after Richard Wright). Same sounds, new names, in every language.
+- **FM-1's own sound:** wherever the app says *Best: hear only this computer* (Leslie, Tube, Abbey, Guitars, Juno
+  Chorus, Melancholy), a slider beside it turns the FM-1's own speaker and headphones down. If this computer goes
+  quiet too, set USB AUDIO to FULL on the FM-1 (SLOOP: hold HOME, SELECT to AUDIO, KNOB 2 to FULL). The real MASTER
+  knob takes over again as soon as you turn it.
+- **Every slider has a studio look:** a slim rail that fills in amber up to the value, and a fader cap.
+
 ### New in 1.4.12: the user manual, in 8 languages
 
 - **The manual:** all 130 functions of FM-1 Big Screen, numbered, in a large-type PDF in English, Spanish, Portuguese, French, German, Italian, Japanese and Russian, with a 12-minute video that walks through it live: [aikellogg.com/manual](https://aikellogg.com/manual/). Its source is in [docs/manual](docs/manual) (`python3 make_pdf.py`).
@@ -154,11 +163,11 @@ This is a first pass: improvements and refinements to come. Watch it: [English](
 
 Press **OCT-** or **OCT+** (on the FM-1, or on the app's Lights strip) and the keyboard plugged into this computer (a Keystation, say) moves by the same octave, the way the FM-1's own keys do. Both together: back to normal. A note you're holding lets go where it was played, even if you change the octave meanwhile. A keyboard set to play an app sound isn't moved. Clicks in the app are counted exactly; a press on the FM-1 itself is followed by its lights (one octave up or down).
 
-### New in 1.3.73: Floyd, a tape echo (a Merry Christmas gift)
+### New in 1.3.73: Floyd (now Wright), a tape echo (a Merry Christmas gift)
 
 **Floyd** (the **Floyd** button in the bar), a 1960s British tape echo inspired by the WEM Copicat (Charlie Watkins's machine) and by Knightcat, the tape echo plugin by Jonathan Knightsnare. Floyd is our own code, written from how the machine works. A loop of tape runs past three playback heads, **S**, **M** and **L** (short, medium and long): each head you turn on is an echo. **Swell** sends the heads back round, darker each time, until the tape sings by itself (it never runs away). **Speed** runs the tape from half to double (the pitch slides while it moves), **Wear** adds wow, flutter and hiss, then **Echo** and **Level**. **Heads** shows the controls. Any firmware: it plays the FM-1's USB sound on this computer. Tip: hear only this computer. Merry Christmas, and happy holidays!
 
-### New in 1.3.72: Studio, Studio Orchestra (with Eleanor Rigby Strings) and Studio Brass
+### New in 1.3.72: Studio (now Abbey), Studio Orchestra (with Eleanor Rigby Strings) and Studio Brass
 
 **Studio** (the **Studio** button in the bar), inspired by the Waves Abbey Road Collection: the FM-1's sound through a 1960s London studio, with any firmware. **Tape** (warm tube tape: fuller lows, a softer top), **Compress** (a slow tube compressor that evens out loud and quiet notes), **Chamber** (a bright stone echo room), **Echo** (a tape echo blooming into the room) and **Level**. **Desk** shows the sliders. Tip: hear only this computer.
 

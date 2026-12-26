@@ -3,7 +3,7 @@
   "lang": "en",
   "title": "FM-1 Big Screen",
   "subtitle": "User Manual",
-  "version": "1.4.11",
+  "version": "1.4.13",
   "date": "2026-12-25",
   "by": "by Patrick F. Kellogg · aikellogg.com",
   "platforms": "For Mac, Windows and Linux",
@@ -65,7 +65,7 @@
      "name": "Connect over Bluetooth (Mac)",
      "ui": null,
      "where": "Automatic, after a one-time setup in Audio MIDI Setup",
-     "text": "On the FM-1, turn Bluetooth MIDI on (hold HOME and press GLO). On the Mac, open Audio MIDI Setup, Window, Show MIDI Studio, click Bluetooth and Connect next to the FM-1. The app then finds it by itself. USB comes first whenever the cable is plugged in."
+     "text": "On the FM-1, turn Bluetooth MIDI on (hold HOME and press GLO). On the Mac, open Audio MIDI Setup, Window, Show MIDI Abbey, click Bluetooth and Connect next to the FM-1. The app then finds it by itself. USB comes first whenever the cable is plugged in."
     },
     {
      "name": "Firmware name",
@@ -319,7 +319,7 @@
      "name": "Music programs play the FM-1",
      "ui": null,
      "where": "In your music program (DAW)",
-     "text": "Ableton Live, FL Studio or GarageBand can send each part to its own FM-1 track over USB: on SLOOP, channels 1, 2 and 3 are tracks 1, 2 and 3, and channel 10 is the drums."
+     "text": "Ableton Live, FL Abbey or GarageBand can send each part to its own FM-1 track over USB: on SLOOP, channels 1, 2 and 3 are tracks 1, 2 and 3, and channel 10 is the drums."
     }
    ]
   },
@@ -458,9 +458,9 @@
      "text": "The spinning speaker of the 1960s organ sound. Switch between Slow and Fast and hear it speed up. Pressing O again flips Slow and Fast. Sliders: Drive, Level, Width."
     },
     {
-     "name": "Floyd",
-     "ui": "Floyd",
-     "where": "Studio Effects › {{Floyd}}; {{Heads}}",
+     "name": "Wright",
+     "ui": "Wright",
+     "where": "Studio Effects › {{Wright}}; {{Heads}}",
      "text": "A 1960s British tape echo. Three playback heads, S, M and L, each an echo. Swell makes the repeats sing; Speed, Wear, Echo and Level shape it."
     },
     {
@@ -470,9 +470,9 @@
      "text": "A spectral gate: only the loud part of the sound passes, the hiss and quiet in-between go. Auto, Tilt, Sharp, Attack, Release, Freeze and Delta."
     },
     {
-     "name": "Studio",
-     "ui": "Studio",
-     "where": "Studio Effects › {{Studio}}; {{Desk}}",
+     "name": "Abbey",
+     "ui": "Abbey",
+     "where": "Studio Effects › {{Abbey}}; {{Desk}}",
      "text": "The sound of a 1960s London studio: warm tape, a slow tube compressor, a stone echo chamber and a tape echo. Sliders: Tape, Compress, Chamber, Echo, Level."
     },
     {

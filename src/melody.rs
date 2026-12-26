@@ -242,7 +242,7 @@ impl Melody {
                 ui.horizontal(|ui| {
                     if self.looping.is_some() { if ui.button("■ Stop").clicked() { self.stop(&mut out); } }
                     else if ui.button("▶ Start the loop").clicked() { self.start_loop(&mut out); }
-                    ui.add(egui::Slider::new(&mut self.chord_ms, 1500..=4000).text("ms a chord").show_value(false));
+                    ui.add(crate::proslider::ProSlider::new(&mut self.chord_ms, 1500..=4000).text("ms a chord").show_value(false));
                     if self.lesson == 2 && ui.button("Hear an example").clicked() {
                         // E D C C over the loop
                         let mut seq = Vec::new();
@@ -313,7 +313,7 @@ impl Melody {
                 ui.horizontal(|ui| {
                     if self.looping.is_some() { if ui.button("■ Stop").clicked() { self.stop(&mut out); } }
                     else if ui.button("▶ Start the loop").clicked() { self.start_loop(&mut out); }
-                    ui.add(egui::Slider::new(&mut self.chord_ms, 1500..=4000).text("ms a chord").show_value(false));
+                    ui.add(crate::proslider::ProSlider::new(&mut self.chord_ms, 1500..=4000).text("ms a chord").show_value(false));
                 });
                 if self.looping.is_some() {
                     if let Some(n) = now_note {

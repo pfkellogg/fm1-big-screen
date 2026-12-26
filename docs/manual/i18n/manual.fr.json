@@ -3,7 +3,7 @@
   "lang": "fr",
   "title": "FM-1 Big Screen",
   "subtitle": "Manuel d'utilisation",
-  "version": "1.4.11",
+  "version": "1.4.13",
   "date": "2026-12-25",
   "by": "par Patrick F. Kellogg · aikellogg.com",
   "platforms": "Pour Mac, Windows et Linux",
@@ -319,7 +319,7 @@
      "name": "Les programmes de musique jouent le FM-1",
      "ui": null,
      "where": "Dans votre programme de musique (DAW)",
-     "text": "Ableton Live, FL Studio ou GarageBand peuvent envoyer chaque partie à sa propre piste du FM-1 par USB : sur SLOOP, les canaux 1, 2 et 3 sont les pistes 1, 2 et 3, et le canal 10 est la batterie."
+     "text": "Ableton Live, FL Abbey ou GarageBand peuvent envoyer chaque partie à sa propre piste du FM-1 par USB : sur SLOOP, les canaux 1, 2 et 3 sont les pistes 1, 2 et 3, et le canal 10 est la batterie."
     }
    ]
   },
@@ -458,9 +458,9 @@
      "text": "Le haut-parleur tournant du son d'orgue des années 1960. Passez de Slow à Fast et entendez-le accélérer. Appuyer encore sur O alterne Slow et Fast. Curseurs : Drive, Level, Width."
     },
     {
-     "name": "Floyd",
-     "ui": "Floyd",
-     "where": "Studio Effects › {{Floyd}} ; {{Heads}}",
+     "name": "Wright",
+     "ui": "Wright",
+     "where": "Studio Effects › {{Wright}} ; {{Heads}}",
      "text": "Un écho à bande britannique des années 1960. Trois têtes de lecture, S, M et L, chacune un écho. Swell fait chanter les répétitions ; Speed, Wear, Echo et Level les façonnent."
     },
     {
@@ -470,9 +470,9 @@
      "text": "Une porte spectrale : seule la partie forte du son passe, le souffle et le calme entre les deux disparaissent. Auto, Tilt, Sharp, Attack, Release, Freeze et Delta."
     },
     {
-     "name": "Studio",
-     "ui": "Studio",
-     "where": "Studio Effects › {{Studio}} ; {{Desk}}",
+     "name": "Abbey",
+     "ui": "Abbey",
+     "where": "Studio Effects › {{Abbey}} ; {{Desk}}",
      "text": "Le son d'un studio londonien des années 1960 : bande chaude, compresseur à lampes lent, chambre d'écho en pierre et écho à bande. Curseurs : Tape, Compress, Chamber, Echo, Level."
     },
     {

@@ -3,7 +3,7 @@
   "lang": "pt",
   "title": "FM-1 Big Screen",
   "subtitle": "Manual do Usuário",
-  "version": "1.4.11",
+  "version": "1.4.13",
   "date": "2026-12-25",
   "by": "por Patrick F. Kellogg · aikellogg.com",
   "platforms": "Para Mac, Windows e Linux",
@@ -319,7 +319,7 @@
      "name": "Programas de música tocam o FM-1",
      "ui": null,
      "where": "No seu programa de música (DAW)",
-     "text": "Ableton Live, FL Studio ou GarageBand podem enviar cada parte para a sua própria faixa do FM-1 pelo USB: no SLOOP, os canais 1, 2 e 3 são as faixas 1, 2 e 3, e o canal 10 é a bateria."
+     "text": "Ableton Live, FL Abbey ou GarageBand podem enviar cada parte para a sua própria faixa do FM-1 pelo USB: no SLOOP, os canais 1, 2 e 3 são as faixas 1, 2 e 3, e o canal 10 é a bateria."
     }
    ]
   },
@@ -458,9 +458,9 @@
      "text": "A caixa giratória do som de órgão dos anos 1960. Alterne entre Slow (lento) e Fast (rápido) e ouça a velocidade subir. Apertar O de novo alterna entre Slow e Fast. Controles: Drive, Level (nível), Width (largura)."
     },
     {
-     "name": "Floyd",
-     "ui": "Floyd",
-     "where": "Studio Effects › {{Floyd}}; {{Heads}}",
+     "name": "Wright",
+     "ui": "Wright",
+     "where": "Studio Effects › {{Wright}}; {{Heads}}",
      "text": "Um eco de fita britânico dos anos 1960. Três cabeças de reprodução, S, M e L, cada uma é um eco. Swell faz as repetições cantarem; Speed (velocidade), Wear (desgaste), Echo (eco) e Level (nível) dão a forma."
     },
     {
@@ -470,9 +470,9 @@
      "text": "Um gate espectral: só a parte forte do som passa, o chiado e o silêncio entre as notas somem. Auto, Tilt, Sharp, Attack, Release, Freeze e Delta."
     },
     {
-     "name": "Studio",
-     "ui": "Studio",
-     "where": "Studio Effects › {{Studio}}; {{Desk}}",
+     "name": "Abbey",
+     "ui": "Abbey",
+     "where": "Studio Effects › {{Abbey}}; {{Desk}}",
      "text": "O som de um estúdio de Londres dos anos 1960: fita quente, um compressor de válvula lento, uma câmara de eco de pedra e um eco de fita. Controles: Tape (fita), Compress, Chamber (câmara), Echo (eco), Level (nível)."
     },
     {

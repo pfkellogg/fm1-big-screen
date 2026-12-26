@@ -3,7 +3,7 @@
   "lang": "de",
   "title": "FM-1 Big Screen",
   "subtitle": "Benutzerhandbuch",
-  "version": "1.4.11",
+  "version": "1.4.13",
   "date": "2026-12-25",
   "by": "von Patrick F. Kellogg · aikellogg.com",
   "platforms": "Für Mac, Windows und Linux",
@@ -65,7 +65,7 @@
      "name": "Über Bluetooth verbinden (Mac)",
      "ui": null,
      "where": "Automatisch, nach einer einmaligen Einrichtung im Audio-MIDI-Setup",
-     "text": "Schalte am FM-1 Bluetooth MIDI ein (halte HOME gedrückt und drücke GLO). Öffne am Mac das Audio-MIDI-Setup, dann Fenster, MIDI-Studio einblenden, klicke auf Bluetooth und neben dem FM-1 auf Verbinden. Danach findet die App ihn von selbst. USB hat immer Vorrang, solange das Kabel angeschlossen ist."
+     "text": "Schalte am FM-1 Bluetooth MIDI ein (halte HOME gedrückt und drücke GLO). Öffne am Mac das Audio-MIDI-Setup, dann Fenster, MIDI-Abbey einblenden, klicke auf Bluetooth und neben dem FM-1 auf Verbinden. Danach findet die App ihn von selbst. USB hat immer Vorrang, solange das Kabel angeschlossen ist."
     },
     {
      "name": "Firmware-Name",
@@ -319,7 +319,7 @@
      "name": "Musikprogramme spielen den FM-1",
      "ui": null,
      "where": "In deinem Musikprogramm (DAW)",
-     "text": "Ableton Live, FL Studio oder GarageBand können jede Spur über USB an einen eigenen FM-1-Track senden: Bei SLOOP sind die Kanäle 1, 2 und 3 die Tracks 1, 2 und 3, und Kanal 10 sind die Drums."
+     "text": "Ableton Live, FL Abbey oder GarageBand können jede Spur über USB an einen eigenen FM-1-Track senden: Bei SLOOP sind die Kanäle 1, 2 und 3 die Tracks 1, 2 und 3, und Kanal 10 sind die Drums."
     }
    ]
   },
@@ -458,9 +458,9 @@
      "text": "Der drehende Lautsprecher des Orgelklangs der 1960er. Schalte zwischen Slow und Fast um und höre, wie er schneller wird. Noch einmal O drücken wechselt zwischen Slow und Fast. Regler: Drive, Level, Width."
     },
     {
-     "name": "Floyd",
-     "ui": "Floyd",
-     "where": "Studio Effects › {{Floyd}}; {{Heads}}",
+     "name": "Wright",
+     "ui": "Wright",
+     "where": "Studio Effects › {{Wright}}; {{Heads}}",
      "text": "Ein britisches Bandecho der 1960er. Drei Wiedergabeköpfe, S, M und L, jeder ein Echo. Swell lässt die Wiederholungen singen. Speed, Wear, Echo und Level formen es."
     },
     {
@@ -470,9 +470,9 @@
      "text": "Ein spektrales Gate: Nur der laute Teil des Klangs geht durch, das Rauschen und die leisen Stellen dazwischen verschwinden. Auto, Tilt, Sharp, Attack, Release, Freeze und Delta."
     },
     {
-     "name": "Studio",
-     "ui": "Studio",
-     "where": "Studio Effects › {{Studio}}; {{Desk}}",
+     "name": "Abbey",
+     "ui": "Abbey",
+     "where": "Studio Effects › {{Abbey}}; {{Desk}}",
      "text": "Der Klang eines Londoner Studios der 1960er: warmes Band, ein langsamer Röhrenkompressor, eine Echokammer aus Stein und ein Bandecho. Regler: Tape, Compress, Chamber, Echo, Level."
     },
     {
