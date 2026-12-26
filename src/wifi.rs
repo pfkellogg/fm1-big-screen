@@ -431,6 +431,9 @@ pub struct Sender {
     /// the link's socket, swapped for a fresh one when the FM-1 stops answering the old one (seen 2026-12-26: every
     /// ~50 s the FM-1 went silent to a socket while a new one was answered at once)
     sock: Arc<RwLock<Arc<UdpSocket>>>,
+    /// releases sent lately (note offs, sustain up): sent again on a fresh socket, as the FM-1 may have missed them
+    /// while it was quiet (a note left sounding, the user heard one 2026-12-26)
+    released: Arc<Mutex<Vec<(Instant, Vec<u8>)>>>,
     /// when the app first sent something not yet answered by anything from the FM-1 (None: all answered)
     waiting: Arc<Mutex<Option<Instant>>>,
 }
@@ -438,7 +441,7 @@ pub struct Sender {
 impl Sender {
     fn new(sock: UdpSocket) -> Option<Sender> {
         sock.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
-        Some(Sender { sock: Arc::new(RwLock::new(Arc::new(sock))), waiting: Arc::default() })
+        Some(Sender { sock: Arc::new(RwLock::new(Arc::new(sock))), released: Arc::default(), waiting: Arc::default() })
     }
 
     fn now(&self) -> Arc<UdpSocket> {
@@ -447,6 +450,12 @@ impl Sender {
 
     fn send(&self, m: &[u8]) {
         self.waiting.lock().unwrap().get_or_insert_with(Instant::now);
+        let pedal_up = matches!(m, [s, 64, v, ..] if s & 0xF0 == 0xB0 && *v < 64);
+        if is_release(m) || pedal_up {
+            let mut r = self.released.lock().unwrap();
+            r.retain(|(t, _)| t.elapsed() < Duration::from_secs(8));
+            r.push((Instant::now(), m.to_vec()));
+        }
         let sock = self.now();
         let r = sock.send(m);
         if twice(m) {
@@ -467,7 +476,7 @@ struct Wire {
 
 impl Wire {
     fn run(sender: Sender, mut deliver: impl FnMut(&[u8]) + Send + 'static) -> Option<Wire> {
-        let Sender { sock, waiting } = sender;
+        let Sender { sock, released, waiting } = sender;
         let stop = Arc::new(AtomicBool::new(false));
         let dead = Arc::new(AtomicBool::new(false));
         // the Mac's Wi-Fi kept awake: a byte the FM-1 ignores, every 0.2 s. Left alone it dozes between its own
@@ -491,6 +500,7 @@ impl Wire {
                 let mut refreshed = Instant::now() - Duration::from_secs(1);
                 let opened = Instant::now();
                 let mut probed = Instant::now();
+                let mut swapped = false;   // a fresh socket since the FM-1 last answered (once only: twice unanswered = gone)
                 while !st.load(Ordering::Relaxed) {
                     let now = sock.read().unwrap().clone();
                     let n = match now.recv(&mut buf) {
@@ -504,13 +514,20 @@ impl Wire {
                                 probed = Instant::now();
                                 // first the whole screen asked on this socket; still nothing a second later: a fresh
                                 // socket (the FM-1 answers a new one at once), the app's ports and screen kept
-                                if quiet > Duration::from_millis(3200) {
+                                if quiet > Duration::from_millis(3200) && !swapped {
+                                    swapped = true;
                                     if let Some(f) = UdpSocket::bind("0.0.0.0:0").ok().filter(|f| f.connect(FM1).is_ok()
                                         && f.set_read_timeout(Some(Duration::from_millis(500))).is_ok())
                                     {
                                         if std::env::var_os("FM1_WIFI_LOG").is_some() { eprintln!("wifi: fresh socket (no answer {:?})", quiet); }
                                         *sock.write().unwrap() = Arc::new(f);
                                         *wr.lock().unwrap() = Some(Instant::now());
+                                        let again: Vec<Vec<u8>> = released.lock().unwrap().iter()
+                                            .filter(|(t, _)| t.elapsed() < Duration::from_secs(8)).map(|(_, m)| m.clone()).collect();
+                                        let fresh = sock.read().unwrap().clone();
+                                        for m in again {
+                                            let _ = fresh.send(&m);   // (a release twice is harmless)
+                                        }
                                     }
                                 }
                                 let _ = sock.read().unwrap().send(&crate::fm1base::request(2));   // (always answered, with its hello)
@@ -534,6 +551,7 @@ impl Wire {
                         break;                            // (the FM-1 restarted and forgot this computer: pair again)
                     }
                     *wr.lock().unwrap() = None;       // (the FM-1 is there)
+                    swapped = false;
                     let log = std::env::var_os("FM1_WIFI_LOG").is_some();
                     let got = stream.feed(&buf[..n], &mut |m| {
                         if log { eprintln!("wifi in msg {} B", m.len()); }
