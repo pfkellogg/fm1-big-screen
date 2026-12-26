@@ -648,6 +648,8 @@ struct App {
     dbg: debugui::DebugUi,
     /// The bug button: the debugger in this window, in place of the Big Screen (debugui.rs), till "Back".
     dbg_here: bool,
+    /// The page flip between the Big Screen and the debugger: when it began, and which way (true: to the debugger).
+    flip: Option<(Instant, bool)>,
     /// A Contour ShuttleXpress/ShuttlePRO as a remote (shuttle.rs): the knob it turns (0..7, knobs::NAMES), the
     /// ring's position and when it turns next, its buttons' presses, what it shows big, and if it speaks.
     shuttle: shuttle::Shuttle,
@@ -940,6 +942,7 @@ impl App {
             knobs: knobs::Knobs::default(),
             dbg: debugui::DebugUi::default(),
             dbg_here: false,
+            flip: None,
             shuttle: { let c = ctx.clone(); shuttle::Shuttle::start(move || c.request_repaint()) },
             sh_knob: 2,
             sh_ring: 0,
@@ -3779,8 +3782,8 @@ impl App {
                 (Some("effects"), _) => { self.effects_open = true; self.guitars_open = false; }
                 (Some("guitars"), _) => { self.guitars_open = true; self.effects_open = false; }
                 (Some("close"), _) => { self.guitars_open = false; self.effects_open = false; }
-                (Some("debug"), _) => { self.dbg_here = true; debug::set_on(true, ctx); }
-                (Some("back"), _) => { self.dbg_here = false; debug::set_on(self.dbg.open, ctx); }
+                (Some("debug"), _) => { self.dbg_here = true; self.flip = Some((Instant::now(), true)); debug::set_on(true, ctx); }
+                (Some("back"), _) => { self.dbg_here = false; self.flip = Some((Instant::now(), false)); debug::set_on(self.dbg.open, ctx); }
                 _ => eprintln!("demo: what's {line:?}?"),
             }
         }
@@ -4968,6 +4971,55 @@ fn figure_button(ui: &mut egui::Ui, area: Rect, simple: bool) -> bool {
 }
 
 /// The bug button, under the figure button: the debugger in place of the Big Screen. True when clicked.
+/// The debugger's way back: a button just like the bug button and in its exact place, so the same click goes back.
+fn back_button(ctx: &egui::Context, r: Rect) -> bool {
+    let id = egui::Id::new("dbg_back_button");
+    let resp = egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(r.min).show(ctx, |ui| {
+        let (rr, resp) = ui.allocate_exact_size(r.size(), egui::Sense::click());
+        let p = ui.painter();
+        p.rect_filled(rr, 12.0, if resp.hovered() { Color32::from_rgb(0x36, 0x38, 0x3f) } else { Color32::from_rgb(0x23, 0x25, 0x2a) });
+        p.rect_stroke(rr, 12.0, egui::Stroke::new(1.5_f32, Color32::from_rgb(0xd9, 0xb4, 0x6a)), egui::StrokeKind::Inside);
+        p.text(rr.center() - vec2(0.0, 5.0), Align2::CENTER_CENTER, "◀", FontId::proportional(20.0), Color32::from_rgb(0xf5, 0xd7, 0x6e));
+        p.text(rr.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, tr("Back"), FontId::proportional(10.0), Color32::from_rgb(0xf5, 0xd7, 0x6e));
+        resp.on_hover_text(tr("Back to the Big Screen (Esc too)"))
+    }).inner;
+    resp.clicked()
+}
+
+/// The page flip between the Big Screen and the debugger (0.45 s): a page turns over its left edge (to the debugger)
+/// or its right edge (back), shaded as it turns, the new page showing beside it. None when it's done.
+fn page_flip(ctx: &egui::Context, flip: Option<(Instant, bool)>) -> Option<(Instant, bool)> {
+    let (t0, fwd) = flip?;
+    let t = t0.elapsed().as_secs_f32() / 0.45;
+    if t >= 1.0 { return None; }
+    let w = ctx.screen_rect();
+    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("page_flip")));
+    let e = t * t * (3.0 - 2.0 * t);                        // eased
+    let a = std::f32::consts::PI * e;                        // the page's angle, 0 (flat, covering) .. π (turned away)
+    let (hinge, dir) = if fwd { (w.left(), 1.0) } else { (w.right(), -1.0) };
+    let reach = w.width() * a.cos();                         // + : on its own side, - : turned over to the far side
+    let free = hinge + dir * reach;
+    let lift = 40.0 * a.sin();                               // the near edge grows as it comes towards you
+    let shade = (60.0 + 80.0 * a.sin()) as u8;
+    let col = Color32::from_rgba_unmultiplied(shade, shade, (shade as f32 * 1.05).min(255.0) as u8, (255.0 * (1.0 - e * 0.3)) as u8);
+    let mut m = egui::Mesh::default();
+    let i = m.vertices.len() as u32;
+    m.colored_vertex(egui::pos2(hinge, w.top()), col);
+    m.colored_vertex(egui::pos2(free, w.top() - lift), col);
+    m.colored_vertex(egui::pos2(free, w.bottom() + lift), col);
+    m.colored_vertex(egui::pos2(hinge, w.bottom()), col);
+    m.add_triangle(i, i + 1, i + 2);
+    m.add_triangle(i, i + 2, i + 3);
+    p.add(m);
+    // the free edge, lit, and its shadow on the page below
+    p.line_segment([egui::pos2(free, w.top() - lift), egui::pos2(free, w.bottom() + lift)], egui::Stroke::new(2.0_f32, Color32::from_rgb(0xf5, 0xd7, 0x6e)));
+    let sh = Rect::from_x_y_ranges(if dir * reach >= 0.0 { free..=free + dir * 24.0 } else { free + dir * 24.0..=free }, w.y_range());
+    let sh = Rect::from_min_max(egui::pos2(sh.min.x.min(sh.max.x), sh.min.y), egui::pos2(sh.min.x.max(sh.max.x), sh.max.y));
+    p.rect_filled(sh, 0.0, Color32::from_black_alpha((90.0 * a.sin()) as u8));
+    ctx.request_repaint();
+    flip
+}
+
 fn bug_button(ui: &mut egui::Ui, area: Rect) -> bool {
     let r = Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 64.0), vec2(46.0, 46.0));
     let resp = ui.interact(r, ui.id().with("bug_button"), egui::Sense::click())
@@ -5826,17 +5878,23 @@ impl eframe::App for App {
             egui::TopBottomPanel::top("dbg_back").frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(8)))
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
-                        let back = ui.add_sized([230.0, 38.0], egui::Button::new(egui::RichText::new(tr("◀ Back to the Big Screen")).size(18.0))).clicked();
-                        ui.add_space(12.0);
+                        // Back is where the bug button was, so going back needs no mouse move (the user's rule 2026-12-26)
+                        let r = self.bug_at.unwrap_or_else(|| Rect::from_min_size(egui::pos2(ctx.screen_rect().right() - 56.0, ctx.screen_rect().top() + 64.0), vec2(46.0, 46.0)));
+                        let back = back_button(ctx, r);
                         ui.label(egui::RichText::new(tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log.")).size(15.0).color(Color32::from_gray(200)));
                         if back || escape {
                             self.dbg_here = false;
+                            self.flip = Some((Instant::now(), false));
                             debug::set_on(self.dbg.open, ctx);
                         }
                     });
                 });
             if self.dbg_here {
+                // a free strip at the right, so nothing of the debugger lies under the Back button
+                egui::SidePanel::right("dbg_back_strip").exact_width(66.0).resizable(false).show_separator_line(false)
+                    .frame(egui::Frame::new().fill(Color32::from_gray(28))).show(ctx, |_| {});
                 self.debug_ui(ctx);
+                self.flip = page_flip(ctx, self.flip);
                 return;
             }
         }
@@ -6038,11 +6096,10 @@ impl eframe::App for App {
         if self.link.as_ref().is_some_and(|l| l.wifi_gen.is_some()) {
             let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("wifi_lamp")));
             let win = ctx.screen_rect();
-            // just below the bug button at the top right, with room round it (the user's ask 2026-12-26); no bug button
-            // (a help page): the window's top left corner
+            // just below the bug button at the top right, with room round it (the user's ask 2026-12-26), on every page
             let c = match self.bug_at {
                 Some(b) => egui::pos2(b.center().x, b.bottom() + 24.0),
-                None => win.left_top() + vec2(28.0, 24.0),
+                None => egui::pos2(win.right() - 33.0, win.top() + 134.0),   // (the first frame: the same place)
             };
             p.circle_filled(c, 8.0, Color32::from_rgba_unmultiplied(40, 255, 90, 40)); // the glow
             p.circle_filled(c, 6.5, Color32::from_rgba_unmultiplied(40, 255, 90, 80));
@@ -6050,6 +6107,7 @@ impl eframe::App for App {
             p.circle_filled(c - vec2(1.6, 1.6), 1.4, Color32::from_rgb(210, 255, 220)); // the shine
             p.text(c + vec2(0.0, 17.0), Align2::CENTER_CENTER, "Wi-Fi", FontId::proportional(12.0), Color32::from_rgb(120, 255, 140));
         }
+        self.flip = page_flip(ctx, self.flip);   // (the page turning back from the debugger)
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ctx, |ui| {
             let area = ui.max_rect();
             let p = ui.painter();
@@ -6137,15 +6195,16 @@ impl eframe::App for App {
             } else {
                 p.text(area.center(), Align2::CENTER_CENTER, "…", FontId::proportional(40.0), Color32::WHITE);
             }
-            self.bug_at = None;
+            // where the bug button is (or would be, on a help page): the Wi-Fi lamp goes just below it
+            self.bug_at = Some(Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 64.0), vec2(46.0, 46.0)));   // (as bug_button)
             if !showing_help {   // (always there, so the simple view never leaves you without the bar)
-                self.bug_at = Some(Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 64.0), vec2(46.0, 46.0)));   // (as bug_button)
                 if figure_button(ui, area, self.simple_view) {
                     self.simple_view = !self.simple_view;
                     self.store();
                 }
                 if bug_button(ui, area) {
                     self.dbg_here = true;
+                    self.flip = Some((Instant::now(), true));
                     debug::set_on(true, ctx);
                 }
             }
