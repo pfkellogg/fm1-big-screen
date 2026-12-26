@@ -1,0 +1,498 @@
+//! The FM-1 over Wi-Fi (macOS and Linux): an fm1-base firmware with the mirror over Wi-Fi (device/mirror_wifi.c),
+//! the FM-1 its own network (192.168.4.1). While this computer is on that network, a pair of virtual MIDI ports named
+//! "FM-1 Wi-Fi" stands for it: what the app sends there goes to the FM-1 in UDP datagrams (port 5959), what the FM-1
+//! sends comes out of it. So the rest of the app sees one more FM-1 and needs nothing else (screen, Big Knobs, Key
+//! Lights, the keys playing it). Other apps see the ports too (a DAW can play the FM-1 over Wi-Fi).
+//!
+//! Each datagram from the FM-1 starts with a 16-bit number (little-endian, one more each), then its slice of the F0..F7
+//! stream (a message may span two): the slices are put back together into whole messages here. A gap in the numbers:
+//! the message being put together is dropped and the whole screen asked for again (at most twice a second); a number
+//! already had (the radio sent it again): ignored.
+//!
+//! Pairing (fm1-base's Wi-Fi remote, wifi_remote = true): the FM-1 takes nothing from a computer it hasn't paired. It
+//! answers the first ask with a pairing frame (cmd 0x58, status 0) and shows "WI-FI CODE" and four digits at the
+//! bottom of its screen; the app asks for them (PAIR_ASK, main.rs's box), sends them (cmd 0x58, the code as a 16-bit
+//! number), and on status 1 goes on as before. Status 2: a wrong code (after three, the FM-1 shows a new one). The FM-1
+//! keeps the pairing until it powers off: switched off and on, it asks again.
+
+use std::net::UdpSocket;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+pub const PORT_NAME: &str = "FM-1 Wi-Fi";
+const FM1: &str = "192.168.4.1:5959";
+
+/// An FM-1 on USB here (main.rs keep_linked): the cable wins, the ports step aside. An FM-1 gives its screen to one
+/// viewer at a time, and both links to the one FM-1 would leave one of them with nothing (the one on USB, as its
+/// firmware gives Wi-Fi's viewer the screen). Unplugged: Wi-Fi again.
+pub static USB_HERE: AtomicBool = AtomicBool::new(false);
+
+/// Whether the bridge is up (this computer on an FM-1's network).
+pub static UP: AtomicBool = AtomicBool::new(false);
+
+/// The pairing command (fm1-base device/wifi_remote.c WR_PAIR).
+const PAIR: u8 = 0x58;
+/// The FM-1 asks for the code its screen shows (main.rs shows a box for it).
+pub static PAIR_ASK: AtomicBool = AtomicBool::new(false);
+/// The last code typed was wrong.
+pub static PAIR_WRONG: AtomicBool = AtomicBool::new(false);
+/// The code typed, for the bridge's thread to send (taken when sent).
+pub static PAIR_CODE: Mutex<Option<u16>> = Mutex::new(None);
+
+/// A datagram that is a pairing answer (the only datagrams an FM-1 sends a computer it hasn't paired): its status.
+fn pair_answer(d: &[u8]) -> Option<u8> {
+    if d.first() != Some(&0xF0) {
+        return None;
+    }
+    crate::install::parse(d).filter(|(c, p)| *c == PAIR && p.len() == 1).map(|(_, p)| p[0])
+}
+
+/// What an ask to the FM-1 found.
+enum Answer {
+    /// It answered: the socket it answered (the link goes on with it).
+    Yes(UdpSocket),
+    /// It wants the code its screen shows first.
+    Code(UdpSocket),
+    No,
+}
+
+/// While pairing (every 0.3 s): what the FM-1 sent meanwhile is read first (its "type the code" answers pile up while
+/// the person reads the code, and a "paired" must not wait behind them), then the code typed, if any, is sent and its
+/// answer waited for (a second and a half). Nothing typed: the mirror asked for again, which keeps the code on the
+/// FM-1's screen and the Mac's Wi-Fi awake, and is answered with the screen once paired (an answer missed is not
+/// waited for forever). The socket back while still pairing.
+fn send_code(s: UdpSocket) -> Result<UdpSocket, Option<UdpSocket>> {
+    let mut buf = [0u8; 2048];
+    let paired = |s: UdpSocket| {
+        PAIR_ASK.store(false, Ordering::Relaxed);
+        PAIR_WRONG.store(false, Ordering::Relaxed);
+        let _ = s.send(&crate::fm1base::request(1));
+        Ok(s)
+    };
+    // what came meanwhile
+    let _ = s.set_nonblocking(true);
+    while let Ok(n) = s.recv(&mut buf) {
+        match pair_answer(&buf[..n]) {
+            Some(1) | None if n > 1 => {
+                let _ = s.set_nonblocking(false);
+                return paired(s);
+            }
+            Some(2) => PAIR_WRONG.store(true, Ordering::Relaxed),
+            _ => {}
+        }
+    }
+    let _ = s.set_nonblocking(false);
+    let Some(code) = PAIR_CODE.lock().unwrap().take() else {
+        let _ = s.send(&crate::fm1base::request(1));
+        return Err(Some(s));
+    };
+    let _ = s.send(&crate::install::frame(PAIR, &code.to_le_bytes()));
+    let _ = s.set_read_timeout(Some(Duration::from_millis(250)));
+    let t = Instant::now();
+    while t.elapsed() < Duration::from_millis(1500) {
+        if let Ok(n) = s.recv(&mut buf) {
+            match pair_answer(&buf[..n]) {
+                Some(1) => return paired(s),
+                None if n > 1 => return paired(s),
+                Some(2) => {
+                    PAIR_WRONG.store(true, Ordering::Relaxed);
+                    return Err(Some(s));
+                }
+                _ => {}                                   // ("type the code": one sent before the code arrived)
+            }
+        } else {
+            let _ = s.send(&[0]);
+        }
+    }
+    Err(Some(s))
+}
+/// One more each time the ports are made again: a link opened on older ones is on ports that are gone, though the
+/// name is the same (main.rs drops it).
+pub static GEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Watches for the FM-1's network every 2 seconds, and keeps the bridge up while this computer is on it.
+pub fn start() {
+    #[cfg(unix)]
+    std::thread::Builder::new()
+        .name("FM-1 Wi-Fi".into())
+        .spawn(|| {
+            let mut bridge: Option<unix::Bridge> = None;
+            let mut pairing: Option<UdpSocket> = None; // waiting for the code the FM-1's screen shows
+            let mut off = 0u32; // looks in a row that found no FM-1 network (a Wi-Fi hiccup is not leaving it)
+            let mut rejoin = Rejoin::default();
+            let mut last = (9u32, false, false);
+            loop {
+                let was_off = off > 0;
+                off = if on_fm1_network() { 0 } else { off + 1 };
+                rejoin.look(off == 0);
+                if was_off && off == 0 && bridge.is_some() {
+                    // back on the FM-1's network after losing it (the FM-1 restarted, say): the ports are kept, but the
+                    // FM-1 is another start of it, so the app's links begin again with it (asking which mirror, the
+                    // screen): one more generation
+                    GEN.fetch_add(1, Ordering::Relaxed);
+                }
+                if bridge.as_ref().is_some_and(|b| b.unanswered()) || USB_HERE.load(Ordering::Relaxed) {
+                    bridge = None;                     // the FM-1 stopped answering (switched off), or it's on USB
+                }
+                if off == 0 && !USB_HERE.load(Ordering::Relaxed) && bridge.as_ref().is_none_or(|b| b.dead()) {
+                    let sock = match pairing.take() {
+                        Some(s) => match send_code(s) {
+                            Ok(s) => Some(s),
+                            Err(s) => {
+                                pairing = s;
+                                None
+                            }
+                        },
+                        None => match answers() {
+                            Answer::Yes(s) => Some(s),
+                            Answer::Code(s) => {
+                                PAIR_ASK.store(true, Ordering::Relaxed);
+                                pairing = Some(s);
+                                None
+                            }
+                            Answer::No => None,
+                        },
+                    };
+                    bridge = sock.and_then(unix::Bridge::open);
+                    if bridge.is_some() {
+                        GEN.fetch_add(1, Ordering::Relaxed);
+                    }
+                } else if off >= 3 || USB_HERE.load(Ordering::Relaxed) {
+                    if off >= 3 {
+                        bridge = None;
+                    }
+                    pairing = None;
+                }
+                if pairing.is_none() {
+                    PAIR_ASK.store(false, Ordering::Relaxed);
+                }
+                UP.store(bridge.is_some(), Ordering::Relaxed);
+                if std::env::var_os("FM1_WIFI_LOG").is_some() {
+                    let st = (off.min(3), USB_HERE.load(Ordering::Relaxed), bridge.is_some());
+                    if st != last {
+                        eprintln!("wifi state: off {} usb {} bridge {}", st.0, st.1, st.2);
+                        last = st;
+                    }
+                }
+                // (quicker while pairing: the code typed goes at once)
+                std::thread::sleep(if pairing.is_some() { Duration::from_millis(300) } else { Duration::from_secs(2) });
+            }
+        })
+        .ok();
+}
+
+/// Back onto the FM-1's network after losing it (macOS). The FM-1 restarting takes its network away for a while,
+/// and macOS then joins another one it knows (the home network) and stays there, though the FM-1 is back. For 3 minutes
+/// after losing it, every 6 seconds: join the FM-1's network again by its name, among the ones this Mac has joined
+/// before ("FM1-" and 4 hex digits, fm1-base's), the one it was on first. macOS gives the password (it keeps it);
+/// one not in reach is not joined, and the network the Mac is on is kept. After 3 minutes it stops: someone who left
+/// the FM-1's network on purpose isn't pulled back.
+#[derive(Default)]
+struct Rejoin {
+    on_at: Option<Instant>,
+    tried_at: Option<Instant>,
+    /// The FM-1 network last joined (macOS hides the name of the one it's on: found by joining).
+    known: Option<String>,
+    trying: Option<String>,
+}
+
+impl Rejoin {
+    fn look(&mut self, on: bool) {
+        if on {
+            self.on_at = Some(Instant::now());
+            if let Some(t) = self.trying.take() {
+                self.known = Some(t);
+            }
+            return;
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let lost_recently = self.on_at.is_some_and(|t| t.elapsed() < Duration::from_secs(180));
+            if !lost_recently || self.tried_at.is_some_and(|t| t.elapsed() < Duration::from_secs(6)) {
+                return;
+            }
+            self.tried_at = Some(Instant::now());
+            let Some(dev) = mac::wifi_device() else { return };
+            let mut names = mac::fm1_networks(&dev);
+            if let Some(k) = &self.known {
+                names.retain(|n| n != k);
+                names.insert(0, k.clone());
+            }
+            // one a try, in turn (a try takes a few seconds)
+            let i = self.trying.as_ref().and_then(|t| names.iter().position(|n| n == t)).map_or(0, |i| (i + 1) % names.len().max(1));
+            if let Some(n) = names.get(i) {
+                if std::env::var_os("FM1_WIFI_LOG").is_some() { eprintln!("wifi rejoin: trying {n} on {dev}"); }
+                mac::join(&dev, n);
+                self.trying = Some(n.clone());
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod mac {
+    use std::process::Command;
+
+    fn run(args: &[&str]) -> String {
+        Command::new("/usr/sbin/networksetup").args(args).output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
+    }
+
+    /// The Wi-Fi interface (en0 or en1...).
+    pub fn wifi_device() -> Option<String> {
+        let out = run(&["-listallhardwareports"]);
+        let mut lines = out.lines();
+        while let Some(l) = lines.next() {
+            if l.starts_with("Hardware Port:") && (l.contains("Wi-Fi") || l.contains("AirPort")) {
+                return lines.next().and_then(|d| d.strip_prefix("Device: ")).map(|d| d.trim().to_string());
+            }
+        }
+        None
+    }
+
+    /// fm1-base networks this Mac has joined before, in its order.
+    pub fn fm1_networks(dev: &str) -> Vec<String> {
+        run(&["-listpreferredwirelessnetworks", dev])
+            .lines()
+            .map(|l| l.trim().to_string())
+            .filter(|n| n.len() == 8 && n.starts_with("FM1-") && n[4..].chars().all(|c| c.is_ascii_hexdigit()))
+            .collect()
+    }
+
+    /// Joins it if it's in reach (the password from macOS); the network the Mac is on is kept if not.
+    pub fn join(dev: &str, name: &str) {
+        let _ = run(&["-setairportnetwork", dev, name]);
+    }
+}
+
+/// Whether an FM-1 answers on its network: asks once for its mirror (keep on) and waits a second for any reply. The
+/// ports stand for an FM-1 only while there is one: switched off, it's gone from the app as when unplugged.
+/// The FM-1 answers: the socket it answered (the bridge goes on with it: the FM-1 counts each socket that asks as a
+/// viewer, and sends each one everything).
+fn answers() -> Answer {
+    let Some(s) = UdpSocket::bind("0.0.0.0:0").ok().filter(|s| s.connect(FM1).is_ok()) else { return Answer::No };
+    let _ = s.send(&crate::fm1base::request(1));
+    let mut buf = [0u8; 2048];
+    // (a byte the FM-1 ignores every 0.2 s meanwhile: the Mac's Wi-Fi kept awake for the answer, as in Bridge)
+    let _ = s.set_read_timeout(Some(Duration::from_millis(200)));
+    for _ in 0..5 {
+        if let Ok(n) = s.recv(&mut buf) {
+            return if pair_answer(&buf[..n]) == Some(0) { Answer::Code(s) } else { Answer::Yes(s) };
+        }
+        let _ = s.send(&[0]);
+    }
+    Answer::No
+}
+
+/// This computer has an address on the FM-1's network (the way to 192.168.4.1 leaves from 192.168.4.x).
+fn on_fm1_network() -> bool {
+    UdpSocket::bind("0.0.0.0:0")
+        .and_then(|s| s.connect(FM1).map(|_| s))
+        .and_then(|s| s.local_addr())
+        .map(|a| a.ip().to_string().starts_with("192.168.4."))
+        .unwrap_or(false)
+}
+
+/// A note's release (note off, or note on at 0), or all notes / sound off.
+fn is_release(m: &[u8]) -> bool {
+    match m {
+        [s, _, v, ..] if s & 0xF0 == 0x90 => *v == 0,
+        [s, ..] if s & 0xF0 == 0x80 => true,
+        [s, c, ..] if s & 0xF0 == 0xB0 => *c == 120 || *c == 123,
+        _ => false,
+    }
+}
+
+/// Whole messages from the FM-1's numbered datagrams.
+#[derive(Default)]
+struct Stream {
+    next: Option<u16>,
+    part: Vec<u8>,
+    inside: bool,
+}
+
+enum Got {
+    /// A datagram already had.
+    Again,
+    /// Datagrams missing before this one (what was being put together is gone).
+    Gap,
+    Fine,
+}
+
+impl Stream {
+    /// Feeds one datagram; whole messages go to `out`.
+    fn feed(&mut self, d: &[u8], out: &mut impl FnMut(&[u8])) -> Got {
+        if d.len() < 2 {
+            return Got::Fine;
+        }
+        let n = u16::from_le_bytes([d[0], d[1]]);
+        let mut got = Got::Fine;
+        if let Some(want) = self.next {
+            let ahead = n.wrapping_sub(want);
+            if ahead >= 0x8000 {
+                return Got::Again;
+            }
+            if ahead != 0 {
+                self.part.clear();
+                self.inside = false;
+                got = Got::Gap;
+            }
+        }
+        self.next = Some(n.wrapping_add(1));
+        for &b in &d[2..] {
+            if b == 0xF0 {
+                self.part.clear();
+                self.part.push(b);
+                self.inside = true;
+            } else if b >= 0xF8 {
+                // real time: may come between any two bytes
+            } else if self.inside && b == 0xF7 {
+                self.part.push(b);
+                self.inside = false;
+                out(&self.part);
+            } else if self.inside && b < 0x80 {
+                self.part.push(b);
+            } else {
+                self.inside = false;
+            }
+        }
+        got
+    }
+}
+
+#[cfg(unix)]
+mod unix {
+    use super::*;
+    use midir::os::unix::{VirtualInput, VirtualOutput};
+    use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput};
+
+    pub struct Bridge {
+        _to_fm1: MidiInputConnection<()>,
+        stop: Arc<AtomicBool>,
+        dead: Arc<AtomicBool>,
+        waiting: Arc<Mutex<Option<Instant>>>,
+    }
+
+    impl Bridge {
+        pub fn open(sock: UdpSocket) -> Option<Bridge> {
+            sock.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
+            let sock = Arc::new(sock);
+            // what the FM-1 sends: out of a virtual source, for the app (and others) to read
+            let from_fm1 = MidiOutput::new("FM-1 Big Screen Wi-Fi").ok()?.create_virtual(PORT_NAME).ok()?;
+            // what the app sends: into a virtual destination, on to the FM-1
+            let mut input = MidiInput::new("FM-1 Big Screen Wi-Fi").ok()?;
+            input.ignore(Ignore::None);
+            let s = sock.clone();
+            // when the app first sent something not yet answered by anything from the FM-1 (None: all answered)
+            let waiting: Arc<Mutex<Option<Instant>>> = Arc::default();
+            let w = waiting.clone();
+            let to_fm1 = input.create_virtual(PORT_NAME, move |_, m, _| {
+                w.lock().unwrap().get_or_insert_with(Instant::now);
+                let r = s.send(m);
+                if is_release(m) || (m.len() <= 24 && m.first() == Some(&0xF0)) {
+                    // (a lost release leaves the note on, a lost remote release the key held: sent twice; the FM-1
+                    // does a remote seq once, and answers a mirror request again)
+                    std::thread::sleep(Duration::from_millis(3));
+                    let _ = s.send(m);
+                }
+                if std::env::var_os("FM1_WIFI_LOG").is_some() { eprintln!("wifi out {} B {:?}", m.len(), r.err()); }
+            }, ()).ok()?;
+            let stop = Arc::new(AtomicBool::new(false));
+            let dead = Arc::new(AtomicBool::new(false));
+            // the Mac's Wi-Fi kept awake: a byte the FM-1 ignores, every 0.2 s. Left alone it dozes between its own
+            // sends and misses the FM-1's datagrams (measured: no screen at all without it, all of it with it)
+            let (ws, wst) = (sock.clone(), stop.clone());
+            std::thread::Builder::new()
+                .name("FM-1 Wi-Fi awake".into())
+                .spawn(move || {
+                    while !wst.load(Ordering::Relaxed) {
+                        let _ = ws.send(&[0]);
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                })
+                .ok()?;
+            let (st, dd, wr) = (stop.clone(), dead.clone(), waiting.clone());
+            let from_fm1 = Mutex::new(from_fm1);
+            std::thread::Builder::new()
+                .name("FM-1 Wi-Fi in".into())
+                .spawn(move || {
+                    let mut stream = Stream::default();
+                    let mut buf = [0u8; 2048];
+                    let mut refreshed = Instant::now() - Duration::from_secs(1);
+                    while !st.load(Ordering::Relaxed) {
+                        let n = match sock.recv(&mut buf) {
+                            Ok(n) => n,
+                            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+                            // anything else (refused: nothing at 5959 yet; no route: the FM-1 restarting, a Wi-Fi
+                            // hiccup): keep listening, the same ports; only leaving the network ends this
+                            Err(_) => {
+                                std::thread::sleep(Duration::from_millis(200));
+                                continue;
+                            }
+                        };
+                        if pair_answer(&buf[..n]) == Some(0) {
+                            break;                            // (the FM-1 restarted and forgot this computer: pair again)
+                        }
+                        *wr.lock().unwrap() = None;       // (the FM-1 is there)
+                        let mut out = from_fm1.lock().unwrap();
+                        let log = std::env::var_os("FM1_WIFI_LOG").is_some();
+                        let got = stream.feed(&buf[..n], &mut |m| {
+                            let r = out.send(m);
+                            if log { eprintln!("wifi in msg {} B {:?}", m.len(), r.err()); }
+                        });
+                        if let Got::Gap = got {
+                            if refreshed.elapsed() > Duration::from_millis(500) {
+                                refreshed = Instant::now();
+                                let _ = sock.send(&crate::fm1base::request(2));
+                            }
+                        }
+                    }
+                    dd.store(true, Ordering::Relaxed);
+                })
+                .ok()?;
+            Some(Bridge { _to_fm1: to_fm1, stop, dead, waiting })
+        }
+
+        /// The app has sent for 5 s and nothing came back (the app asks every second or two, and every ask is
+        /// answered: a calm screen is not this).
+        pub fn unanswered(&self) -> bool {
+            self.waiting.lock().unwrap().is_some_and(|t| t.elapsed() > Duration::from_secs(5))
+        }
+
+        pub fn dead(&self) -> bool {
+            self.dead.load(Ordering::Relaxed)
+        }
+    }
+
+    impl Drop for Bridge {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pairing_answers() {
+        for st in 0..3u8 {
+            assert_eq!(pair_answer(&crate::install::frame(PAIR, &[st])), Some(st));
+        }
+        assert_eq!(pair_answer(&crate::install::frame(0x50, &[1])), None); // (a hello: not a pairing answer)
+        assert_eq!(pair_answer(&[0, 0, 0xF0, 1, 0xF7]), None); // (a numbered mirror datagram)
+    }
+
+    #[test]
+    fn whole_messages_across_datagrams_gaps_and_repeats() {
+        let mut s = Stream::default();
+        let mut got: Vec<Vec<u8>> = vec![];
+        let mut out = |m: &[u8]| got.push(m.to_vec());
+        assert!(matches!(s.feed(&[0, 0, 0xF0, 1, 2], &mut out), Got::Fine));
+        assert!(matches!(s.feed(&[1, 0, 3, 0xF7, 0xF0, 9], &mut out), Got::Fine));
+        assert!(matches!(s.feed(&[1, 0, 3, 0xF7], &mut out), Got::Again));
+        assert!(matches!(s.feed(&[3, 0, 8, 0xF7, 0xF0, 5, 0xF7], &mut out), Got::Gap)); // (2 lost: the F0 9.. is gone)
+        assert_eq!(got, vec![vec![0xF0, 1, 2, 3, 0xF7], vec![0xF0, 5, 0xF7]]);
+    }
+}

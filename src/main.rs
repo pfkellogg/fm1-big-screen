@@ -62,6 +62,7 @@ mod tour;
 mod macros;
 mod speak;
 mod voice;
+mod wifi;
 mod staff;
 mod usbname;
 mod volclamp;
@@ -310,6 +311,8 @@ struct Link {
     picked: Arc<std::sync::atomic::AtomicBool>,
     /// The v2 panel caps its firmware gave in INFO (bigscreen2::CAP_*; 0 while it speaks version 1).
     caps: Arc<std::sync::atomic::AtomicU8>,
+    /// The FM-1 over Wi-Fi (wifi.rs): the ports' generation it was opened on.
+    wifi_gen: Option<u32>,
 }
 
 /// The FM-1's keys on the app's strip go out as plain notes (channel 1) instead of remote key presses: SHRUB takes
@@ -451,6 +454,11 @@ fn hellos(
             base_asked += 1;
             base_at = Instant::now();
             let _ = send(&fm1base::request(2)); // on, and the whole screen
+        } else if base_asked >= BASE_ASK_AT.len() && base_at.elapsed() >= Duration::from_secs(8) {
+            // and now and then after: an FM-1 that gave its screen to another viewer for a while (a Wi-Fi one that
+            // just went: its firmware keeps it 6 s) answers later
+            base_at = Instant::now();
+            let _ = send(&fm1base::request(2));
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -566,6 +574,8 @@ struct App {
     last_saved_played: Option<String>,
     full_screen: bool,
     texture: Option<TextureHandle>,
+    /// Where the FM-1's screen was drawn last (the Wi-Fi lamp goes beside it).
+    screen_at: Option<Rect>,
     last_move: Instant,
     /// Installing the Big Screen firmware: how it's going.
     install: Option<Arc<Mutex<install::Progress>>>,
@@ -744,6 +754,10 @@ struct App {
     main_at: Option<Pos2>,
     /// "Mellotron sounds": the list online (None while it's being fetched), a message, a sound just downloaded.
     sounds_open: bool,
+    /// The digits typed in the Wi-Fi code box (wifi.rs pairing).
+    pair_text: String,
+    /// The Wi-Fi box's line said out loud already.
+    pair_said: bool,
     sounds_list: Arc<Mutex<Option<Result<Vec<mellotron::Pack>, String>>>>,
     sounds_note: Arc<Mutex<Option<String>>>,
     sounds_ready: Arc<Mutex<Option<String>>>,
@@ -886,6 +900,7 @@ impl App {
             last_saved_played: None,
             full_screen: false,
             texture: None,
+            screen_at: None,
             last_move: Instant::now(),
             install: None,
             confirming: false,
@@ -1081,6 +1096,8 @@ impl App {
             demo_busy: None,
             demo_release: None,
             sounds_open: false,
+            pair_text: String::new(),
+            pair_said: false,
             sounds_list: Arc::default(),
             sounds_note: Arc::default(),
             sounds_ready: Arc::default(),
@@ -1267,7 +1284,10 @@ impl App {
                 self.scanner = MidiOutput::new(APP_NAME).ok();
             }
             let ports = fm1_ports(self.scanner.as_ref());
-            let lost = |l: &Link| !ports.contains(&l.name) || l.lost.load(std::sync::atomic::Ordering::Relaxed);
+            wifi::USB_HERE.store(ports.iter().any(|p| p != wifi::PORT_NAME), std::sync::atomic::Ordering::Relaxed);
+            let wifi_gen = wifi::GEN.load(std::sync::atomic::Ordering::Relaxed);
+            let lost = |l: &Link| !ports.contains(&l.name) || l.lost.load(std::sync::atomic::Ordering::Relaxed)
+                || l.wifi_gen.is_some_and(|g| g != wifi_gen); // (Wi-Fi ports made again: the same name, new ports)
             // (a Bluetooth link while the FM-1 is also on USB isn't in `ports`: it moves over to USB, much faster)
             if self.link.as_ref().is_some_and(lost) {
                 self.link = None;
@@ -3483,6 +3503,46 @@ impl App {
         });
     }
 
+    /// The FM-1 over Wi-Fi asks for the code its screen shows (wifi.rs pairing): a box to type it in, on top.
+    fn pair_window(&mut self, ctx: &egui::Context) {
+        if !wifi::PAIR_ASK.load(std::sync::atomic::Ordering::Relaxed) {
+            self.pair_text.clear();
+            self.pair_said = false;
+            return;
+        }
+        if !self.pair_said {
+            // (said once: no reading needed)
+            self.pair_said = true;
+            speak::say("To connect over Wi-Fi, hold PLAY on the FM-1 for two seconds.");
+        }
+        let wrong = wifi::PAIR_WRONG.load(std::sync::atomic::Ordering::Relaxed);
+        egui::Window::new("FM-1 Wi-Fi code").collapsible(false).resizable(false).constrain(true)
+            .anchor(egui::Align2::CENTER_CENTER, vec2(0.0, 0.0)).show(ctx, |ui| {
+                ui.style_mut().override_text_style = Some(egui::TextStyle::Heading);
+                ui.label(egui::RichText::new("Hold PLAY on the FM-1 for 2 seconds").size(44.0).strong().color(Color32::from_rgb(255, 210, 90)));
+                ui.label("That lets this computer in, until the FM-1 is switched off. A quick press still plays the music as always.");
+                ui.add_space(8.0);
+                ui.label("Or type the code the FM-1 shows under WI-FI: HOLD PLAY (it changes after a minute):");
+                if wrong {
+                    ui.label(egui::RichText::new("That code didn't match. Look at the FM-1's screen and try again.").color(Color32::from_rgb(255, 140, 120)));
+                }
+                let r = ui.add(egui::TextEdit::singleline(&mut self.pair_text).desired_width(160.0)
+                    .font(egui::FontId::proportional(40.0)).char_limit(4));
+                r.request_focus();
+                self.pair_text.retain(|c| c.is_ascii_digit());
+                let enter = ui.input(|i| i.key_pressed(egui::Key::Enter)); // (the box keeps the focus: Return is for it)
+                let go = ui.add_enabled(self.pair_text.len() == 4, egui::Button::new("Connect")).clicked();
+                if (go || enter) && self.pair_text.len() == 4 {
+                    if let Ok(c) = self.pair_text.parse::<u16>() {
+                        wifi::PAIR_WRONG.store(false, std::sync::atomic::Ordering::Relaxed);
+                        *wifi::PAIR_CODE.lock().unwrap() = Some(c);
+                    }
+                    self.pair_text.clear();
+                }
+            });
+        ctx.request_repaint_after(Duration::from_millis(300));
+    }
+
     fn sounds_window(&mut self, ctx: &egui::Context) {
         let found = self.sounds_found.lock().unwrap().take();
         if let Some(added) = found {
@@ -4672,6 +4732,17 @@ impl App {
                     Some(l) => format!("FM-1: {}", l.name),
                     None => tr("FM-1: not found").into(),
                 };
+                // the Wi-Fi light: lit while the FM-1 comes over Wi-Fi; dark while this computer is on an FM-1's network
+                // but the FM-1 comes over its cable; not shown without an FM-1 network
+                let on_wifi = self.link.as_ref().is_some_and(|l| l.wifi_gen.is_some());
+                if on_wifi || wifi::UP.load(std::sync::atomic::Ordering::Relaxed) {
+                    Self::fit(ui, Self::led_w(ui, "Wi-Fi"));
+                    Self::led(ui, on_wifi, "Wi-Fi").on_hover_text(if on_wifi {
+                        tr("The FM-1 is connected over Wi-Fi")
+                    } else {
+                        tr("On the FM-1's Wi-Fi network; the FM-1 is connected by its cable (unplug it: Wi-Fi takes over)")
+                    });
+                }
                 // (a fixed width: "FM-1: not found" and a firmware's name take the same room)
                 Self::fit(ui, 170.0);
                 ui.add_sized([170.0, h], egui::Label::new(egui::RichText::new(status).color(Color32::GRAY)).truncate());
@@ -5195,7 +5266,8 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
     let fb_h = fb.clone();
     let port_h = name.clone();
     std::thread::spawn(move || hellos(port_h, out, st, lo, base, v2_answers, fb_h, caps_h));
-    Some(Link { name, _input: input, out: output, opened: Instant::now(), stop, lost, fb, played: own, picked, caps })
+    let wifi_gen = (name == wifi::PORT_NAME).then(|| wifi::GEN.load(std::sync::atomic::Ordering::Relaxed));
+    Some(Link { name, _input: input, out: output, opened: Instant::now(), stop, lost, fb, played: own, picked, caps, wifi_gen })
 }
 
 impl App {
@@ -5551,6 +5623,7 @@ impl eframe::App for App {
             self.main_at = Some(r.min);
         }
         self.sounds_window(ctx);
+        self.pair_window(ctx);
         // The Lookout: new synths and keyboards; the FM-1 coming after the start flashes too
         self.lookout.look();
         if self.link.is_some() && !self.had_link && self.started.elapsed() > Duration::from_secs(4) {
@@ -5948,6 +6021,21 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
         let side_by_side = (self.side_by_side || simple) && !self.others.is_empty() && !showing_help;   // (simple view, several FM-1s: their screens in a grid, as on the wooden Big Screen)
+        // the Wi-Fi lamp: a big round green light right beside the FM-1's screen (in the black at its left, level with
+        // its top), always shown while the FM-1 comes over Wi-Fi, the bar hidden or not; no room there: the window's corner
+        if self.link.as_ref().is_some_and(|l| l.wifi_gen.is_some()) {
+            let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("wifi_lamp")));
+            let win = ctx.screen_rect();
+            let c = match self.screen_at {
+                Some(s) if s.left() - win.left() >= 60.0 => egui::pos2(s.left() - 22.0, s.top() + 14.0),
+                _ => win.left_top() + vec2(28.0, 24.0),
+            };
+            p.circle_filled(c, 8.0, Color32::from_rgba_unmultiplied(40, 255, 90, 40)); // the glow
+            p.circle_filled(c, 6.5, Color32::from_rgba_unmultiplied(40, 255, 90, 80));
+            p.circle_filled(c, 5.0, Color32::from_rgb(40, 230, 80));
+            p.circle_filled(c - vec2(1.6, 1.6), 1.4, Color32::from_rgb(210, 255, 220)); // the shine
+            p.text(c + vec2(0.0, 17.0), Align2::CENTER_CENTER, "Wi-Fi", FontId::proportional(12.0), Color32::from_rgb(120, 255, 140));
+        }
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ctx, |ui| {
             let area = ui.max_rect();
             let p = ui.painter();
@@ -5977,6 +6065,7 @@ impl eframe::App for App {
                     // rounded corners (the user's ask 2026-12-23): bigger at full size
                     egui::Image::from_texture((tex.id(), scr(area).size())).corner_radius(if simple { 18 } else { 8 }).tint(self.dim_tint)
                         .paint_at(ui, scr(area));
+                    self.screen_at = Some(scr(area));
                     // B3 ORGAN's switches, clickable on the big screen (PERC, 3RD, FAST, SOFT, LES, OD, KEYS, vibrato)
                     let b3 = self.shared.lock().unwrap().sound.as_deref().is_some_and(|n| n.starts_with("B3 ORGAN"));
                     if b3 {
@@ -6225,6 +6314,7 @@ fn app_icon() -> std::sync::Arc<egui::IconData> {
 }
 
 fn main() -> eframe::Result {
+    wifi::start(); // the FM-1 over its own Wi-Fi network, as one more MIDI port (wifi.rs)
     // where the main window was last time (so it opens on the same screen)
     let saved: Value = settings_path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     if let Some(d) = dirs::config_dir() {
