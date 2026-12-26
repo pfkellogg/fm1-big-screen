@@ -9,7 +9,7 @@ use std::time::Instant;
 // Two looks: white on the Big Screen's near-black with its gold (the usual) or black on white (the switch at the top;
 // remembered)
 static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-fn dark() -> bool { DARK.load(std::sync::atomic::Ordering::Relaxed) }
+pub(crate) fn dark() -> bool { DARK.load(std::sync::atomic::Ordering::Relaxed) }
 pub fn is_dark() -> bool { dark() }
 pub fn set_dark(on: bool) { DARK.store(on, std::sync::atomic::Ordering::Relaxed) }
 fn pick(light: (u8, u8, u8), dk: (u8, u8, u8)) -> Color32 { let (r, g, b) = if dark() { dk } else { light }; Color32::from_rgb(r, g, b) }
@@ -274,7 +274,7 @@ impl crate::App {
             debug::pause();
         }
 
-        egui::TopBottomPanel::top("dbg_top").frame(panel()).show(ctx, |ui| {
+        egui::TopBottomPanel::top("dbg_top").show_separator_line(false).frame(panel()).show(ctx, |ui| {
             compact(ui);
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
@@ -331,7 +331,7 @@ impl crate::App {
             ui.add_space(4.0);
         });
 
-        egui::SidePanel::left("dbg_bps").resizable(true).default_width(340.0).frame(panel()).show(ctx, |ui| {
+        egui::SidePanel::left("dbg_bps").show_separator_line(false).resizable(true).default_width(340.0).frame(panel()).show(ctx, |ui| {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {   // (the analyzer can be long)
             compact(ui);
             ui.heading("Breakpoints");
@@ -421,7 +421,7 @@ impl crate::App {
         });
 
         // the log, at the bottom
-        egui::TopBottomPanel::bottom("dbg_log").resizable(true).default_height(270.0).frame(panel()).show(ctx, |ui| {
+        egui::TopBottomPanel::bottom("dbg_log").show_separator_line(false).resizable(true).default_height(270.0).frame(panel()).show(ctx, |ui| {
             compact(ui);
             ui.horizontal_wrapped(|ui| {
                 ui.heading("Messages");
@@ -618,10 +618,15 @@ fn compact(ui: &mut egui::Ui) {
     ui.style_mut().visuals = v;
 }
 
-/// Each panel: white, with a little room inside.
+/// Each panel: a card on the gutter, with room inside and around it, rounded, with a soft shadow.
 fn panel() -> egui::Frame {
-    egui::Frame::new().fill(paper()).inner_margin(egui::Margin::symmetric(12, 10)).stroke(egui::Stroke::new(1.0_f32, line()))
+    egui::Frame::new().fill(paper()).inner_margin(egui::Margin::symmetric(18, 14)).outer_margin(egui::Margin::same(7))
+        .corner_radius(10.0).stroke(egui::Stroke::new(1.0_f32, line()))
+        .shadow(egui::epaint::Shadow { offset: [0, 2], blur: 10, spread: 0, color: Color32::from_black_alpha(if dark() { 90 } else { 28 }) })
 }
+
+/// The gutter round the debugger's cards (and its header): a shade off the cards.
+pub(crate) fn gutter() -> Color32 { pick((236, 238, 242), (0x0c, 0x0d, 0x10)) }
 
 /// A column of the log: this wide, its text cut short to fit.
 fn cell(ui: &mut egui::Ui, w: f32, t: RichText) {

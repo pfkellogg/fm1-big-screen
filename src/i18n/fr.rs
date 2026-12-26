@@ -555,4 +555,11 @@ pub const T: &[(&str, &str)] = &[
     ("How loud the sweeping copy is: more is wider and more watery", "Le volume de la copie qui ondule : plus, c'est plus large et plus aquatique"),
     ("How loud the plain sound is on this computer (0 when the FM-1's own output is heard too)", "Le volume du son brut sur cet ordinateur (0 si la sortie du FM-1 lui-même s'entend aussi)"),
     ("Juno Chorus back to where it starts: I, Mix 100%, Dry 100%", "Juno Chorus comme au départ : I, Mélange 100 %, Sec 100 %"),
+    ("Plug in an FM-1 or any USB synth, or join the FM-1's Wi-Fi: it's found at once", "Branchez un FM-1 ou tout synthé USB, ou rejoignez le Wi-Fi du FM-1 : il est trouvé aussitôt"),
+    ("Plug in an FM-1 with its USB cable, or join its Wi-Fi: it's found at once", "Branchez un FM-1 avec son câble USB, ou rejoignez son Wi-Fi : il est trouvé aussitôt"),
+    ("How to connect an FM-1: USB or Wi-Fi  ›", "Comment connecter un FM-1 : USB ou Wi-Fi  ›"),
+    ("Or over Wi-Fi, if its firmware has it: hold PLAY on the FM-1 for 2 seconds, and its screen shows its network's name and password. Join that network on this computer, and the FM-1 appears here by itself.", "Ou en Wi-Fi, si son firmware le permet : maintenez PLAY sur le FM-1 pendant 2 secondes, et son écran affiche le nom et le mot de passe de son réseau. Rejoignez ce réseau sur cet ordinateur, et le FM-1 apparaît ici tout seul."),
+    ("Connect the FM-1 first: USB cable or Wi-Fi", "Connectez d'abord le FM-1 : câble USB ou Wi-Fi"),
+    ("Connect the FM-1 first: USB cable or Wi-Fi.", "Connectez d'abord le FM-1 : câble USB ou Wi-Fi."),
+    ("Connect the FM-1 (USB cable or Wi-Fi) to hear the chords on it.", "Connectez le FM-1 (câble USB ou Wi-Fi) pour entendre les accords dessus."),
 ];

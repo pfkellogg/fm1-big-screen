@@ -2207,8 +2207,8 @@ impl App {
             return;
         }
         if self.link.is_none() {
-            shuttle::say(&Self::spoken(tr("Plug in the FM-1 first")));
-            self.sh_toast = Some((tr("Plug in the FM-1 first").into(), Instant::now()));
+            shuttle::say(&Self::spoken(tr("Connect the FM-1 first: USB cable or Wi-Fi")));
+            self.sh_toast = Some((tr("Connect the FM-1 first: USB cable or Wi-Fi").into(), Instant::now()));
             return;
         }
         // a Felucca-family FM-1 names its port "Felucca" whatever it runs: wait for it to say which firmware
@@ -2760,7 +2760,7 @@ impl App {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.style_mut().text_styles.iter_mut().for_each(|(_, f)| f.size = f.size.max(15.0));
                 if !plugged {
-                    ui.label(egui::RichText::new(tr("Plug in the FM-1 to hear the chords on it.")).color(Color32::from_rgb(255, 196, 40)));
+                    ui.label(egui::RichText::new(tr("Connect the FM-1 (USB cable or Wi-Fi) to hear the chords on it.")).color(Color32::from_rgb(255, 196, 40)));
                 }
                 let mut area = egui::ScrollArea::vertical().auto_shrink([false, false]);
                 if let Some(y) = chords.demo.scroll() { area = area.vertical_scroll_offset(y); }   // (FM1_CHORDS_DEMO)
@@ -2847,7 +2847,7 @@ impl App {
             egui::CentralPanel::default().show(ctx, |ui| {
                 ui.style_mut().text_styles.iter_mut().for_each(|(_, f)| f.size = f.size.max(16.0));
                 if self.link.is_none() {
-                    ui.label(tr("Plug in the FM-1 first."));
+                    ui.label(tr("Connect the FM-1 first: USB cable or Wi-Fi."));
                     return;
                 }
                 let Some(f) = &family else {
@@ -4002,6 +4002,7 @@ impl App {
                         }
                     });
                     body(ui, tr("Plug it into this computer with its USB cable and turn it on."));
+                    body(ui, tr("Or over Wi-Fi, if its firmware has it: hold PLAY on the FM-1 for 2 seconds, and its screen shows its network's name and password. Join that network on this computer, and the FM-1 appears here by itself."));
                     #[cfg(target_os = "macos")]
                     {
                         body(ui, tr("Or over Bluetooth: turn on the FM-1's Bluetooth (hold HOME and press GLO: K1 BLUETOOTH ON, K3 BLE ROLE DEVICE). Then in Audio MIDI Setup, Window › Show MIDI Studio, click the Bluetooth button and Connect next to FM1 Community_BLE. It appears here by itself."));
@@ -5954,13 +5955,17 @@ impl eframe::App for App {
         self.clamp_sync(ctx);
         // the bug button: the debugger takes this window, with a way back on top (Esc too)
         if self.dbg_here {
-            egui::TopBottomPanel::top("dbg_back").frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(8)))
+            ctx.layer_painter(egui::LayerId::background()).rect_filled(ctx.screen_rect(), 0.0, debugui::gutter());   // (the gutter, under every card)
+            egui::TopBottomPanel::top("dbg_back").show_separator_line(false).frame(egui::Frame::new().fill(debugui::gutter()).inner_margin(egui::Margin { left: 26, right: 26, top: 16, bottom: 6 }))
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
                         // Back is where the bug button was, so going back needs no mouse move (the user's rule 2026-12-26)
                         let r = self.bug_at.unwrap_or_else(|| Rect::from_min_size(egui::pos2(ctx.screen_rect().right() - 56.0, ctx.screen_rect().top() + 64.0), vec2(46.0, 46.0)));
                         let back = back_button(ctx, r);
-                        ui.label(egui::RichText::new(tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log.")).size(15.0).color(Color32::from_gray(200)));
+                        ui.vertical(|ui| {
+                            ui.label(egui::RichText::new(tr("Debugger")).size(22.0).strong().color(if debugui::dark() { Color32::from_rgb(236, 238, 242) } else { Color32::from_rgb(22, 24, 28) }));
+                            ui.label(egui::RichText::new(tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log.")).size(14.0).color(Color32::from_gray(130)));
+                        });
                         if back || escape {
                             self.start_flip(ctx, false);
                         }
@@ -5969,7 +5974,7 @@ impl eframe::App for App {
             if self.dbg_here {
                 // a free strip at the right, so nothing of the debugger lies under the Back button
                 egui::SidePanel::right("dbg_back_strip").exact_width(66.0).resizable(false).show_separator_line(false)
-                    .frame(egui::Frame::new().fill(Color32::from_gray(28))).show(ctx, |_| {});
+                    .frame(egui::Frame::new().fill(debugui::gutter())).show(ctx, |_| {});
                 self.debug_ui(ctx);
                 self.draw_flip(ctx);
                 return;
@@ -6310,14 +6315,14 @@ impl App {
         let p = ui.painter().clone();
         let synths = lookout::synth_names();
         let (head, sub) = if synths.is_empty() {
-            (tr("Playing the built-in AIK Piano").to_string(), tr("Plug in an FM-1 or any USB synth: it's found at once").to_string())
+            (tr("Playing the built-in AIK Piano").to_string(), tr("Plug in an FM-1 or any USB synth, or join the FM-1's Wi-Fi: it's found at once").to_string())
         } else {
-            (trf("Playing {}", &[&synths.iter().map(|n| n.split(" (").next().unwrap_or(n)).collect::<Vec<_>>().join(" + ")]), tr("Plug in an FM-1: it's found at once").to_string())
+            (trf("Playing {}", &[&synths.iter().map(|n| n.split(" (").next().unwrap_or(n)).collect::<Vec<_>>().join(" + ")]), tr("Plug in an FM-1 with its USB cable, or join its Wi-Fi: it's found at once").to_string())
         };
         p.text(egui::pos2(area.center().x, top), Align2::CENTER_CENTER, head, FontId::proportional(40.0), Color32::from_rgb(255, 210, 31));
         p.text(egui::pos2(area.center().x, top + 50.0), Align2::CENTER_CENTER, sub, FontId::proportional(24.0), Color32::from_gray(180));
         let b = Rect::from_center_size(egui::pos2(area.center().x, top + 110.0), vec2(320.0, 48.0));
-        if ui.put(b, egui::Button::new(egui::RichText::new(tr("How to plug in an FM-1  ›")).size(20.0))).clicked() {
+        if ui.put(b, egui::Button::new(egui::RichText::new(tr("How to connect an FM-1: USB or Wi-Fi  ›")).size(20.0))).clicked() {
             self.plug_help = true;
         }
         // the AIK Piano's flavor: Regular, Stretched, or Rick's flavor (quarter-comma meantone) (click to change)

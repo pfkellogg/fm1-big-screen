@@ -555,4 +555,11 @@ pub const T: &[(&str, &str)] = &[
     ("How loud the sweeping copy is: more is wider and more watery", "Qué tan fuerte suena la copia que oscila: más es más amplio y más acuoso"),
     ("How loud the plain sound is on this computer (0 when the FM-1's own output is heard too)", "Qué tan fuerte suena el sonido limpio en esta computadora (0 si también se oye la salida del propio FM-1)"),
     ("Juno Chorus back to where it starts: I, Mix 100%, Dry 100%", "Juno Chorus como al principio: I, Mezcla 100%, Seco 100%"),
+    ("Plug in an FM-1 or any USB synth, or join the FM-1's Wi-Fi: it's found at once", "Conecta un FM-1 o cualquier sintetizador USB, o únete al Wi-Fi del FM-1: se encuentra al instante"),
+    ("Plug in an FM-1 with its USB cable, or join its Wi-Fi: it's found at once", "Conecta un FM-1 con su cable USB, o únete a su Wi-Fi: se encuentra al instante"),
+    ("How to connect an FM-1: USB or Wi-Fi  ›", "Cómo conectar un FM-1: USB o Wi-Fi  ›"),
+    ("Or over Wi-Fi, if its firmware has it: hold PLAY on the FM-1 for 2 seconds, and its screen shows its network's name and password. Join that network on this computer, and the FM-1 appears here by itself.", "O por Wi-Fi, si su firmware lo tiene: mantén PLAY en el FM-1 durante 2 segundos y su pantalla muestra el nombre y la contraseña de su red. Únete a esa red en este computador y el FM-1 aparece aquí solo."),
+    ("Connect the FM-1 first: USB cable or Wi-Fi", "Conecta primero el FM-1: cable USB o Wi-Fi"),
+    ("Connect the FM-1 first: USB cable or Wi-Fi.", "Conecta primero el FM-1: cable USB o Wi-Fi."),
+    ("Connect the FM-1 (USB cable or Wi-Fi) to hear the chords on it.", "Conecta el FM-1 (cable USB o Wi-Fi) para oír los acordes en él."),
 ];
