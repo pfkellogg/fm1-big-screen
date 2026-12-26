@@ -52,7 +52,7 @@
   },
   {
    "h": "6. Senza cavo: Wi-Fi (Android)",
-   "p": "Senza cavo: l'app Android (1.6.42 o successiva, Android 10 o superiore) si collega tramite il Wi-Fi dell'FM-1 stesso. L'FM-1 ha bisogno di un firmware con Big Screen via Wi-Fi; per ora è il firmware di prova Big Screen Classical Wi-Fi 1.0 (github.com/pfkellogg/fm1-base-wifi), e il Wi-Fi arriverà anche sugli altri firmware Big Screen. 1. Accendi l'FM-1: lo schermo mostra il nome del Wi-Fi e una password di 8 cifre. 2. Nell'app, tocca «Connect over Wi-Fi» e scrivi quel nome e quella password. 3. Quando l'app dice «Hold PLAY on the FM-1 for 2 seconds», tieni premuto PLAY per 2 secondi: così fai entrare il tablet. La volta dopo si collega da solo. L'USB ha sempre la precedenza quando il cavo è collegato. Le app per Mac, Windows e Linux si collegano via USB o Bluetooth."
+   "p": "Senza cavo: l'app Android (1.6.42 o successiva, Android 10 o superiore) si collega tramite il Wi-Fi dell'FM-1 stesso. L'FM-1 ha bisogno di un firmware con Big Screen via Wi-Fi; per ora è il firmware di prova Big Screen Classical Wi-Fi 1.0 (github.com/pfkellogg/fm1-base-wifi), e il Wi-Fi arriverà anche sugli altri firmware Big Screen. 1. Accendi l'FM-1: lo schermo mostra il nome del Wi-Fi e una password di 8 cifre. 2. Nell'app, tocca «Connect over Wi-Fi» e scrivi quel nome e quella password. 3. Quando l'app dice «Hold PLAY on the FM-1 for 2 seconds», tieni premuto PLAY per 2 secondi: così fai entrare il tablet. La volta dopo si collega da solo. L'USB ha sempre la precedenza quando il cavo è collegato. Le app per Mac, Windows e Linux si collegano via USB o Bluetooth; il Wi-Fi per loro è in arrivo."
   }
  ],
  "chapters": [

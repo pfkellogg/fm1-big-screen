@@ -52,7 +52,7 @@
   },
   {
    "h": "6. ケーブルなし：Wi-Fi（Android）",
-   "p": "ケーブル不要：Androidアプリ（1.6.42以降、Android 10以上）はFM-1自身のWi-Fiで接続します。FM-1にはWi-Fi対応のBig Screenファームウェアが必要です。今はテスト版ファームウェアBig Screen Classical Wi-Fi 1.0（github.com/pfkellogg/fm1-base-wifi）で、ほかのBig ScreenファームウェアにもWi-Fiが加わる予定です。1. FM-1の電源を入れると、画面にWi-Fiの名前と8桁のパスワードが出ます。2. アプリで「Connect over Wi-Fi」をタップし、その名前とパスワードを入力します。3. アプリに「Hold PLAY on the FM-1 for 2 seconds」と出たら、PLAYを2秒押し続けます。これでこのタブレットが入れます。次回からは自動でつながります。ケーブルがつながっているときは常にUSBが優先です。Mac、Windows、LinuxのアプリはUSBかBluetoothで接続します。"
+   "p": "ケーブル不要：Androidアプリ（1.6.42以降、Android 10以上）はFM-1自身のWi-Fiで接続します。FM-1にはWi-Fi対応のBig Screenファームウェアが必要です。今はテスト版ファームウェアBig Screen Classical Wi-Fi 1.0（github.com/pfkellogg/fm1-base-wifi）で、ほかのBig ScreenファームウェアにもWi-Fiが加わる予定です。1. FM-1の電源を入れると、画面にWi-Fiの名前と8桁のパスワードが出ます。2. アプリで「Connect over Wi-Fi」をタップし、その名前とパスワードを入力します。3. アプリに「Hold PLAY on the FM-1 for 2 seconds」と出たら、PLAYを2秒押し続けます。これでこのタブレットが入れます。次回からは自動でつながります。ケーブルがつながっているときは常にUSBが優先です。Mac、Windows、LinuxのアプリはUSBかBluetoothで接続します。これらのWi-Fi対応も準備中です。"
   }
  ],
  "chapters": [

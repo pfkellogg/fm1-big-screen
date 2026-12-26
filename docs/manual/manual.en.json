@@ -52,7 +52,7 @@
   },
   {
    "h": "6. No cable: Wi-Fi (Android)",
-   "p": "No cable: the Android app (1.6.42 and later, Android 10 and up) connects over the FM-1's own Wi-Fi. The FM-1 needs a firmware with Big Screen over Wi-Fi; for now that is the test firmware Big Screen Classical Wi-Fi 1.0 (github.com/pfkellogg/fm1-base-wifi), and Wi-Fi is coming to the other Big Screen firmwares. 1. Turn the FM-1 on: its screen shows the Wi-Fi name and an 8-digit password. 2. In the app, tap \"Connect over Wi-Fi\" and type that name and password. 3. When the app says \"Hold PLAY on the FM-1 for 2 seconds\", do it: that lets this tablet in. Next time it joins by itself. USB always comes first when the cable is plugged in. The Mac, Windows and Linux apps connect over USB or Bluetooth."
+   "p": "No cable: the Android app (1.6.42 and later, Android 10 and up) connects over the FM-1's own Wi-Fi. The FM-1 needs a firmware with Big Screen over Wi-Fi; for now that is the test firmware Big Screen Classical Wi-Fi 1.0 (github.com/pfkellogg/fm1-base-wifi), and Wi-Fi is coming to the other Big Screen firmwares. 1. Turn the FM-1 on: its screen shows the Wi-Fi name and an 8-digit password. 2. In the app, tap \"Connect over Wi-Fi\" and type that name and password. 3. When the app says \"Hold PLAY on the FM-1 for 2 seconds\", do it: that lets this tablet in. Next time it joins by itself. USB always comes first when the cable is plugged in. The Mac, Windows and Linux apps connect over USB or Bluetooth; Wi-Fi for them is in the pipeline."
   }
  ],
  "chapters": [

@@ -52,7 +52,7 @@
   },
   {
    "h": "6. Ohne Kabel: WLAN (Android)",
-   "p": "Ohne Kabel: Die Android-App (ab 1.6.42, ab Android 10) verbindet sich über das eigene WLAN des FM-1. Der FM-1 braucht eine Firmware mit Big Screen über WLAN; im Moment ist das die Test-Firmware Big Screen Classical Wi-Fi 1.0 (github.com/pfkellogg/fm1-base-wifi), und WLAN kommt auch zu den anderen Big-Screen-Firmwares. 1. Schalte den FM-1 ein: Sein Bildschirm zeigt den WLAN-Namen und ein 8-stelliges Passwort. 2. Tippe in der App auf „Connect over Wi-Fi“ und gib diesen Namen und dieses Passwort ein. 3. Wenn die App „Hold PLAY on the FM-1 for 2 seconds“ anzeigt, halte PLAY 2 Sekunden lang: Damit lässt du dieses Tablet herein. Beim nächsten Mal verbindet es sich von selbst. USB hat immer Vorrang, wenn das Kabel steckt. Die Apps für Mac, Windows und Linux verbinden sich über USB oder Bluetooth."
+   "p": "Ohne Kabel: Die Android-App (ab 1.6.42, ab Android 10) verbindet sich über das eigene WLAN des FM-1. Der FM-1 braucht eine Firmware mit Big Screen über WLAN; im Moment ist das die Test-Firmware Big Screen Classical Wi-Fi 1.0 (github.com/pfkellogg/fm1-base-wifi), und WLAN kommt auch zu den anderen Big-Screen-Firmwares. 1. Schalte den FM-1 ein: Sein Bildschirm zeigt den WLAN-Namen und ein 8-stelliges Passwort. 2. Tippe in der App auf „Connect over Wi-Fi“ und gib diesen Namen und dieses Passwort ein. 3. Wenn die App „Hold PLAY on the FM-1 for 2 seconds“ anzeigt, halte PLAY 2 Sekunden lang: Damit lässt du dieses Tablet herein. Beim nächsten Mal verbindet es sich von selbst. USB hat immer Vorrang, wenn das Kabel steckt. Die Apps für Mac, Windows und Linux verbinden sich über USB oder Bluetooth; WLAN für sie ist in Arbeit."
   }
  ],
  "chapters": [
