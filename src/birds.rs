@@ -322,7 +322,7 @@ fn write_wav(p: &std::path::Path, s: &[f32], rate: u32) -> std::io::Result<()> {
 
 /// Upload bird song…: choose a recording (macOS's own file panel), trace it, send it to the FM-1 (out), keep its
 /// stretch as YOUR BIRD's real recording (birds/28.wav). On a thread: the window goes on, status() says how it goes.
-pub fn upload(out: Arc<Mutex<midir::MidiOutputConnection>>) {
+pub fn upload(out: Arc<Mutex<crate::wifi::Out>>) {
     std::thread::spawn(move || {
         let set = |s: &str| *status().lock().unwrap() = s.to_string();
         let pick = std::process::Command::new("osascript")

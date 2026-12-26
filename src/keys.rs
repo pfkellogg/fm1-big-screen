@@ -8,7 +8,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutputConnection};
+use midir::{Ignore, MidiInput, MidiInputConnection};
 
 use crate::{is_fm1, APP_NAME};
 
@@ -335,7 +335,7 @@ pub struct Keys {
 impl Keys {
     /// `out`: where the notes go, the FM-1's link while there is one (None: the spyglass still shows them).
     /// `main`: the keyboard the panel shows first; the panel then follows the one last played (LAST_PLAYED).
-    pub fn open(name: &str, out: Arc<Mutex<Option<Arc<Mutex<MidiOutputConnection>>>>>, played: Arc<Mutex<Played>>, channel: u8, ctx: eframe::egui::Context, main: bool) -> Option<Keys> {
+    pub fn open(name: &str, out: Arc<Mutex<Option<Arc<Mutex<crate::wifi::Out>>>>>, played: Arc<Mutex<Played>>, channel: u8, ctx: eframe::egui::Context, main: bool) -> Option<Keys> {
         let mut input = MidiInput::new(APP_NAME).ok()?;
         input.ignore(Ignore::None); // clock goes through too
         let port = input.ports().into_iter().find(|p| input.port_name(p).is_ok_and(|n| n == name))?;
@@ -436,7 +436,7 @@ fn without_notes(m: &[u8]) -> Vec<u8> {
 }
 
 /// All notes off on every channel, so nothing hangs when the keyboard goes mid-note.
-pub fn silence(out: &Mutex<MidiOutputConnection>) {
+pub fn silence(out: &Mutex<crate::wifi::Out>) {
     let mut out = out.lock().unwrap();
     for ch in 0..16u8 {
         let _ = out.send(&[0xB0 | ch, 123, 0]);

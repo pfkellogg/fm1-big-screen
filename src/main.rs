@@ -74,7 +74,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use eframe::egui::{self, vec2, Align2, Color32, ColorImage, FontId, Pos2, Rect, TextureHandle, TextureOptions};
-use midir::{Ignore, MidiInput, MidiInputConnection, MidiOutput, MidiOutputConnection};
+use midir::{Ignore, MidiInput, MidiOutput};
 use serde_json::{json, Value};
 use i18n::{tr, trf};
 
@@ -105,7 +105,7 @@ static FM1_UP_ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 /// gain over every track's LEVEL that isn't saved with the song, so nothing in a project changes and a restart is full
 /// again; firmware that doesn't know it ignores it.
 /// (One message at a time: Windows' MIDI takes a short message per send.)
-fn send_fm1_volume(out: &mut MidiOutputConnection, up: bool) -> bool {
+fn send_fm1_volume(out: &mut wifi::Out, up: bool) -> bool {
     (0..16u8).all(|ch| out.send(&[0xb0 | ch, 11, if up { 127 } else { 0 }]).is_ok())
 }
 /// Nothing from the FM-1 this long after connecting: it isn't sending its screen.
@@ -295,9 +295,10 @@ struct Shared {
 /// The FM-1's MIDI ports (USB or Bluetooth), open both ways.
 struct Link {
     name: String,
-    _input: MidiInputConnection<()>,
+    /// Its MIDI port in (or, Windows' FM-1 over Wi-Fi, the Wi-Fi: wifi.rs).
+    _input: wifi::In,
     /// Shared by the hellos and Keys.
-    out: Arc<Mutex<MidiOutputConnection>>,
+    out: Arc<Mutex<wifi::Out>>,
     opened: Instant,
     /// Stops the hello thread when the link is dropped.
     stop: Arc<std::sync::atomic::AtomicBool>,
@@ -380,7 +381,7 @@ impl Drop for Link {
 /// questions; once it answers (`base`, set by the input), it's kept on every two seconds (it stops after six).
 fn hellos(
     port: String,
-    output: Arc<Mutex<MidiOutputConnection>>,
+    output: Arc<Mutex<wifi::Out>>,
     stop: Arc<std::sync::atomic::AtomicBool>,
     lost: Arc<std::sync::atomic::AtomicBool>,
     base: Arc<std::sync::atomic::AtomicBool>,
@@ -593,7 +594,7 @@ struct App {
     keys_choice: String,
     /// Where the keyboard's notes go: the FM-1's link while there is one. The keyboard stays open without it, for the
     /// spyglass: the show goes on.
-    keys_out: Arc<Mutex<Option<Arc<Mutex<MidiOutputConnection>>>>>,
+    keys_out: Arc<Mutex<Option<Arc<Mutex<wifi::Out>>>>>,
     /// The channel Keys sends on: 1 to 16, or 0 for as they come.
     keys_channel: u8,
     keys_changed: bool,
@@ -4993,7 +4994,10 @@ const LID_BG: Color32 = Color32::from_rgb(0x0b, 0x0c, 0x0f);
 /// Composite"); over Bluetooth only an FM-1 that isn't also on USB (it would be the same one, slower).
 fn fm1_ports(scanner: Option<&MidiOutput>) -> Vec<String> {
     let Some(o) = scanner else { return Vec::new() };
-    let names: Vec<String> = o.ports().iter().filter_map(|p| o.port_name(p).ok()).filter(|n| is_fm1(n)).collect();
+    let mut names: Vec<String> = o.ports().iter().filter_map(|p| o.port_name(p).ok()).filter(|n| is_fm1(n)).collect();
+    if wifi::direct_up() {
+        names.push(wifi::PORT_NAME.to_string()); // (Windows: the FM-1 over Wi-Fi with no port, wifi.rs)
+    }
     let mut usb: Vec<String> = names.iter().filter(|n| !is_bluetooth(n)).cloned().collect();
     usb.sort_by_key(|n| (n.to_lowercase().contains("usb composite"), n.clone()));
     if usb.is_empty() {
@@ -5042,14 +5046,18 @@ fn glass_room(r: Rect, screen: Rect) -> Option<(Pos2, f32)> {
 
 /// Opens the FM-1 on port `name`, both ways; its screen messages go into `shared`.
 fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>, ctx: egui::Context, picked: bool) -> Option<Link> {
-    let mut input = MidiInput::new(APP_NAME).ok()?;
-    input.ignore(Ignore::None); // SysEx is the whole point
-    let output = MidiOutput::new(APP_NAME).ok()?;
-    let ports = input.ports();
-    let in_port = ports.iter().find(|p| input.port_name(p).is_ok_and(|n| n == name))?;
+    // Windows' FM-1 over Wi-Fi has no MIDI ports: the Wi-Fi straight (wifi.rs), below
+    let midi = if name == wifi::PORT_NAME && wifi::direct_up() {
+        None
+    } else {
+        let mut input = MidiInput::new(APP_NAME).ok()?;
+        input.ignore(Ignore::None); // SysEx is the whole point
+        let output = MidiOutput::new(APP_NAME).ok()?;
+        let in_port = input.ports().into_iter().find(|p| input.port_name(p).is_ok_and(|n| n == name))?;
+        let out_port = output.ports().into_iter().find(|p| output.port_name(p).is_ok_and(|n| n == name))?;
+        Some((input, in_port, output.connect(&out_port, "FM-1 Big Screen out").ok()?))
+    };
     let name = name.to_string();
-    let out_port = output.ports().into_iter().find(|p| output.port_name(p).is_ok_and(|n| n == name))?;
-    let output = Arc::new(Mutex::new(output.connect(&out_port, "FM-1 Big Screen out").ok()?));
     let fb: Arc<fm1base::State> = Arc::default();       // a new link: which mirror it speaks, found again
     let fb_in = fb.clone();
     let mut parser = keys::Parser::default();
@@ -5075,191 +5083,193 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
     let caps: Arc<std::sync::atomic::AtomicU8> = Arc::default();
     let (caps_in, caps_h) = (caps.clone(), caps.clone());
     let port_in = name.clone();
-    let input = input
-        .connect(
-            in_port,
-            "FM-1 Big Screen in",
-            move |_, raw, _| {
-                // The debugger first: a breakpoint stops this thread here, before the app has acted on the message.
-                let kept: Vec<u8>;
-                let buffer: &[u8] = if debug::is_on() {
-                    let mut keep = Vec::with_capacity(raw.len());
-                    let (mut i, mut skipped) = (0, false);
-                    while i < raw.len() {
-                        // one message: a SysEx to its F7, else a status byte and its data
-                        let end = if raw[i] == 0xF0 {
-                            raw[i..].iter().position(|&b| b == 0xF7).map_or(raw.len(), |p| i + p + 1)
-                        } else {
-                            let mut e = i + 1;
-                            while e < raw.len() && raw[e] < 0x80 { e += 1; }
-                            e
-                        };
-                        let m = &raw[i..end];
-                        if debug::check(&port_in, debug::Dir::In, m, "MIDI in", true) { keep.extend_from_slice(m) } else { skipped = true }
-                        i = end;
-                    }
-                    if skipped { kept = keep; &kept } else { raw }
+    let handle = move |_: u64, raw: &[u8], _: &mut ()| {
+        // The debugger first: a breakpoint stops this thread here, before the app has acted on the message.
+        let kept: Vec<u8>;
+        let buffer: &[u8] = if debug::is_on() {
+            let mut keep = Vec::with_capacity(raw.len());
+            let (mut i, mut skipped) = (0, false);
+            while i < raw.len() {
+                // one message: a SysEx to its F7, else a status byte and its data
+                let end = if raw[i] == 0xF0 {
+                    raw[i..].iter().position(|&b| b == 0xF7).map_or(raw.len(), |p| i + p + 1)
                 } else {
-                    raw
+                    let mut e = i + 1;
+                    while e < raw.len() && raw[e] < 0x80 { e += 1; }
+                    e
                 };
-                // Notes from the FM-1's own keys (KEY OUT on), for the spyglass, and for the Mellotron when it's on.
-                mellotron::feed(buffer);
-                sampler::feed(buffer); // and the Sampler's pads, while it's open
-                // its own (its spyglass in Side by side); the app's too while it's the FM-1 picked
-                let before = own_in.lock().unwrap().note_ons;
-                own_parser.feed(buffer, &mut own_in.lock().unwrap());
-                if own_in.lock().unwrap().note_ons != before {
+                let m = &raw[i..end];
+                if debug::check(&port_in, debug::Dir::In, m, "MIDI in", true) { keep.extend_from_slice(m) } else { skipped = true }
+                i = end;
+            }
+            if skipped { kept = keep; &kept } else { raw }
+        } else {
+            raw
+        };
+        // Notes from the FM-1's own keys (KEY OUT on), for the spyglass, and for the Mellotron when it's on.
+        mellotron::feed(buffer);
+        sampler::feed(buffer); // and the Sampler's pads, while it's open
+        // its own (its spyglass in Side by side); the app's too while it's the FM-1 picked
+        let before = own_in.lock().unwrap().note_ons;
+        own_parser.feed(buffer, &mut own_in.lock().unwrap());
+        if own_in.lock().unwrap().note_ons != before {
+            ctx.request_repaint();
+        }
+        if picked_in.load(std::sync::atomic::Ordering::Relaxed) {
+            parser.feed(buffer, &mut played.lock().unwrap());
+        }
+        let mut s = shared.lock().unwrap();
+        // macOS can deliver several SysEx messages in one buffer: take them one by one.
+        for m in screen::messages(buffer) {
+        // the protocol analyzer (debugger on): a picture's checksum before and after, to count those that change nothing
+        let pic_sum = (debug::is_on() && debug::classify(debug::Dir::In, m).picture()).then(|| debug::sum(&s.screen.pixels));
+        match install::parse(m) {
+            Some((17, id)) if id.len() == 27 => {
+                s.identity = Some(String::from_utf8_lossy(&id).trim_end_matches('\0').to_string());
+                ctx.request_repaint();
+            }
+            Some((49, cap)) if cap.len() == 47 && &cap[..4] == b"FMC1" => {
+                s.build = Some(cap[14..46].iter().map(|b| format!("{b:02x}")).collect());
+                ctx.request_repaint();
+            }
+            _ => {}
+        }
+        if let Some(info) = screen::firmware_info(m) {
+            s.firmware = Some(info);
+            ctx.request_repaint();
+        }
+        if m.len() == 7 && m[..5] == [0xF0, 0x7D, b'F', b'S', 0x0B] && m[6] == 0xF7 && (4..=16).contains(&m[5]) {
+            s.fs_bright = Some(m[5]);     // our build dims the FM-1's screen (fm1bs_panel.c FM1BS_DIM)
+            ctx.request_repaint();
+        }
+        if let Some(v) = volclamp::answer(m) {
+            s.vol_clamp = Some(v);        // Volume Clamping: the answer, or a change (also from the FM-1's buttons)
+            ctx.request_repaint();
+        }
+        if let Some(l) = knobs::lights(m) {
+            keys::octave_lights(l.btns);   // OCT pressed on the FM-1 itself: keyboards follow
+            if l.btns & (1 << 12) != 0 {
+                s.play_lit = Some(Instant::now());
+            }
+            if s.lights != Some(l) {
+                s.lights = Some(l);
+                ctx.request_repaint();
+            }
+        }
+        if let Some((k, name, v)) = knobs::knob_label(m) {   // the v2 panel: what a knob does now
+            if s.knob_labels[k].as_ref() != Some(&(name.clone(), v.clone())) {
+                s.knob_labels[k] = Some((name, v));
+                ctx.request_repaint();
+            }
+        }
+        if let Some((k, n)) = knobs::real_turn(m) {           // the v2 panel: a real knob turned by hand
+            s.real_turns[k] += n;
+            ctx.request_repaint();
+        }
+        if let Some(v) = knobs::real_master(m) {               // the v2 panel: the real MASTER
+            s.real_master = Some(v);
+            ctx.request_repaint();
+        }
+        if let Some(b) = birds::shown_msg(m) {     // BIG SCREEN BIRDS OF THE WORLD: the bird on show, for the spyglass
+            birds::set_shown(b);
+            ctx.request_repaint();
+        }
+        if let Some(n) = birds::real(m) {          // BIG SCREEN BIRDS OF THE WORLD: SEL's REAL
+            birds::play_real(n);
+        }
+        if let Some(st) = birds::reply(m) {
+            *birds::status().lock().unwrap() = match st {
+                0 => tr("Saved on the FM-1: YOUR BIRD (OCT+ after #27)").into(),
+                1 => tr("It didn't arrive whole: upload it again").into(),
+                _ => tr("The FM-1 couldn't save it").into(),
+            };
+            ctx.request_repaint();
+        }
+        if let Some(name) = screen::sound(m) {
+            if s.sound.as_deref() != Some(name.as_str()) {
+                *rich::FM1_SOUND.lock().unwrap() = name.clone();   // Rich "Auto" follows it
+                s.sound = (!name.is_empty()).then_some(name);
+                ctx.request_repaint();
+            }
+        }
+        // Big Screen version 2: its answer, rectangles into the next frame, and the frame shown whole.
+        match s.v2.apply(m) {
+            bigscreen2::Got::Info => {
+                v2_in.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                caps_in.store(s.v2.caps, std::sync::atomic::Ordering::Relaxed);
+            }
+            bigscreen2::Got::Painted => ctx.request_repaint_after(bigscreen2::SHOW_AFTER),
+            bigscreen2::Got::Frame => {
+                let s = &mut *s;
+                s.v2.show(&mut s.screen.pixels);
+                s.screen_since.get_or_insert_with(Instant::now);
+                s.last = Some(Instant::now());
+                s.changed = true;
+                ctx.request_repaint();
+            }
+            bigscreen2::Got::Nothing => {}
+        }
+        if s.screen.apply(m) {
+            // SHRUB sends no Key Lights: light the button of the page on its screen (shrubpages.rs), read
+            // from the header each time a header row comes in
+            let y = m[5] as usize | (m[6] as usize) << 7;
+            let due = y <= 19 || s.shrub_looked.is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
+            if due && std::env::var("FM1_SHRUB_LOG").is_ok() {
+                eprintln!("shrub: identity {:?} button {:?}", s.identity, shrubpages::button(&s.screen.pixels));
+            }
+            if due && !s.shrub_seen && s.firmware.is_none() && shrubpages::button(&s.screen.pixels).is_some() {
+                s.shrub_seen = true;
+            }
+            if due && (s.shrub_seen || s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o)))) {
+                s.shrub_looked = Some(Instant::now());
+                let btns = shrubpages::button(&s.screen.pixels).map_or(0u16, |id| 1 << id);
+                let l = knobs::Lights { btns, ..s.lights.unwrap_or_default() };
+                if s.lights != Some(l) {
+                    s.lights = Some(l);
+                }
+            }
+            s.screen_since.get_or_insert_with(Instant::now);
+            s.last = Some(Instant::now());
+            s.changed = true;
+            ctx.request_repaint();
+        }
+        // Charles Vestal's mirror (fm1-base firmware): its answer, and its rectangles and fills.
+        match fm1base::apply(&mut s.screen, m, &fb_in) {
+            fm1base::Got::Hello => {
+                base_in.store(true, std::sync::atomic::Ordering::Relaxed);
+                fb_in.active.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            fm1base::Got::Lights(l) => {
+                if l.btns & (1 << 12) != 0 {
+                    s.play_lit = Some(Instant::now());
+                }
+                if s.lights != Some(l) {
+                    s.lights = Some(l);
                     ctx.request_repaint();
                 }
-                if picked_in.load(std::sync::atomic::Ordering::Relaxed) {
-                    parser.feed(buffer, &mut played.lock().unwrap());
-                }
-                let mut s = shared.lock().unwrap();
-                // macOS can deliver several SysEx messages in one buffer: take them one by one.
-                for m in screen::messages(buffer) {
-                // the protocol analyzer (debugger on): a picture's checksum before and after, to count those that change nothing
-                let pic_sum = (debug::is_on() && debug::classify(debug::Dir::In, m).picture()).then(|| debug::sum(&s.screen.pixels));
-                match install::parse(m) {
-                    Some((17, id)) if id.len() == 27 => {
-                        s.identity = Some(String::from_utf8_lossy(&id).trim_end_matches('\0').to_string());
-                        ctx.request_repaint();
-                    }
-                    Some((49, cap)) if cap.len() == 47 && &cap[..4] == b"FMC1" => {
-                        s.build = Some(cap[14..46].iter().map(|b| format!("{b:02x}")).collect());
-                        ctx.request_repaint();
-                    }
-                    _ => {}
-                }
-                if let Some(info) = screen::firmware_info(m) {
-                    s.firmware = Some(info);
-                    ctx.request_repaint();
-                }
-                if m.len() == 7 && m[..5] == [0xF0, 0x7D, b'F', b'S', 0x0B] && m[6] == 0xF7 && (4..=16).contains(&m[5]) {
-                    s.fs_bright = Some(m[5]);     // our build dims the FM-1's screen (fm1bs_panel.c FM1BS_DIM)
-                    ctx.request_repaint();
-                }
-                if let Some(v) = volclamp::answer(m) {
-                    s.vol_clamp = Some(v);        // Volume Clamping: the answer, or a change (also from the FM-1's buttons)
-                    ctx.request_repaint();
-                }
-                if let Some(l) = knobs::lights(m) {
-                    keys::octave_lights(l.btns);   // OCT pressed on the FM-1 itself: keyboards follow
-                    if l.btns & (1 << 12) != 0 {
-                        s.play_lit = Some(Instant::now());
-                    }
-                    if s.lights != Some(l) {
-                        s.lights = Some(l);
-                        ctx.request_repaint();
-                    }
-                }
-                if let Some((k, name, v)) = knobs::knob_label(m) {   // the v2 panel: what a knob does now
-                    if s.knob_labels[k].as_ref() != Some(&(name.clone(), v.clone())) {
-                        s.knob_labels[k] = Some((name, v));
-                        ctx.request_repaint();
-                    }
-                }
-                if let Some((k, n)) = knobs::real_turn(m) {           // the v2 panel: a real knob turned by hand
-                    s.real_turns[k] += n;
-                    ctx.request_repaint();
-                }
-                if let Some(v) = knobs::real_master(m) {               // the v2 panel: the real MASTER
-                    s.real_master = Some(v);
-                    ctx.request_repaint();
-                }
-                if let Some(b) = birds::shown_msg(m) {     // BIG SCREEN BIRDS OF THE WORLD: the bird on show, for the spyglass
-                    birds::set_shown(b);
-                    ctx.request_repaint();
-                }
-                if let Some(n) = birds::real(m) {          // BIG SCREEN BIRDS OF THE WORLD: SEL's REAL
-                    birds::play_real(n);
-                }
-                if let Some(st) = birds::reply(m) {
-                    *birds::status().lock().unwrap() = match st {
-                        0 => tr("Saved on the FM-1: YOUR BIRD (OCT+ after #27)").into(),
-                        1 => tr("It didn't arrive whole: upload it again").into(),
-                        _ => tr("The FM-1 couldn't save it").into(),
-                    };
-                    ctx.request_repaint();
-                }
-                if let Some(name) = screen::sound(m) {
-                    if s.sound.as_deref() != Some(name.as_str()) {
-                        *rich::FM1_SOUND.lock().unwrap() = name.clone();   // Rich "Auto" follows it
-                        s.sound = (!name.is_empty()).then_some(name);
-                        ctx.request_repaint();
-                    }
-                }
-                // Big Screen version 2: its answer, rectangles into the next frame, and the frame shown whole.
-                match s.v2.apply(m) {
-                    bigscreen2::Got::Info => {
-                        v2_in.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        caps_in.store(s.v2.caps, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    bigscreen2::Got::Painted => ctx.request_repaint_after(bigscreen2::SHOW_AFTER),
-                    bigscreen2::Got::Frame => {
-                        let s = &mut *s;
-                        s.v2.show(&mut s.screen.pixels);
-                        s.screen_since.get_or_insert_with(Instant::now);
-                        s.last = Some(Instant::now());
-                        s.changed = true;
-                        ctx.request_repaint();
-                    }
-                    bigscreen2::Got::Nothing => {}
-                }
-                if s.screen.apply(m) {
-                    // SHRUB sends no Key Lights: light the button of the page on its screen (shrubpages.rs), read
-                    // from the header each time a header row comes in
-                    let y = m[5] as usize | (m[6] as usize) << 7;
-                    let due = y <= 19 || s.shrub_looked.is_none_or(|t| t.elapsed() >= Duration::from_millis(500));
-                    if due && std::env::var("FM1_SHRUB_LOG").is_ok() {
-                        eprintln!("shrub: identity {:?} button {:?}", s.identity, shrubpages::button(&s.screen.pixels));
-                    }
-                    if due && !s.shrub_seen && s.firmware.is_none() && shrubpages::button(&s.screen.pixels).is_some() {
-                        s.shrub_seen = true;
-                    }
-                    if due && (s.shrub_seen || s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o)))) {
-                        s.shrub_looked = Some(Instant::now());
-                        let btns = shrubpages::button(&s.screen.pixels).map_or(0u16, |id| 1 << id);
-                        let l = knobs::Lights { btns, ..s.lights.unwrap_or_default() };
-                        if s.lights != Some(l) {
-                            s.lights = Some(l);
-                        }
-                    }
-                    s.screen_since.get_or_insert_with(Instant::now);
-                    s.last = Some(Instant::now());
-                    s.changed = true;
-                    ctx.request_repaint();
-                }
-                // Charles Vestal's mirror (fm1-base firmware): its answer, and its rectangles and fills.
-                match fm1base::apply(&mut s.screen, m, &fb_in) {
-                    fm1base::Got::Hello => {
-                        base_in.store(true, std::sync::atomic::Ordering::Relaxed);
-                        fb_in.active.store(true, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    fm1base::Got::Lights(l) => {
-                        if l.btns & (1 << 12) != 0 {
-                            s.play_lit = Some(Instant::now());
-                        }
-                        if s.lights != Some(l) {
-                            s.lights = Some(l);
-                            ctx.request_repaint();
-                        }
-                    }
-                    fm1base::Got::Answered => fb_in.panel.lock().unwrap().answered(),
-                    fm1base::Got::Painted => {
-                        s.last = Some(Instant::now());
-                        s.changed = true;
-                        ctx.request_repaint();
-                    }
-                    fm1base::Got::Nothing => {}
-                }
-                if let Some(h) = pic_sum {
-                    debug::picture_done(m, debug::sum(&s.screen.pixels) != h);
-                }
-                }
-            },
-            (),
-        )
-        .ok()?;
+            }
+            fm1base::Got::Answered => fb_in.panel.lock().unwrap().answered(),
+            fm1base::Got::Painted => {
+                s.last = Some(Instant::now());
+                s.changed = true;
+                ctx.request_repaint();
+            }
+            fm1base::Got::Nothing => {}
+        }
+        if let Some(h) = pic_sum {
+            debug::picture_done(m, debug::sum(&s.screen.pixels) != h);
+        }
+        }
+    };
+    let (input, output) = match midi {
+        Some((input, in_port, output)) => (wifi::In::Midi(input.connect(&in_port, "FM-1 Big Screen in", handle, ()).ok()?), wifi::Out::Midi(output)),
+        None => {
+            let mut handle = handle;
+            let (output, input) = wifi::direct(move |m| handle(0, m, &mut ()))?;
+            (input, output)
+        }
+    };
+    let output = Arc::new(Mutex::new(output));
     let stop: Arc<std::sync::atomic::AtomicBool> = Arc::default();
     let lost: Arc<std::sync::atomic::AtomicBool> = Arc::default();
     let (st, lo, out) = (stop.clone(), lost.clone(), output.clone());

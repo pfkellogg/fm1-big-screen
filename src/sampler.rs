@@ -1194,7 +1194,7 @@ pub struct AutoJob {
     pub zones: Mutex<Vec<(u8, Arc<Sample>)>>,
 }
 
-pub type MidiOut = Arc<Mutex<midir::MidiOutputConnection>>;
+pub type MidiOut = Arc<Mutex<crate::wifi::Out>>;
 
 #[allow(clippy::too_many_arguments)]
 fn auto_sample(job: Arc<AutoJob>, rec: Arc<Mutex<Rec>>, out: MidiOut, ch: u8, notes: Vec<u8>, vel: u8, hold: f32, tail: f32) {

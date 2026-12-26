@@ -598,7 +598,7 @@ Also playing it from a USB keyboard? [Synth Spyglass](https://youtu.be/KoUeE4bOo
 app) recognises the Big Screen FM-1 too, shows the name of the sound it's playing, and has a **See
 big screen** button of its own.
 
-## Over Wi-Fi (beta, Mac)
+## Over Wi-Fi (beta, Mac and Windows)
 
 **A beta, on the `wifi-bigscreen-test` branch, not in a release yet.** No cable and no router: the FM-1 makes
 its own Wi-Fi network, and the Mac joins it. It needs an fm1-base firmware built with Wi-Fi, the mirror and the
@@ -617,6 +617,14 @@ shows **WI-FI CODE** and four numbers at the bottom of its screen, and the app o
    press Return.)
 4. A small **green light marked Wi-Fi** beside the FM-1's screen says the screen comes over Wi-Fi; the keys, knobs,
    buttons and your MIDI keyboard play the FM-1 over it too.
+
+**On Windows** it works the same way: join the FM-1's network (**FM1-** and four letters) in Windows' Wi-Fi settings
+(the network icon on the taskbar), with the password its screen shows; the app finds the FM-1 by itself, and it shows
+as **FM-1 Wi-Fi** with the same green light and the same box for the code. The first time, Windows' firewall may ask
+whether FM-1 Big Screen may use the network: allow it (private networks are enough), or the FM-1's screen never
+arrives. Windows has no virtual MIDI ports, so there the FM-1 over Wi-Fi is the app's alone (a DAW can't play it over
+Wi-Fi as on the Mac), and the app doesn't move Windows back onto the FM-1's network after the FM-1 was switched off
+and on (on the Mac it does): tick **Connect automatically** when you join it, or join it again in the Wi-Fi settings.
 
 - **The cable wins:** plug the FM-1 in and the app moves to USB; unplug it and Wi-Fi takes over within about 10 seconds.
 - **Switched off:** the FM-1 disappears from the app. Switched on again within 3 minutes, the Mac rejoins its network

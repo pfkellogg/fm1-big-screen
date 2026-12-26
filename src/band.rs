@@ -10,7 +10,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use midir::MidiOutputConnection;
 
 use crate::chords::{Chord, Step};
 
@@ -157,7 +156,7 @@ enum Ev { On(u8, u8, u8), Off(u8, u8), Volume(u8, u8), Program(u8, u8) }
 struct Shared {
     song: Mutex<Song>,
     queue: Mutex<VecDeque<(Instant, Ev)>>,
-    fm1: Mutex<Option<(Arc<Mutex<MidiOutputConnection>>, bool)>>,
+    fm1: Mutex<Option<(Arc<Mutex<crate::wifi::Out>>, bool)>>,
     playing: AtomicBool,
     /// the progression step sounding now (for the panel), usize::MAX when stopped
     at: AtomicUsize,
@@ -211,7 +210,7 @@ impl Band {
 
     pub fn playing(&self) -> bool { self.shared.playing.load(Ordering::Relaxed) }
     pub fn at(&self) -> Option<usize> { let a = self.shared.at.load(Ordering::Relaxed); (a != usize::MAX).then_some(a) }
-    pub fn set_fm1(&self, out: Option<(Arc<Mutex<MidiOutputConnection>>, bool)>) { *self.shared.fm1.lock().unwrap() = out; }
+    pub fn set_fm1(&self, out: Option<(Arc<Mutex<crate::wifi::Out>>, bool)>) { *self.shared.fm1.lock().unwrap() = out; }
     pub fn set_song(&self, s: Song) { *self.shared.song.lock().unwrap() = s; }
     pub fn song(&self) -> Song { self.shared.song.lock().unwrap().clone() }
     /// 0..=127 for drums, base, piano
