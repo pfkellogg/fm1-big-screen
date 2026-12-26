@@ -312,7 +312,7 @@ fn knob(ui: &mut egui::Ui, k: &mut Knobs, i: usize, c: Pos2, r: f32, cell: f32, 
             let a = e - std::f32::consts::FRAC_PI_2;
             p.circle_filled(c + vec2(a.cos(), a.sin()) * (r * 0.97), (r * 0.06).max(1.5), Color32::from_rgb(0x5a, 0x62, 0x6c));
         }
-        let orange = if lit { Color32::from_rgb(0xff, 0xa0, 0x40) } else { Color32::from_rgb(0xf0, 0x82, 0x1e) };
+        let orange = if lit { Color32::from_rgb(0xff, 0xe8, 0x9a) } else { Color32::from_rgb(0xf5, 0xd7, 0x6e) };   // (the gold of the corner icons beside them, the user's ask 2026-12-26; was SHRUB's orange)
         if at > -sweep + 0.01 {
             p.add(egui::Shape::line(arc(-sweep, at, ring), Stroke::new(tw, orange)));
         }
