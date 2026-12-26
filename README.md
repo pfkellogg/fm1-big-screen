@@ -626,6 +626,12 @@ FM-1 over Wi-Fi is the app's alone (a DAW can't play it over Wi-Fi as on the Mac
 Windows back onto the FM-1's network after the FM-1 was switched off and on (on the Mac it does): tick **Connect
 automatically** when you join it.
 
+- **AirDrop on the Mac**, from 1.4.18: the Mac's AirDrop and Handoff radio pulls its Wi-Fi off the FM-1's channel now and
+  then, so notes get lost or stick. While it's on, **AirDrop!** shows under the green light, and a box at the bottom
+  right has **Turn it off**: it opens Terminal, where you type your Mac password. It comes back when the Mac restarts
+  or AirDrop is used.
+- **Closing the app**, from 1.4.18, lets go of every key and the sustain pedal on the FM-1 first, so no note is left
+  sounding.
 - **The cable wins:** plug the FM-1 in and the app moves to USB; unplug it and Wi-Fi takes over within about 10 seconds.
 - **Switched off:** the FM-1 disappears from the app. Switched on again within 3 minutes, the Mac rejoins its network
   by itself (macOS otherwise goes back to your home network and stays there); hold PLAY again to let it back in.

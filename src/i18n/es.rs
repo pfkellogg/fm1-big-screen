@@ -562,4 +562,7 @@ pub const T: &[(&str, &str)] = &[
     ("Connect the FM-1 first: USB cable or Wi-Fi", "Conecta primero el FM-1: cable USB o Wi-Fi"),
     ("Connect the FM-1 first: USB cable or Wi-Fi.", "Conecta primero el FM-1: cable USB o Wi-Fi."),
     ("Connect the FM-1 (USB cable or Wi-Fi) to hear the chords on it.", "Conecta el FM-1 (cable USB o Wi-Fi) para oír los acordes en él."),
+    ("AirDrop is on: Wi-Fi notes can drop", "AirDrop está activo: se pierden notas por Wi-Fi"),
+    ("Turn it off", "Apagarlo"),
+    ("Your Mac's AirDrop and Handoff radio keeps pulling its Wi-Fi off the FM-1's channel, so notes get lost or stick. Turn it off opens Terminal: type your Mac password there. It comes back when the Mac restarts or AirDrop is used.", "La radio de AirDrop y Handoff de tu Mac saca una y otra vez su Wi-Fi del canal del FM-1, y las notas se pierden o se quedan pegadas. Apagarlo abre Terminal: escribe allí la contraseña de tu Mac. Vuelve cuando el Mac se reinicia o se usa AirDrop."),
 ];

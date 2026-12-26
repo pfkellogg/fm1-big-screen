@@ -35,6 +35,30 @@ const FM1: &str = "192.168.4.1:5959";
 pub static USB_HERE: AtomicBool = AtomicBool::new(false);
 /// This computer is on the FM-1's Wi-Fi network (checked every 2 s): Wi-Fi is ready, even while the cable is used.
 pub static NET: AtomicBool = AtomicBool::new(false);
+/// macOS: the AirDrop / Handoff radio (awdl0) is up (checked every 3 s). It takes this computer's Wi-Fi off the FM-1's
+/// channel now and then: seen 2026-12-26, half the pings to the FM-1 lost and up to 2.6 s late, notes lost and stuck;
+/// with it down none lost, 15 ms. The app warns while the FM-1 comes over Wi-Fi, and offers to turn it off.
+pub static AWDL: AtomicBool = AtomicBool::new(false);
+
+/// Whether awdl0 is up ("flags=8863<UP,..." up; "flags=8822<BROADCAST,..." down).
+#[cfg(target_os = "macos")]
+fn awdl_up() -> bool {
+    std::env::var_os("FM1_AWDL_TEST").is_some() || std::process::Command::new("/sbin/ifconfig").arg("awdl0").output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().next().is_some_and(|l| l.contains("<UP")))
+        .unwrap_or(false)
+}
+
+/// Turns the AirDrop radio off until the Mac restarts (or AirDrop is used): Terminal opens with the command, and the
+/// user types the Mac's password there (the app never asks for it).
+#[cfg(target_os = "macos")]
+pub fn awdl_off() {
+    let cmd = "clear; echo 'FM-1 Big Screen: turning off AirDrop radio (AWDL) so Wi-Fi notes stop dropping.'; echo 'Type your Mac password and press Return (it does not show as you type).'; sudo ifconfig awdl0 down && echo 'Done. You can close this window.'";
+    let _ = std::process::Command::new("osascript")
+        .args(["-e", "tell application \"Terminal\" to activate", "-e", &format!("tell application \"Terminal\" to do script \"{}\"", cmd)])
+        .spawn();
+}
+#[cfg(not(target_os = "macos"))]
+pub fn awdl_off() {}
 
 /// Whether the bridge is up (this computer on an FM-1's network).
 pub static UP: AtomicBool = AtomicBool::new(false);
@@ -121,6 +145,11 @@ pub static GEN: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new
 
 /// Watches for the FM-1's network every 2 seconds, and keeps the bridge up while this computer is on it.
 pub fn start() {
+    #[cfg(target_os = "macos")]
+    let _ = std::thread::Builder::new().name("AWDL watch".into()).spawn(|| loop {
+        AWDL.store(awdl_up(), Ordering::Relaxed);
+        std::thread::sleep(Duration::from_secs(3));
+    });
     #[cfg(unix)]
     use unix::Bridge;
     #[cfg(not(unix))]

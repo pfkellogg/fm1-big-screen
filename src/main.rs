@@ -5737,6 +5737,22 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.store();
+        // closing: every key and the sustain pedal let go on the FM-1 first, so nothing is left sounding (the user's ask
+        // 2026-12-26, after a note stuck when the app closed under a held key). Spaced out, as a burst over Wi-Fi can be
+        // dropped; then a moment for the Wi-Fi bridge to send them before the app is gone
+        if let Some(link) = &self.link {
+            {
+                let mut o = link.out.lock().unwrap();
+                for ch in 0..16u8 {
+                    let _ = o.send(&[0xB0 | ch, 64, 0]);
+                    let _ = o.send(&[0xB0 | ch, 123, 0]);
+                    std::thread::sleep(Duration::from_millis(4));
+                }
+            }
+            if link.wifi_gen.is_some() {
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
         if let Some(v) = self.fm1_muted.take() {
             self.send_knob(&knobs::master(v)); // closing while Mute FM-1 is on: the FM-1's MASTER back where it was
         }
@@ -6200,6 +6216,31 @@ impl eframe::App for App {
             p.text(c + vec2(0.0, 17.0), Align2::CENTER_CENTER, word, FontId::proportional(12.0), Color32::from_rgb(r, g, b));
             if word != "Wi-Fi" && wifi::NET.load(std::sync::atomic::Ordering::Relaxed) {
                 p.text(c + vec2(0.0, 32.0), Align2::CENTER_CENTER, tr("Wi-Fi ready"), FontId::proportional(10.0), Color32::from_rgb(120, 255, 140));
+            }
+            // the Mac's AirDrop radio on while the FM-1 comes over Wi-Fi: notes get lost or stick (2026-12-26). Said under
+            // the lamp, and at the bottom right (off the FM-1's screen) with a button that turns it off
+            if word == "Wi-Fi" && wifi::AWDL.load(std::sync::atomic::Ordering::Relaxed) {
+                let amber = Color32::from_rgb(255, 176, 32);
+                p.text(c + vec2(0.0, 37.0), Align2::CENTER_CENTER, tr("AirDrop!"), FontId::proportional(11.0), amber);   // (room under "Wi-Fi")
+                egui::Area::new(egui::Id::new("awdl_warning")).order(egui::Order::Foreground)
+                    .pivot(Align2::RIGHT_CENTER).fixed_pos(egui::pos2(win.right() - 32.0, win.bottom() - 33.5))   // (room all round: off the keyboard, the edges and Settings)
+                    .show(ctx, |ui| {
+                        egui::Frame::new().fill(Color32::from_rgb(0x2a, 0x1c, 0x04)).stroke(egui::Stroke::new(2.0, amber))
+                            .corner_radius(10).inner_margin(egui::Margin::symmetric(16, 6)).show(ui, |ui| {
+                                ui.spacing_mut().item_spacing = vec2(18.0, 0.0);
+                                ui.spacing_mut().button_padding = vec2(12.0, 3.0);   // (the app's tall buttons would fill the strip)
+                                ui.spacing_mut().interact_size.y = 22.0;
+                                ui.horizontal(|ui| {
+                                    ui.label(egui::RichText::new(tr("AirDrop is on: Wi-Fi notes can drop")).size(13.0).color(amber).strong());
+                                    let b = ui.add(egui::Button::new(egui::RichText::new(tr("Turn it off")).size(13.0).color(Color32::BLACK).strong())
+                                        .fill(amber).min_size(vec2(104.0, 22.0)));
+                                    if b.on_hover_text(tr("Your Mac's AirDrop and Handoff radio keeps pulling its Wi-Fi off the FM-1's channel, so notes get lost or stick. Turn it off opens Terminal: type your Mac password there. It comes back when the Mac restarts or AirDrop is used.")).clicked() {
+                                        wifi::awdl_off();
+                                    }
+                                });
+                            });
+                    });
+                ctx.request_repaint_after(Duration::from_secs(1));
             }
         }
         self.draw_flip(ctx);   // (the card turning back from the debugger)
