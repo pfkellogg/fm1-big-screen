@@ -648,8 +648,10 @@ struct App {
     dbg: debugui::DebugUi,
     /// The bug button: the debugger in this window, in place of the Big Screen (debugui.rs), till "Back".
     dbg_here: bool,
-    /// The page flip between the Big Screen and the debugger: when it began, and which way (true: to the debugger).
-    flip: Option<(Instant, bool)>,
+    /// The card flip between the Big Screen and the debugger (see Flip).
+    flip: Option<Flip>,
+    /// The last picture of each side of the card: [the Big Screen, the debugger] (the side a flip turns to).
+    page_img: [Option<egui::TextureHandle>; 2],
     /// A Contour ShuttleXpress/ShuttlePRO as a remote (shuttle.rs): the knob it turns (0..7, knobs::NAMES), the
     /// ring's position and when it turns next, its buttons' presses, what it shows big, and if it speaks.
     shuttle: shuttle::Shuttle,
@@ -943,6 +945,7 @@ impl App {
             dbg: debugui::DebugUi::default(),
             dbg_here: false,
             flip: None,
+            page_img: [None, None],
             shuttle: { let c = ctx.clone(); shuttle::Shuttle::start(move || c.request_repaint()) },
             sh_knob: 2,
             sh_ring: 0,
@@ -3782,8 +3785,8 @@ impl App {
                 (Some("effects"), _) => { self.effects_open = true; self.guitars_open = false; }
                 (Some("guitars"), _) => { self.guitars_open = true; self.effects_open = false; }
                 (Some("close"), _) => { self.guitars_open = false; self.effects_open = false; }
-                (Some("debug"), _) => { self.dbg_here = true; self.flip = Some((Instant::now(), true)); debug::set_on(true, ctx); }
-                (Some("back"), _) => { self.dbg_here = false; self.flip = Some((Instant::now(), false)); debug::set_on(self.dbg.open, ctx); }
+                (Some("debug"), _) => self.start_flip(ctx, true),
+                (Some("back"), _) => self.start_flip(ctx, false),
                 _ => eprintln!("demo: what's {line:?}?"),
             }
         }
@@ -4971,6 +4974,114 @@ fn figure_button(ui: &mut egui::Ui, area: Rect, simple: bool) -> bool {
 }
 
 /// The bug button, under the figure button: the debugger in place of the Big Screen. True when clicked.
+/// The card flip between the Big Screen and the debugger, like a flash card with two sides: the window turns
+/// round its middle, the side you leave goes edge-on, and the other side turns out from the edge. Both sides are
+/// pictures of the window (egui's screenshot): the one left is taken as the flip starts; the one turned to is the
+/// last picture of it, or the first time, taken while the card is edge-on.
+enum Flip {
+    /// The picture of the side we leave is asked for; then the page changes to `to` (true: the debugger).
+    Leaving { to: bool },
+    /// Turning: `front` goes edge-on in the first half; `back` turns out in the second (None: not taken yet).
+    Turning { t0: Instant, to: bool, front: egui::TextureHandle, back: Option<egui::TextureHandle>, asked: bool },
+}
+
+const FLIP_S: f32 = 0.5;
+
+impl App {
+    /// The bug button or Back (or Esc): turn the card over to the debugger (true) or the Big Screen.
+    fn start_flip(&mut self, ctx: &egui::Context, to: bool) {
+        if self.flip.is_some() || self.dbg_here == to { return; }
+        self.flip = Some(Flip::Leaving { to });
+        ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+        ctx.request_repaint();
+    }
+
+    fn switch_page(&mut self, ctx: &egui::Context, to: bool) {
+        self.dbg_here = to;
+        debug::set_on(if to { true } else { self.dbg.open }, ctx);
+    }
+
+    /// The window's pictures, as they come.
+    fn flip_pictures(&mut self, ctx: &egui::Context) {
+        let shots: Vec<_> = ctx.input(|i| i.raw.events.iter().filter_map(|e| match e {
+            egui::Event::Screenshot { image, .. } => Some(image.clone()),
+            _ => None,
+        }).collect());
+        for img in shots {
+            match self.flip.take() {
+                Some(Flip::Leaving { to }) => {
+                    let front = ctx.load_texture("flip_front", (*img).clone(), egui::TextureOptions::LINEAR);
+                    self.page_img[!to as usize] = Some(front.clone());
+                    let back = self.page_img[to as usize].clone();
+                    self.switch_page(ctx, to);
+                    self.flip = Some(Flip::Turning { t0: Instant::now(), to, front, back, asked: false });
+                }
+                Some(Flip::Turning { to, front, back: None, asked: true, .. }) => {
+                    let back = ctx.load_texture("flip_back", (*img).clone(), egui::TextureOptions::LINEAR);
+                    self.page_img[to as usize] = Some(back.clone());
+                    // on from edge-on
+                    let t0 = Instant::now() - Duration::from_secs_f32(FLIP_S / 2.0);
+                    self.flip = Some(Flip::Turning { t0, to, front, back: Some(back), asked: true });
+                }
+                other => self.flip = other,
+            }
+        }
+        if self.flip.is_some() { ctx.request_repaint(); }
+    }
+
+    /// The turning card, over everything (call last in each page).
+    fn draw_flip(&mut self, ctx: &egui::Context) {
+        let Some(Flip::Turning { t0, to, front, back, asked }) = &mut self.flip else {
+            if matches!(self.flip, Some(Flip::Leaving { .. })) { ctx.request_repaint(); }
+            return;
+        };
+        let t = t0.elapsed().as_secs_f32() / FLIP_S;
+        if t >= 1.0 {
+            self.flip = None;
+            return;
+        }
+        ctx.request_repaint();
+        if t >= 0.5 && back.is_none() {
+            // the side turned to has no picture yet (the first time): the page itself, this once, for its picture
+            if !*asked {
+                *asked = true;
+                ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot(Default::default()));
+            }
+            return;
+        }
+        let w = ctx.screen_rect();
+        let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("card_flip")));
+        p.rect_filled(w, 0.0, Color32::BLACK);
+        let e = t.min(1.0) * t.min(1.0) * (3.0 - 2.0 * t.min(1.0));       // eased
+        let ang = std::f32::consts::PI * e;                                 // 0 .. π: the card's turn
+        let (tex, a) = if ang < std::f32::consts::FRAC_PI_2 { (front.id(), ang) } else {
+            match back { Some(b) => (b.id(), std::f32::consts::PI - ang), None => return }
+        };
+        // to the debugger the card turns one way, back the other
+        let sign = if *to == (ang < std::f32::consts::FRAC_PI_2) { 1.0 } else { -1.0 };
+        let half = w.width() / 2.0 * a.cos();
+        let grow = w.height() * 0.12 * a.sin();                            // the near edge looks taller, the far one shorter
+        let shade = (255.0 * (1.0 - 0.55 * a.sin())) as u8;
+        let tint = Color32::from_rgb(shade, shade, shade);
+        let mut m = egui::Mesh::with_texture(tex);
+        let n = 24;
+        for k in 0..=n {
+            let u = k as f32 / n as f32;                                    // across the picture
+            let x = w.center().x + (u * 2.0 - 1.0) * half;
+            let d = (u * 2.0 - 1.0) * sign * grow / 2.0;                    // + : nearer
+            m.colored_vertex(egui::pos2(x, w.top() - d), tint);
+            m.colored_vertex(egui::pos2(x, w.bottom() + d), tint);
+            if let Some(v) = m.vertices.len().checked_sub(2) { m.vertices[v].uv = egui::pos2(u, 0.0); m.vertices[v + 1].uv = egui::pos2(u, 1.0); }
+            if k > 0 {
+                let i = (2 * k) as u32;
+                m.add_triangle(i - 2, i - 1, i);
+                m.add_triangle(i - 1, i + 1, i);
+            }
+        }
+        p.add(m);
+    }
+}
+
 /// The debugger's way back: a button just like the bug button and in its exact place, so the same click goes back.
 fn back_button(ctx: &egui::Context, r: Rect) -> bool {
     let id = egui::Id::new("dbg_back_button");
@@ -4986,39 +5097,6 @@ fn back_button(ctx: &egui::Context, r: Rect) -> bool {
     resp.clicked()
 }
 
-/// The page flip between the Big Screen and the debugger (0.45 s): a page turns over its left edge (to the debugger)
-/// or its right edge (back), shaded as it turns, the new page showing beside it. None when it's done.
-fn page_flip(ctx: &egui::Context, flip: Option<(Instant, bool)>) -> Option<(Instant, bool)> {
-    let (t0, fwd) = flip?;
-    let t = t0.elapsed().as_secs_f32() / 0.45;
-    if t >= 1.0 { return None; }
-    let w = ctx.screen_rect();
-    let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("page_flip")));
-    let e = t * t * (3.0 - 2.0 * t);                        // eased
-    let a = std::f32::consts::PI * e;                        // the page's angle, 0 (flat, covering) .. π (turned away)
-    let (hinge, dir) = if fwd { (w.left(), 1.0) } else { (w.right(), -1.0) };
-    let reach = w.width() * a.cos();                         // + : on its own side, - : turned over to the far side
-    let free = hinge + dir * reach;
-    let lift = 40.0 * a.sin();                               // the near edge grows as it comes towards you
-    let shade = (60.0 + 80.0 * a.sin()) as u8;
-    let col = Color32::from_rgba_unmultiplied(shade, shade, (shade as f32 * 1.05).min(255.0) as u8, (255.0 * (1.0 - e * 0.3)) as u8);
-    let mut m = egui::Mesh::default();
-    let i = m.vertices.len() as u32;
-    m.colored_vertex(egui::pos2(hinge, w.top()), col);
-    m.colored_vertex(egui::pos2(free, w.top() - lift), col);
-    m.colored_vertex(egui::pos2(free, w.bottom() + lift), col);
-    m.colored_vertex(egui::pos2(hinge, w.bottom()), col);
-    m.add_triangle(i, i + 1, i + 2);
-    m.add_triangle(i, i + 2, i + 3);
-    p.add(m);
-    // the free edge, lit, and its shadow on the page below
-    p.line_segment([egui::pos2(free, w.top() - lift), egui::pos2(free, w.bottom() + lift)], egui::Stroke::new(2.0_f32, Color32::from_rgb(0xf5, 0xd7, 0x6e)));
-    let sh = Rect::from_x_y_ranges(if dir * reach >= 0.0 { free..=free + dir * 24.0 } else { free + dir * 24.0..=free }, w.y_range());
-    let sh = Rect::from_min_max(egui::pos2(sh.min.x.min(sh.max.x), sh.min.y), egui::pos2(sh.min.x.max(sh.max.x), sh.max.y));
-    p.rect_filled(sh, 0.0, Color32::from_black_alpha((90.0 * a.sin()) as u8));
-    ctx.request_repaint();
-    flip
-}
 
 fn bug_button(ui: &mut egui::Ui, area: Rect) -> bool {
     let r = Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 64.0), vec2(46.0, 46.0));
@@ -5666,6 +5744,7 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.flip_pictures(ctx);
         {
             let s = self.shared.lock().unwrap();
             let shrub = s.shrub_seen || s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o)));
@@ -5883,9 +5962,7 @@ impl eframe::App for App {
                         let back = back_button(ctx, r);
                         ui.label(egui::RichText::new(tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log.")).size(15.0).color(Color32::from_gray(200)));
                         if back || escape {
-                            self.dbg_here = false;
-                            self.flip = Some((Instant::now(), false));
-                            debug::set_on(self.dbg.open, ctx);
+                            self.start_flip(ctx, false);
                         }
                     });
                 });
@@ -5894,7 +5971,7 @@ impl eframe::App for App {
                 egui::SidePanel::right("dbg_back_strip").exact_width(66.0).resizable(false).show_separator_line(false)
                     .frame(egui::Frame::new().fill(Color32::from_gray(28))).show(ctx, |_| {});
                 self.debug_ui(ctx);
-                self.flip = page_flip(ctx, self.flip);
+                self.draw_flip(ctx);
                 return;
             }
         }
@@ -6107,7 +6184,7 @@ impl eframe::App for App {
             p.circle_filled(c - vec2(1.6, 1.6), 1.4, Color32::from_rgb(210, 255, 220)); // the shine
             p.text(c + vec2(0.0, 17.0), Align2::CENTER_CENTER, "Wi-Fi", FontId::proportional(12.0), Color32::from_rgb(120, 255, 140));
         }
-        self.flip = page_flip(ctx, self.flip);   // (the page turning back from the debugger)
+        self.draw_flip(ctx);   // (the card turning back from the debugger)
         egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::BLACK)).show(ctx, |ui| {
             let area = ui.max_rect();
             let p = ui.painter();
@@ -6203,9 +6280,7 @@ impl eframe::App for App {
                     self.store();
                 }
                 if bug_button(ui, area) {
-                    self.dbg_here = true;
-                    self.flip = Some((Instant::now(), true));
-                    debug::set_on(true, ctx);
+                    self.start_flip(ctx, true);
                 }
             }
         });
