@@ -16,11 +16,11 @@ It's live. Turn a knob, press a button, play a note, and the big screen changes 
 It also plays the FM-1 from a keyboard (**Keys**) and shows the notes and chords you play in a
 **spyglass** beside the screen, and on a Mac it works over **Bluetooth** as well as USB.
 
-**No cable? Wi-Fi on Android.** The [Android app](https://github.com/pfkellogg/fm1-big-screen-android/releases/latest)
-(1.6.42 and later, Android 10 and up) connects over the FM-1's own Wi-Fi. For now the FM-1 needs the test firmware
-[Big Screen Classical Wi-Fi 1.0](https://github.com/pfkellogg/fm1-base-wifi/releases/tag/classical-wifi-1.0); Wi-Fi is
-coming to the other Big Screen firmwares. Turn the FM-1 on (its screen shows the Wi-Fi name and an 8-digit password),
-tap **Connect over Wi-Fi** in the app and type them, then hold **PLAY** on the FM-1 for 2 seconds. USB always comes first. Wi-Fi for Mac, Windows and Linux is in the pipeline.
+**No cable? Wi-Fi.** The app connects over the FM-1's own Wi-Fi on Mac, Windows and Linux (see
+[Over Wi-Fi](#over-wi-fi-mac-windows-and-linux-new-in-1415)) and on
+[Android](https://github.com/pfkellogg/fm1-big-screen-android/releases/latest) (Android 10 and up). The FM-1 needs a
+firmware with Wi-Fi: [Big Screen Classical Wi-Fi 1.2](https://github.com/pfkellogg/fm1-base-wifi/releases/tag/classical-wifi-1.2);
+Wi-Fi is coming to the other Big Screen firmwares. USB always comes first.
 
 ## Download (free, for every device)
 
@@ -626,6 +626,9 @@ FM-1 over Wi-Fi is the app's alone (a DAW can't play it over Wi-Fi as on the Mac
 Windows back onto the FM-1's network after the FM-1 was switched off and on (on the Mac it does): tick **Connect
 automatically** when you join it.
 
+- **Quicker and steadier**, from 1.4.19: keys in the FM-1's display no longer stay lit or go missing, and a pulled cable
+  is noticed. Best with [Big Screen Classical Wi-Fi 1.2](https://github.com/pfkellogg/fm1-base-wifi/releases/tag/classical-wifi-1.2),
+  where holding PLAY no longer starts the music.
 - **AirDrop on the Mac**, from 1.4.18: the Mac's AirDrop and Handoff radio pulls its Wi-Fi off the FM-1's channel now and
   then, so notes get lost or stick. While it's on, **AirDrop!** shows under the green light, and a box at the bottom
   right has **Turn it off**: it opens Terminal, where you type your Mac password. It comes back when the Mac restarts
