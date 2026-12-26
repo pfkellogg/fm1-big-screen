@@ -275,7 +275,7 @@ fn answers() -> Answer {
     let mut buf = [0u8; 2048];
     // (a byte the FM-1 ignores every 0.2 s meanwhile: the Mac's Wi-Fi kept awake for the answer, as in Bridge)
     let _ = s.set_read_timeout(Some(Duration::from_millis(200)));
-    for _ in 0..5 {
+    for _ in 0..12 {   // (2.4 s: over the Mac's Wi-Fi an answer can take more than a second)
         if let Ok(n) = s.recv(&mut buf) {
             return if pair_answer(&buf[..n]) == Some(0) { Answer::Code(s) } else { Answer::Yes(s) };
         }
@@ -419,6 +419,7 @@ mod unix {
                     let mut stream = Stream::default();
                     let mut buf = [0u8; 2048];
                     let mut refreshed = Instant::now() - Duration::from_secs(1);
+                    let opened = Instant::now();
                     while !st.load(Ordering::Relaxed) {
                         let n = match sock.recv(&mut buf) {
                             Ok(n) => n,
@@ -431,6 +432,10 @@ mod unix {
                             }
                         };
                         if pair_answer(&buf[..n]) == Some(0) {
+                            if opened.elapsed() < Duration::from_secs(4) {
+                                continue;                     // (a late answer to an ask made while pairing: over a slow
+                                                              // Wi-Fi it can come after the "paired" one)
+                            }
                             break;                            // (the FM-1 restarted and forgot this computer: pair again)
                         }
                         *wr.lock().unwrap() = None;       // (the FM-1 is there)
