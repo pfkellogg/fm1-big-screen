@@ -23,7 +23,7 @@
 
 use std::net::UdpSocket;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 pub const PORT_NAME: &str = "FM-1 Wi-Fi";
@@ -145,6 +145,7 @@ pub fn start() {
                     GEN.fetch_add(1, Ordering::Relaxed);
                 }
                 if bridge.as_ref().is_some_and(|b| b.unanswered()) || USB_HERE.load(Ordering::Relaxed) {
+                    if std::env::var_os("FM1_WIFI_LOG").is_some() { eprintln!("wifi: link ends: {}", if USB_HERE.load(Ordering::Relaxed) { "USB" } else { "unanswered 5 s" }); }
                     bridge = None;                     // the FM-1 stopped answering (switched off), or it's on USB
                 }
                 if bridge.as_ref().is_some_and(|b| b.dead()) {
@@ -427,7 +428,9 @@ fn twice(m: &[u8]) -> bool {
 /// Sends to the FM-1 (what the app sends it, through the ports or straight).
 #[derive(Clone)]
 pub struct Sender {
-    sock: Arc<UdpSocket>,
+    /// the link's socket, swapped for a fresh one when the FM-1 stops answering the old one (seen 2026-12-26: every
+    /// ~50 s the FM-1 went silent to a socket while a new one was answered at once)
+    sock: Arc<RwLock<Arc<UdpSocket>>>,
     /// when the app first sent something not yet answered by anything from the FM-1 (None: all answered)
     waiting: Arc<Mutex<Option<Instant>>>,
 }
@@ -435,15 +438,20 @@ pub struct Sender {
 impl Sender {
     fn new(sock: UdpSocket) -> Option<Sender> {
         sock.set_read_timeout(Some(Duration::from_millis(500))).ok()?;
-        Some(Sender { sock: Arc::new(sock), waiting: Arc::default() })
+        Some(Sender { sock: Arc::new(RwLock::new(Arc::new(sock))), waiting: Arc::default() })
+    }
+
+    fn now(&self) -> Arc<UdpSocket> {
+        self.sock.read().unwrap().clone()
     }
 
     fn send(&self, m: &[u8]) {
         self.waiting.lock().unwrap().get_or_insert_with(Instant::now);
-        let r = self.sock.send(m);
+        let sock = self.now();
+        let r = sock.send(m);
         if twice(m) {
             std::thread::sleep(Duration::from_millis(3));
-            let _ = self.sock.send(m);
+            let _ = sock.send(m);
         }
         if std::env::var_os("FM1_WIFI_LOG").is_some() { eprintln!("wifi out {} B {:?}", m.len(), r.err()); }
     }
@@ -469,7 +477,7 @@ impl Wire {
             .name("FM-1 Wi-Fi awake".into())
             .spawn(move || {
                 while !wst.load(Ordering::Relaxed) {
-                    let _ = ws.send(&[0]);
+                    let _ = ws.read().unwrap().send(&[0]);
                     std::thread::sleep(Duration::from_millis(200));
                 }
             })
@@ -482,10 +490,33 @@ impl Wire {
                 let mut buf = [0u8; 2048];
                 let mut refreshed = Instant::now() - Duration::from_secs(1);
                 let opened = Instant::now();
+                let mut probed = Instant::now();
                 while !st.load(Ordering::Relaxed) {
-                    let n = match sock.recv(&mut buf) {
+                    let now = sock.read().unwrap().clone();
+                    let n = match now.recv(&mut buf) {
                         Ok(n) => n,
-                        Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => continue,
+                        Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {
+                            // a still screen sends nothing back, and the app's keep-alive asks aren't answered: after
+                            // 2 s with no reply, ask for the whole screen (always answered over Wi-Fi; its name is not), so a calm FM-1 never looks gone
+                            // (1.4.15 dropped the link every ~50 s, the user saw it 2026-12-26)
+                            let quiet = wr.lock().unwrap().map(|t| t.elapsed()).unwrap_or_default();
+                            if quiet > Duration::from_secs(2) && probed.elapsed() > Duration::from_secs(2) {
+                                probed = Instant::now();
+                                // first the whole screen asked on this socket; still nothing a second later: a fresh
+                                // socket (the FM-1 answers a new one at once), the app's ports and screen kept
+                                if quiet > Duration::from_millis(3200) {
+                                    if let Some(f) = UdpSocket::bind("0.0.0.0:0").ok().filter(|f| f.connect(FM1).is_ok()
+                                        && f.set_read_timeout(Some(Duration::from_millis(500))).is_ok())
+                                    {
+                                        if std::env::var_os("FM1_WIFI_LOG").is_some() { eprintln!("wifi: fresh socket (no answer {:?})", quiet); }
+                                        *sock.write().unwrap() = Arc::new(f);
+                                        *wr.lock().unwrap() = Some(Instant::now());
+                                    }
+                                }
+                                let _ = sock.read().unwrap().send(&crate::fm1base::request(2));   // (always answered, with its hello)
+                            }
+                            continue;
+                        }
                         // anything else (refused: nothing at 5959 yet; no route: the FM-1 restarting, a Wi-Fi
                         // hiccup; Windows' "reset" after one of those): keep listening, the same link; only leaving
                         // the network ends this
@@ -499,6 +530,7 @@ impl Wire {
                             continue;                     // (a late answer to an ask made while pairing: over a slow
                                                           // Wi-Fi it can come after the "paired" one)
                         }
+                        if std::env::var_os("FM1_WIFI_LOG").is_some() { eprintln!("wifi: link ends: the FM-1 says not paired"); }
                         break;                            // (the FM-1 restarted and forgot this computer: pair again)
                     }
                     *wr.lock().unwrap() = None;       // (the FM-1 is there)
@@ -510,7 +542,7 @@ impl Wire {
                     if let Got::Gap = got {
                         if refreshed.elapsed() > Duration::from_millis(500) {
                             refreshed = Instant::now();
-                            let _ = sock.send(&crate::fm1base::request(2));
+                            let _ = now.send(&crate::fm1base::request(2));
                         }
                     }
                 }
@@ -618,7 +650,7 @@ mod direct {
 
     pub struct Bridge {
         wire: Wire,
-        sock: Arc<UdpSocket>,
+        sock: Arc<RwLock<Arc<UdpSocket>>>,
     }
 
     impl Bridge {

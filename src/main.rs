@@ -6334,13 +6334,16 @@ impl App {
         };
         p.text(egui::pos2(area.center().x, top), Align2::CENTER_CENTER, head, FontId::proportional(40.0), Color32::from_rgb(255, 210, 31));
         p.text(egui::pos2(area.center().x, top + 50.0), Align2::CENTER_CENTER, sub, FontId::proportional(24.0), Color32::from_gray(180));
-        let b = Rect::from_center_size(egui::pos2(area.center().x, top + 110.0), vec2(320.0, 48.0));
-        if ui.put(b, egui::Button::new(egui::RichText::new(tr("How to connect an FM-1: USB or Wi-Fi  ›")).size(20.0))).clicked() {
+        // as wide as its words on one line (in every language), with room between it and the AIK Piano's button
+        let how = tr("How to connect an FM-1: USB or Wi-Fi  ›");
+        let how_w = ui.fonts(|f| f.layout_no_wrap(how.to_string(), FontId::proportional(20.0), Color32::WHITE).size().x) + 48.0;
+        let b = Rect::from_center_size(egui::pos2(area.center().x, top + 110.0), vec2(how_w.max(320.0), 48.0));
+        if ui.put(b, egui::Button::new(egui::RichText::new(how).size(20.0)).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
             self.plug_help = true;
         }
         // the AIK Piano's flavor: Regular, Stretched, or Rick's flavor (quarter-comma meantone) (click to change)
         let t = lookout::TUNING.load(std::sync::atomic::Ordering::Relaxed) as usize;
-        let tb = Rect::from_center_size(egui::pos2(area.center().x, top + 165.0), vec2(520.0, 44.0));
+        let tb = Rect::from_center_size(egui::pos2(area.center().x, top + 182.0), vec2(520.0, 44.0));
         if ui.put(tb, egui::Button::new(egui::RichText::new(trf("AIK Piano: {}  ›", &[&tr(lookout::TUNINGS[t])])).size(20.0)))
             .on_hover_text(tr("Regular: today's tuning (equal temperament). Stretched: like a piano tuner leaves a real piano. Rick's flavor: quarter-comma meantone, pure major thirds, sweet in C and nearby keys. Adaptive: follows what you play, every chord pure, in every key"))
             .clicked()
@@ -6352,7 +6355,7 @@ impl App {
             let kb = Rect::from_min_max(egui::pos2(area.left() + 20.0, area.bottom() - (area.height() * 0.32).max(140.0)), egui::pos2(area.right() - 20.0, area.bottom() - 16.0));
             self.screen_keyboard(ui, kb);
         } else if let Some(k) = &self.keys {
-            p.text(egui::pos2(area.center().x, top + 215.0), Align2::CENTER_CENTER, trf("Keyboard: {}", &[&k.name.split(" (").next().unwrap_or(&k.name)]),
+            p.text(egui::pos2(area.center().x, top + 234.0), Align2::CENTER_CENTER, trf("Keyboard: {}", &[&k.name.split(" (").next().unwrap_or(&k.name)]),
                 FontId::proportional(20.0), Color32::from_gray(150));
         }
     }
