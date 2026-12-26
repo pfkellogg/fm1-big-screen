@@ -16,6 +16,12 @@ It's live. Turn a knob, press a button, play a note, and the big screen changes 
 It also plays the FM-1 from a keyboard (**Keys**) and shows the notes and chords you play in a
 **spyglass** beside the screen, and on a Mac it works over **Bluetooth** as well as USB.
 
+**No cable? Wi-Fi on Android.** The [Android app](https://github.com/pfkellogg/fm1-big-screen-android/releases/latest)
+(1.6.42 and later, Android 10 and up) connects over the FM-1's own Wi-Fi. For now the FM-1 needs the test firmware
+[Big Screen Classical Wi-Fi 1.0](https://github.com/pfkellogg/fm1-base-wifi/releases/tag/classical-wifi-1.0); Wi-Fi is
+coming to the other Big Screen firmwares. Turn the FM-1 on (its screen shows the Wi-Fi name and an 8-digit password),
+tap **Connect over Wi-Fi** in the app and type them, then hold **PLAY** on the FM-1 for 2 seconds. USB always comes first.
+
 ## Download (free, for every device)
 
 | Device | Max (with Mellotrons) | Basic (smaller) |

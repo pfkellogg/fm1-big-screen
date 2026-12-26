@@ -49,6 +49,10 @@
   {
    "h": "5. 演奏する",
    "p": "ノブを回し、ボタンを押し、音を弾くと、小さい画面といっしょに大きい画面も変わります。F キーを押すと全画面になります。画面の下にある「設定」をクリックすると、すべてのボタンが見えます。"
+  },
+  {
+   "h": "6. ケーブルなし：Wi-Fi（Android）",
+   "p": "ケーブル不要：Androidアプリ（1.6.42以降、Android 10以上）はFM-1自身のWi-Fiで接続します。FM-1にはWi-Fi対応のBig Screenファームウェアが必要です。今はテスト版ファームウェアBig Screen Classical Wi-Fi 1.0（github.com/pfkellogg/fm1-base-wifi）で、ほかのBig ScreenファームウェアにもWi-Fiが加わる予定です。1. FM-1の電源を入れると、画面にWi-Fiの名前と8桁のパスワードが出ます。2. アプリで「Connect over Wi-Fi」をタップし、その名前とパスワードを入力します。3. アプリに「Hold PLAY on the FM-1 for 2 seconds」と出たら、PLAYを2秒押し続けます。これでこのタブレットが入れます。次回からは自動でつながります。ケーブルがつながっているときは常にUSBが優先です。Mac、Windows、LinuxのアプリはUSBかBluetoothで接続します。"
   }
  ],
  "chapters": [
@@ -319,7 +323,7 @@
      "name": "音楽ソフトで FM-1 を演奏する",
      "ui": null,
      "where": "お使いの音楽ソフト(DAW)の中",
-     "text": "Ableton Live、FL Abbey、GarageBand は、USB を通して、各パートを FM-1 のそれぞれのトラックに送れます。SLOOP では、チャンネル 1、2、3 がトラック 1、2、3 で、チャンネル 10 がドラムです。"
+     "text": "Ableton Live、FL Studio、GarageBand は、USB を通して、各パートを FM-1 のそれぞれのトラックに送れます。SLOOP では、チャンネル 1、2、3 がトラック 1、2、3 で、チャンネル 10 がドラムです。"
     }
    ]
   },

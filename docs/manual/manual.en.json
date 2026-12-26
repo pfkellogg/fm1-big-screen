@@ -49,6 +49,10 @@
   {
    "h": "5. Play",
    "p": "Turn a knob, press a button, play a note: the big screen changes with the little one. Press F for full screen. Click Settings at the bottom to see all the buttons."
+  },
+  {
+   "h": "6. No cable: Wi-Fi (Android)",
+   "p": "No cable: the Android app (1.6.42 and later, Android 10 and up) connects over the FM-1's own Wi-Fi. The FM-1 needs a firmware with Big Screen over Wi-Fi; for now that is the test firmware Big Screen Classical Wi-Fi 1.0 (github.com/pfkellogg/fm1-base-wifi), and Wi-Fi is coming to the other Big Screen firmwares. 1. Turn the FM-1 on: its screen shows the Wi-Fi name and an 8-digit password. 2. In the app, tap \"Connect over Wi-Fi\" and type that name and password. 3. When the app says \"Hold PLAY on the FM-1 for 2 seconds\", do it: that lets this tablet in. Next time it joins by itself. USB always comes first when the cable is plugged in. The Mac, Windows and Linux apps connect over USB or Bluetooth."
   }
  ],
  "chapters": [
@@ -65,7 +69,7 @@
      "name": "Connect over Bluetooth (Mac)",
      "ui": null,
      "where": "Automatic, after a one-time setup in Audio MIDI Setup",
-     "text": "On the FM-1, turn Bluetooth MIDI on (hold HOME and press GLO). On the Mac, open Audio MIDI Setup, Window, Show MIDI Abbey, click Bluetooth and Connect next to the FM-1. The app then finds it by itself. USB comes first whenever the cable is plugged in."
+     "text": "On the FM-1, turn Bluetooth MIDI on (hold HOME and press GLO). On the Mac, open Audio MIDI Setup, Window, Show MIDI Studio, click Bluetooth and Connect next to the FM-1. The app then finds it by itself. USB comes first whenever the cable is plugged in."
     },
     {
      "name": "Firmware name",
@@ -319,7 +323,7 @@
      "name": "Music programs play the FM-1",
      "ui": null,
      "where": "In your music program (DAW)",
-     "text": "Ableton Live, FL Abbey or GarageBand can send each part to its own FM-1 track over USB: on SLOOP, channels 1, 2 and 3 are tracks 1, 2 and 3, and channel 10 is the drums."
+     "text": "Ableton Live, FL Studio or GarageBand can send each part to its own FM-1 track over USB: on SLOOP, channels 1, 2 and 3 are tracks 1, 2 and 3, and channel 10 is the drums."
     }
    ]
   },

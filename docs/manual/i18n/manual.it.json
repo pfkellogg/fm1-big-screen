@@ -49,6 +49,10 @@
   {
    "h": "5. Suona",
    "p": "Gira una manopola, premi un pulsante, suona una nota: il grande schermo cambia insieme a quello piccolo. Premi F per lo schermo intero. Fai clic su Impostazioni in basso per vedere tutti i pulsanti."
+  },
+  {
+   "h": "6. Senza cavo: Wi-Fi (Android)",
+   "p": "Senza cavo: l'app Android (1.6.42 o successiva, Android 10 o superiore) si collega tramite il Wi-Fi dell'FM-1 stesso. L'FM-1 ha bisogno di un firmware con Big Screen via Wi-Fi; per ora è il firmware di prova Big Screen Classical Wi-Fi 1.0 (github.com/pfkellogg/fm1-base-wifi), e il Wi-Fi arriverà anche sugli altri firmware Big Screen. 1. Accendi l'FM-1: lo schermo mostra il nome del Wi-Fi e una password di 8 cifre. 2. Nell'app, tocca «Connect over Wi-Fi» e scrivi quel nome e quella password. 3. Quando l'app dice «Hold PLAY on the FM-1 for 2 seconds», tieni premuto PLAY per 2 secondi: così fai entrare il tablet. La volta dopo si collega da solo. L'USB ha sempre la precedenza quando il cavo è collegato. Le app per Mac, Windows e Linux si collegano via USB o Bluetooth."
   }
  ],
  "chapters": [
@@ -319,7 +323,7 @@
      "name": "I programmi musicali suonano l'FM-1",
      "ui": null,
      "where": "Nel tuo programma musicale (DAW)",
-     "text": "Ableton Live, FL Abbey o GarageBand possono inviare ogni parte alla sua traccia dell'FM-1 via USB: su SLOOP, i canali 1, 2 e 3 sono le tracce 1, 2 e 3, e il canale 10 è la batteria."
+     "text": "Ableton Live, FL Studio o GarageBand possono inviare ogni parte alla sua traccia dell'FM-1 via USB: su SLOOP, i canali 1, 2 e 3 sono le tracce 1, 2 e 3, e il canale 10 è la batteria."
     }
    ]
   },
