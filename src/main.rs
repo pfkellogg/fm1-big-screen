@@ -575,8 +575,10 @@ struct App {
     last_saved_played: Option<String>,
     full_screen: bool,
     texture: Option<TextureHandle>,
-    /// Where the FM-1's screen was drawn last (the Wi-Fi lamp goes beside it).
+    /// Where the FM-1's screen was drawn last.
     screen_at: Option<Rect>,
+    /// Where the bug button (the debugger) was drawn last: the Wi-Fi lamp goes just below it.
+    bug_at: Option<Rect>,
     last_move: Instant,
     /// Installing the Big Screen firmware: how it's going.
     install: Option<Arc<Mutex<install::Progress>>>,
@@ -902,6 +904,7 @@ impl App {
             full_screen: false,
             texture: None,
             screen_at: None,
+            bug_at: None,
             last_move: Instant::now(),
             install: None,
             confirming: false,
@@ -6031,14 +6034,15 @@ impl eframe::App for App {
             ctx.request_repaint_after(Duration::from_secs(1));
         }
         let side_by_side = (self.side_by_side || simple) && !self.others.is_empty() && !showing_help;   // (simple view, several FM-1s: their screens in a grid, as on the wooden Big Screen)
-        // the Wi-Fi lamp: a big round green light right beside the FM-1's screen (in the black at its left, level with
-        // its top), always shown while the FM-1 comes over Wi-Fi, the bar hidden or not; no room there: the window's corner
+        // the Wi-Fi lamp: a round green light, always shown while the FM-1 comes over Wi-Fi, the bar hidden or not
         if self.link.as_ref().is_some_and(|l| l.wifi_gen.is_some()) {
             let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("wifi_lamp")));
             let win = ctx.screen_rect();
-            let c = match self.screen_at {
-                Some(s) if s.left() - win.left() >= 110.0 => egui::pos2(s.left() - 50.0, s.top() + 20.0),   // (clear of the frame round the screen, with room: the user's ask)
-                _ => win.left_top() + vec2(28.0, 24.0),
+            // just below the bug button at the top right, with room round it (the user's ask 2026-12-26); no bug button
+            // (a help page): the window's top left corner
+            let c = match self.bug_at {
+                Some(b) => egui::pos2(b.center().x, b.bottom() + 24.0),
+                None => win.left_top() + vec2(28.0, 24.0),
             };
             p.circle_filled(c, 8.0, Color32::from_rgba_unmultiplied(40, 255, 90, 40)); // the glow
             p.circle_filled(c, 6.5, Color32::from_rgba_unmultiplied(40, 255, 90, 80));
@@ -6133,7 +6137,9 @@ impl eframe::App for App {
             } else {
                 p.text(area.center(), Align2::CENTER_CENTER, "…", FontId::proportional(40.0), Color32::WHITE);
             }
+            self.bug_at = None;
             if !showing_help {   // (always there, so the simple view never leaves you without the bar)
+                self.bug_at = Some(Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 64.0), vec2(46.0, 46.0)));   // (as bug_button)
                 if figure_button(ui, area, self.simple_view) {
                     self.simple_view = !self.simple_view;
                     self.store();
