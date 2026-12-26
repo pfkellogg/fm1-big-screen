@@ -6037,7 +6037,7 @@ impl eframe::App for App {
             let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("wifi_lamp")));
             let win = ctx.screen_rect();
             let c = match self.screen_at {
-                Some(s) if s.left() - win.left() >= 60.0 => egui::pos2(s.left() - 22.0, s.top() + 14.0),
+                Some(s) if s.left() - win.left() >= 110.0 => egui::pos2(s.left() - 50.0, s.top() + 20.0),   // (clear of the frame round the screen, with room: the user's ask)
                 _ => win.left_top() + vec2(28.0, 24.0),
             };
             p.circle_filled(c, 8.0, Color32::from_rgba_unmultiplied(40, 255, 90, 40)); // the glow

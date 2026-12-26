@@ -144,7 +144,11 @@ pub fn start() {
                 if bridge.as_ref().is_some_and(|b| b.unanswered()) || USB_HERE.load(Ordering::Relaxed) {
                     bridge = None;                     // the FM-1 stopped answering (switched off), or it's on USB
                 }
-                if off == 0 && !USB_HERE.load(Ordering::Relaxed) && bridge.as_ref().is_none_or(|b| b.dead()) {
+                if bridge.as_ref().is_some_and(|b| b.dead()) {
+                    bridge = None;                     // (gone before a new one is made: two ports of one name at once,
+                                                       // and the app took the dead one, seen 2026-12-26)
+                }
+                if off == 0 && !USB_HERE.load(Ordering::Relaxed) && bridge.is_none() {
                     let sock = match pairing.take() {
                         Some(s) => match send_code(s) {
                             Ok(s) => Some(s),
