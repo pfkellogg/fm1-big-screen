@@ -2925,7 +2925,7 @@ impl App {
 
     /// How a name sounds: "KNOB 1" -> "Knob 1", "FM-1" -> "F M 1".
     fn spoken(text: &str) -> String {
-        let t = text.replace("FM-1", "F M 1").replace(" · ", ", ");
+        let t = text.replace("FM-1", "F M 1").replace(" · ", ", ").replace("Bass", "Base").replace("BASS", "BASE");   // (said "base", the instrument)
         let mut out = String::new();
         for w in t.split(' ') {
             let lower = w.chars().all(|c| !c.is_lowercase()) && w.chars().filter(|c| c.is_alphabetic()).count() > 2 && w != "SLOOP";

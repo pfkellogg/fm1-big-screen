@@ -629,7 +629,7 @@ impl Chords {
         });
         ui.horizontal_wrapped(|ui| {
             let r = ui.checkbox(&mut self.band_drums, "Drums"); self.mark("banddrums", r.rect);
-            let r = ui.checkbox(&mut self.band_bass, "Base"); self.mark("bandbass", r.rect);
+            let r = ui.checkbox(&mut self.band_bass, "Bass"); self.mark("bandbass", r.rect);
             ui.label("Chords on");
             for (v, n) in [(ChordsOn::Fm1, "FM-1"), (ChordsOn::Piano, "Piano"), (ChordsOn::Off, "Off")] {
                 let r = ui.selectable_value(&mut self.band_chords, v, n); self.mark(format!("bandchords{n}"), r.rect);
@@ -637,7 +637,7 @@ impl Chords {
             ui.checkbox(&mut self.band_count_in, "Count in").on_hover_text("One bar of sticks before the band starts");
         });
         ui.horizontal(|ui| {
-            for (i, n) in ["Drums", "Base", "Piano"].iter().enumerate() {
+            for (i, n) in ["Drums", "Bass", "Piano"].iter().enumerate() {
                 let mut v = self.band.volume(i);
                 ui.label(egui::RichText::new(*n).size(13.0));
                 if ui.add(crate::proslider::ProSlider::new(&mut v, 0..=127).show_value(false)).changed() { self.band.set_volume(i, v); }
