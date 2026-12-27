@@ -654,7 +654,7 @@ impl crate::App {
             }
         });
         let Some(slot) = self.slots.bench.slot else { return };
-        ui.add_space(12.0);
+        ui.add_space(6.0);
         if let Some(j) = &self.slots.bench.job {
             let t = if j.writing { format!("Saving in USR{}. Leave the cable in.", slot + 1) } else { format!("Reading USR{} from the FM-1", slot + 1) };
             ui.label(RichText::new(t).size(16.0).strong().color(ink()));
@@ -698,7 +698,7 @@ impl crate::App {
             ui.add_space(8.0);
             let at = self.slots.bench.player.as_ref().map(|p| p.at());
             let shape: Vec<f32> = self.slots.bench.sound().map(|(x, _)| x.chunks(x.len() / 240 + 1).map(|c| c.iter().fold(0f32, |m, v| m.max(v.abs()))).collect()).unwrap_or_default();
-            let (r, _) = ui.allocate_exact_size(vec2((ui.available_width() - 250.0).max(200.0), 64.0), Sense::hover());
+            let (r, _) = ui.allocate_exact_size(vec2((ui.available_width() - 250.0).max(200.0), 46.0), Sense::hover());
             let p = ui.painter();
             p.rect_filled(r, 8.0, pick((246, 247, 250), (0x1f, 0x21, 0x27)));
             let w = r.width() / shape.len().max(1) as f32;
@@ -805,8 +805,9 @@ impl crate::App {
             });
         });
         if self.slots.bench.fx != was { self.slots.bench.plain = false }
+        ui.add_space(-4.0);
         if ring { ui.label(RichText::new("These recordings repeat while a key is held, so LENGTH does nothing here. Play holds the note for two seconds.").size(14.0).color(grey())); }
-        ui.add_space(14.0);
+        ui.add_space(8.0);
         let (fx, saved, broken) = (self.slots.bench.fx, self.slots.bench.saved, self.slots.bench.broken);
         ui.horizontal(|ui| {
             let b = egui::Button::new(RichText::new(format!("Save in USR{}", slot + 1)).size(17.0).strong().color(Color32::BLACK)).fill(gold()).min_size(vec2(180.0, 46.0)).corner_radius(10.0);
@@ -890,7 +891,7 @@ impl crate::App {
         if let (Some(m), Some(w)) = (&self.slots.bench.made, &self.slots.bench.whole) {
             ui.label(RichText::new(format!("{}. {}", w.name, m.says)).size(15.0).color(ink()));
         }
-        ui.add_space(8.0);
+        ui.add_space(4.0);
     }
 
     /// Making room for Wi-Fi: before and after, one turning into the other.
