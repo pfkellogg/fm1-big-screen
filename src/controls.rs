@@ -339,28 +339,9 @@ fn slider(ui: &mut egui::Ui, r: Rect, label: &str, v: Option<f32>, centre: bool,
     let resp = ui.interact(r.expand2(vec2(8.0, 4.0)), ui.id().with(("control", id)), Sense::click_and_drag());
     let set = resp.interact_pointer_pos().filter(|_| resp.dragged() || resp.clicked()).map(|q| ((r.bottom() - q.y) / r.height()).clamp(0.0, 1.0));
     let p = ui.painter();
-    // as on the wooden Big Screen: a MiniLab fader, a dark well with tick marks, a black slot, a rubber cap with a white line
     let _ = centre;
-    let w = r.width();
-    p.rect_filled(r.expand2(vec2(0.0, 12.0)), 9.0, Color32::from_rgb(0x1b, 0x1c, 0x20));
-    p.rect_filled(Rect::from_center_size(r.center(), vec2(9.0, r.height())), 4.5, Color32::BLACK);
-    for i in 0..=10 {
-        let ty = r.top() + i as f32 * r.height() / 10.0;
-        for x0 in [r.center().x - w * 0.37, r.center().x + w * 0.22] {
-            p.rect_filled(Rect::from_min_size(egui::pos2(x0, ty - 0.75), vec2(w * 0.15, 1.5)), 0.0, Color32::from_rgb(0x3a, 0x3c, 0x42));
-        }
-    }
-    let ch = (r.height() * 0.2).clamp(14.0, 34.0);
-    let at = v.unwrap_or(0.5);
-    let y = r.bottom() - ch / 2.0 - at * (r.height() - ch);
-    let cap = Rect::from_center_size(egui::pos2(r.center().x, y), vec2(w * 0.82, ch));
-    p.rect_filled(cap.translate(vec2(0.0, 4.0)), 7.0, Color32::from_black_alpha(140));                      // its shadow
     let lit = resp.hovered() || resp.dragged();
-    p.rect_filled(cap, 7.0, Color32::from_rgb(0x1c, 0x1d, 0x21));
-    p.rect_filled(Rect::from_min_max(cap.min, egui::pos2(cap.right(), cap.center().y)), egui::CornerRadius { nw: 7, ne: 7, sw: 0, se: 0 },
-        if lit { Color32::from_rgb(0x58, 0x59, 0x60) } else { Color32::from_rgb(0x3c, 0x3d, 0x42) });
-    p.rect_filled(Rect::from_center_size(cap.center(), vec2(cap.width(), 3.0)), 0.0,
-        if v.is_some() { Color32::from_rgb(0xf2, 0xf2, 0xee) } else { Color32::from_gray(130) });
+    crate::proslider::fader(p, r.expand2(vec2(0.0, 12.0)), v.unwrap_or(0.5), true, lit, v.is_some());   // (every slider in the app is this one)
     p.text(egui::pos2(r.center().x, r.bottom() + 18.0), Align2::CENTER_TOP, label, FontId::proportional(16.0), Color32::from_rgb(0xc9, 0xce, 0xd9));
     (set, resp.drag_stopped() || resp.clicked())
 }
@@ -385,6 +366,8 @@ pub enum Ask {
 /// The app's own sound picked in Sound ("Violin"; empty: none), for the panel's track buttons.
 pub static APP_SOUND_NAME: Mutex<String> = Mutex::new(String::new());
 
+/// The least height the faders get; under it (Settings open in a small window) only the track buttons stay, so nothing overlaps.
+const FADER_ROOM: f32 = 100.0;
 /// Room the track buttons take at a panel's foot.
 const TRACK_H: f32 = 62.0;
 
@@ -432,7 +415,7 @@ pub fn ui(ui: &mut egui::Ui, left: Rect, right: Rect) -> Vec<Ask> {
         for (side, at) in [(&NOW, left), (&SECOND, right)] {
             let mut lock = side.lock().unwrap();
             let Some(k) = lock.as_mut() else { continue };
-            if at.width() < ROOM {
+            if at.width() < ROOM || at.height() < 20.0 + 34.0 + TRACK_H {
                 continue;
             }
             let a = at.shrink2(vec2(10.0, 10.0));
@@ -447,6 +430,7 @@ pub fn ui(ui: &mut egui::Ui, left: Rect, right: Rect) -> Vec<Ask> {
             let tracks = Rect::from_min_max(egui::pos2(a.left(), strip.top() - gap - TRACK_H), egui::pos2(a.right(), strip.top() - gap));
             let body = Rect::from_min_max(a.min + vec2(0.0, 34.0), egui::pos2(a.right(), tracks.top() - 6.0));
             match k.layout {
+                _ if body.height() < FADER_ROOM => {}
                 Layout::MiniLab => minilab(ui, k, body, &mut ask),
                 _ => wheels(ui, k, body, &mut ask),
             }
@@ -462,13 +446,14 @@ pub fn ui(ui: &mut egui::Ui, left: Rect, right: Rect) -> Vec<Ask> {
     }
     let mut lock = NOW.lock().unwrap();
     let Some(k) = lock.as_mut() else { return ask };
-    if left.width() >= ROOM {
+    if left.width() >= ROOM && left.height() >= 20.0 + 34.0 + TRACK_H {     // (else the track buttons would cover the FM-1's own)
         let a = left.shrink2(vec2(10.0, 10.0));
         let p = ui.painter().clone();
         brass_name(&p, a.center_top(), &k.name, a.width());
         let tracks = Rect::from_min_max(egui::pos2(a.left(), a.bottom() - TRACK_H), a.max);
         let a = Rect::from_min_max(a.min + vec2(0.0, 34.0), egui::pos2(a.right(), tracks.top() - 6.0));
         match k.layout {
+            _ if a.height() < FADER_ROOM => {}
             Layout::MiniLab => minilab(ui, k, a, &mut ask),
             _ => wheels(ui, k, a, &mut ask),
         }

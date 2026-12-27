@@ -1226,30 +1226,14 @@ impl App {
         resp.on_hover_text(trf("The FM-1 is never louder than MASTER at {}% (its PLAY button glows red while it's on). Change it with Volume clamping in the app's buttons, or on the FM-1: hold ENV + LFO 1 s and turn MASTER", &[&pct]))
     }
 
-    /// The FM-1 screen's brightness: a small, dim, sideways slider (four stops, dim on the left, bright on the right);
-    /// seldom used, so it stays quiet. Click a spot or drag.
+    /// The FM-1 screen's brightness: a sideways fader with four stops, dim on the left, bright on the right.
     fn dim_slider(&mut self, ui: &mut egui::Ui, w: f32) -> egui::Response {
-        let (r, resp) = ui.allocate_exact_size(vec2(w, 22.0), egui::Sense::click_and_drag());
-        let near = resp.hovered() || resp.dragged();
-        let dim = if near { Color32::from_gray(170) } else { Color32::from_gray(110) };
-        let p = ui.painter();
-        let (left, right) = (r.left() + 8.0, r.right() - 8.0);
-        let y = r.center().y;
-        let x_of = |i: usize| left + (right - left) * i as f32 / 3.0;
-        let mut at = SCREEN_STOPS.iter().position(|&v| v >= self.screen_bright).unwrap_or(3);
-        if let Some(q) = resp.interact_pointer_pos().filter(|_| resp.clicked() || resp.dragged()) {
-            at = (((q.x - left) / (right - left) * 3.0).round().clamp(0.0, 3.0)) as usize;
-        }
-        p.line_segment([egui::pos2(left, y), egui::pos2(right, y)], egui::Stroke::new(3.0_f32, Color32::from_gray(55)));
-        p.line_segment([egui::pos2(left, y), egui::pos2(x_of(at), y)], egui::Stroke::new(3.0_f32, dim));
-        for i in 0..4 {
-            p.circle_filled(egui::pos2(x_of(i), y), 3.0, Color32::from_gray(if i <= at { 120 } else { 60 }));
-        }
-        p.circle_filled(egui::pos2(x_of(at), y), 8.0, dim);
-        if near {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-        }
-        let level = SCREEN_STOPS[at];
+        let mut at = SCREEN_STOPS.iter().position(|&v| v >= self.screen_bright).unwrap_or(3) as u32;
+        let resp = ui.scope(|ui| {
+            ui.spacing_mut().slider_width = w;
+            ui.add(crate::proslider::ProSlider::new(&mut at, 0..=3).max_decimals(0).show_value(false))
+        }).inner;
+        let level = SCREEN_STOPS[at as usize];
         if level != self.screen_bright {
             self.screen_bright = level;
             ui.ctx().request_repaint();          // the next frame sends it (dim_sync)
@@ -1450,32 +1434,28 @@ impl App {
     fn double_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Double off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add(egui::Button::new(tr("Double off")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).clicked() {
                     self.toggle_double();
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
+                if ui.add(egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.double_view = false;
                 }
             });
-            ui.vertical(|ui| {
-                        ui.spacing_mut().slider_width = 110.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, scale: f32, name: &str, unit: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32 / scale;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix(unit).max_decimals(1)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).strip().suffix(unit).max_decimals(1)).on_hover_text(tip);
                     if r.changed() {
                         a.store((v * scale).round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &double::DELAY, 5.0..=50.0, 10.0, tr("Delay"), " ms", tr("How late the second take is"));
-                    slide(ui, &double::DRIFT, 0.0..=5.0, 10.0, tr("Drift"), " ms", tr("How much its timing wanders: how far out of tune it goes"));
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, &double::LEVEL, 0.0..=150.0, 1.0, tr("Level"), "%", tr("How loud the second take is"));
-                    slide(ui, &double::WIDTH, 0.0..=100.0, 1.0, tr("Width"), "%", tr("Where it sits: 0 in the middle, 100 hard right"));
-                });
+                slide(ui, &double::DELAY, 5.0..=50.0, 10.0, tr("Delay"), " ms", tr("How late the second take is"));
+                slide(ui, &double::DRIFT, 0.0..=5.0, 10.0, tr("Drift"), " ms", tr("How much its timing wanders: how far out of tune it goes"));
+                slide(ui, &double::LEVEL, 0.0..=150.0, 1.0, tr("Level"), "%", tr("How loud the second take is"));
+                slide(ui, &double::WIDTH, 0.0..=100.0, 1.0, tr("Width"), "%", tr("Where it sits: 0 in the middle, 100 hard right"));
                 if ui.button(tr("Reset")).on_hover_text(tr("The Double sliders back to where they start")).clicked() {
                     for (s, x) in [&double::DELAY, &double::DRIFT, &double::LEVEL, &double::WIDTH].iter().zip(double::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
@@ -1493,9 +1473,9 @@ impl App {
     /// An effect's sliders: in the bar's room when the bar is open; when it's folded, over the on-screen piano and the
     /// Settings strip. Either way the FM-1's screen keeps its size.
     fn bar_room(ctx: &egui::Context, bar_h: f32, folded: bool, sliders: impl FnOnce(&mut egui::Ui)) {
-        let frame = egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin { left: 28, right: 28, top: 12, bottom: 12 });
+        let frame = egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 28, right: 28, top: 12, bottom: 12 });
         if !folded {
-            egui::TopBottomPanel::bottom("buttons").exact_height(bar_h).show_separator_line(false).frame(frame).show(ctx, sliders);
+            egui::TopBottomPanel::bottom("buttons").exact_height(bar_h).show_separator_line(false).frame(frame).show(ctx, |ui| { egui::ScrollArea::horizontal().show(ui, sliders); });
             return;
         }
         egui::TopBottomPanel::bottom("settings_fold").exact_height(60.0).show_separator_line(false)
@@ -1505,7 +1485,7 @@ impl App {
                 ui.set_width(ctx.screen_rect().width() - 56.0);
                 ui.set_min_height(192.0 - 24.0);
                 ui.spacing_mut().item_spacing.y = 3.0;      // (the tallest, Wright and Sieve, end under the FM-1's screen)
-                sliders(ui);
+                egui::ScrollArea::horizontal().show(ui, sliders);
             });
         });
     }
@@ -1514,31 +1494,27 @@ impl App {
     fn taj_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Taj Mahal off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add(egui::Button::new(tr("Taj Mahal off")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).clicked() {
                     self.toggle_taj();
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
+                if ui.add(egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.taj_view = false;
                 }
             });
-            ui.vertical(|ui| {
-                ui.spacing_mut().slider_width = 110.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, scale: f32, name: &str, unit: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32 / scale;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix(unit).max_decimals(1)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).strip().suffix(unit).max_decimals(1)).on_hover_text(tip);
                     if r.changed() {
                         a.store((v * scale).round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &taj::HANG, 3.0..=30.0, 10.0, tr("Hang"), " s", tr("How long a note hangs under the dome (the real one: about 20 seconds)"));
-                    slide(ui, &taj::MARBLE, 0.0..=100.0, 1.0, tr("Marble"), "%", tr("How bright the stone answers"));
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, &taj::LEVEL, 0.0..=150.0, 1.0, tr("Level"), "%", tr("How loud the space is, beside the FM-1 itself"));
-                });
+                slide(ui, &taj::HANG, 3.0..=30.0, 10.0, tr("Hang"), " s", tr("How long a note hangs under the dome (the real one: about 20 seconds)"));
+                slide(ui, &taj::MARBLE, 0.0..=100.0, 1.0, tr("Marble"), "%", tr("How bright the stone answers"));
+                slide(ui, &taj::LEVEL, 0.0..=150.0, 1.0, tr("Level"), "%", tr("How loud the space is, beside the FM-1 itself"));
                 if ui.button(tr("Reset")).on_hover_text(tr("The Taj Mahal's sliders back to where they start")).clicked() {
                     for (s, x) in [&taj::HANG, &taj::MARBLE, &taj::LEVEL].iter().zip(taj::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
@@ -1588,32 +1564,28 @@ impl App {
     fn shimmer_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Shimmer off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add(egui::Button::new(tr("Shimmer off")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).clicked() {
                     self.toggle_shimmer();
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
+                if ui.add(egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.shimmer_view = false;
                 }
             });
-            ui.vertical(|ui| {
-                ui.spacing_mut().slider_width = 110.0;
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, scale: f32, name: &str, unit: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32 / scale;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix(unit).max_decimals(1)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).strip().suffix(unit).max_decimals(1)).on_hover_text(tip);
                     if r.changed() {
                         a.store((v * scale).round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &shimmer::SPACE, 1.0..=15.0, 10.0, tr("Space"), " s", tr("How long the sound rings on after you let go"));
-                    slide(ui, &shimmer::SHIMMER, 0.0..=100.0, 1.0, tr("Shimmer"), "%", tr("How much of the ringing climbs an octave, glowing"));
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, &shimmer::ECHO, 0.0..=900.0, 1.0, tr("Echo"), " ms", tr("Time between echoes, bouncing left and right (0: no echoes)"));
-                    slide(ui, &shimmer::LEVEL, 0.0..=150.0, 1.0, tr("Level"), "%", tr("How loud the space is, beside the FM-1 itself"));
-                });
+                slide(ui, &shimmer::SPACE, 1.0..=15.0, 10.0, tr("Space"), " s", tr("How long the sound rings on after you let go"));
+                slide(ui, &shimmer::SHIMMER, 0.0..=100.0, 1.0, tr("Shimmer"), "%", tr("How much of the ringing climbs an octave, glowing"));
+                slide(ui, &shimmer::ECHO, 0.0..=900.0, 1.0, tr("Echo"), " ms", tr("Time between echoes, bouncing left and right (0: no echoes)"));
+                slide(ui, &shimmer::LEVEL, 0.0..=150.0, 1.0, tr("Level"), "%", tr("How loud the space is, beside the FM-1 itself"));
                 if ui.button(tr("Reset")).on_hover_text(tr("The Shimmer sliders back to where they start")).clicked() {
                     for (s, x) in [&shimmer::SPACE, &shimmer::SHIMMER, &shimmer::ECHO, &shimmer::LEVEL].iter().zip(shimmer::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
@@ -1632,18 +1604,20 @@ impl App {
     fn leslie_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Leslie off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add(egui::Button::new(tr("Leslie off")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).clicked() {
                     self.toggle_leslie();
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
+                if ui.add(egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.leslie_view = false;
                 }
             });
-            ui.vertical(|ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
                 let fast = leslie::FAST.load(std::sync::atomic::Ordering::Relaxed);
                 let label = if fast { tr("Fast") } else { tr("Slow") };
                 let horn = leslie::HORN_NOW.load(std::sync::atomic::Ordering::Relaxed) as f32 / 1000.0;
-                ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_max_width(130.0);
                     let b = egui::Button::new(egui::RichText::new(label).size(18.0).strong()).fill(if fast { Color32::from_rgb(200, 90, 30) } else { Color32::from_rgb(40, 90, 150) });
                     if ui.add_sized([110.0, 34.0], b).on_hover_text(tr("Slow (chorale) or Fast (tremolo): the organ's switch. Flip it and hear the speaker speed up or slow down, the heavy drum a few seconds behind the horn. Key: O")).clicked() {
                         self.leslie_flip();
@@ -1651,23 +1625,20 @@ impl App {
                     ui.label(egui::RichText::new(format!("{:.1} {}", horn, tr("turns/s"))).color(Color32::from_gray(200))).on_hover_text(tr("How fast the horn spins now"));
                     ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                         .on_hover_text(tr("A real Leslie is all spin. The FM-1's own output plays it plain at the same time and hides the spin: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
-                    self.own_sound_slider(ui);
                 });
-                ui.spacing_mut().slider_width = 50.0;
+                self.own_sound_slider(ui);
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).strip().suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &leslie::DRIVE, 0.0..=100.0, tr("Drive"), tr("How hard the Leslie's tube amp is pushed: warm grit"));
-                    slide(ui, &leslie::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud the spinning speaker is, beside the FM-1 itself"));
-                    slide(ui, &leslie::WIDTH, 0.0..=100.0, tr("Width"), tr("How far it sweeps left and right"));
-                });
+                slide(ui, &leslie::DRIVE, 0.0..=100.0, tr("Drive"), tr("How hard the Leslie's tube amp is pushed: warm grit"));
+                slide(ui, &leslie::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud the spinning speaker is, beside the FM-1 itself"));
+                slide(ui, &leslie::WIDTH, 0.0..=100.0, tr("Width"), tr("How far it sweeps left and right"));
                 if ui.button(tr("Reset")).on_hover_text(tr("The Leslie sliders back to where they start")).clicked() {
                     for (s, x) in [&leslie::DRIVE, &leslie::LEVEL, &leslie::WIDTH].iter().zip(leslie::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
@@ -1701,11 +1672,10 @@ impl App {
                     self.store();
                 }
             });
-            ui.vertical(|ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
                 let mut changed = false;
                 let mut flip = false;
-                ui.spacing_mut().slider_width = 34.0;
-                ui.spacing_mut().item_spacing = egui::vec2(5.0, 6.0);
                 let sw = sieve::switches();
                 let names = [
                     ("Auto", "The threshold follows the loudest frequency: Threshold is then how far below it still passes"),
@@ -1714,36 +1684,31 @@ impl App {
                 ];
                 let switch = |ui: &mut egui::Ui, i: usize, changed: &mut bool| {
                     let on = sw[i].load(std::sync::atomic::Ordering::Relaxed);
-                    if ui.add_sized([66.0, 28.0], egui::SelectableLabel::new(on, tr(names[i].0))).on_hover_text(tr(names[i].1)).clicked() {
+                    if ui.scope(|ui| { ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend); ui.add_sized([100.0, 36.0], egui::SelectableLabel::new(on, tr(names[i].0))) }).inner.on_hover_text(tr(names[i].1)).clicked() {
                         sw[i].store(!on, std::sync::atomic::Ordering::Relaxed);
                         *changed = true;
                     }
                 };
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, top: f32, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, 0.0..=top).text(name).max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, 0.0..=top).text(name).strip().max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &sieve::THRESHOLD, 100.0, tr("Threshold"), tr("How loud a frequency must be to pass: up, more goes (with Auto: down, only the loudest stay)"));
-                    slide(ui, &sieve::TILT, 100.0, tr("Tilt"), tr("50 is even; up, the highs pass more easily; down, the lows do"));
-                    slide(ui, &sieve::SHARP, 100.0, tr("Sharp"), tr("100: each frequency on its own; down, an open frequency takes its neighbours along"));
-                    switch(ui, 0, &mut flip);
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, &sieve::ATTACK, 100.0, tr("Attack"), tr("How fast a frequency fades in when it passes"));
-                    slide(ui, &sieve::RELEASE, 100.0, tr("Release"), tr("How long a frequency rings on after it stops passing: long, like a reverb"));
-                    slide(ui, &sieve::MIX, 100.0, tr("Mix"), tr("The gate against the sound as it was"));
-                    switch(ui, 1, &mut flip);
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, &sieve::LOW, 100.0, tr("Low"), tr("Frequencies below this are left alone (0: none)"));
-                    slide(ui, &sieve::HIGH, 100.0, tr("High"), tr("Frequencies above this are left alone (100: none)"));
-                    slide(ui, &sieve::LEVEL, 150.0, tr("Level"), tr("How loud Sieve is"));
-                    switch(ui, 2, &mut flip);
+                slide(ui, &sieve::THRESHOLD, 100.0, tr("Threshold"), tr("How loud a frequency must be to pass: up, more goes (with Auto: down, only the loudest stay)"));
+                slide(ui, &sieve::TILT, 100.0, tr("Tilt"), tr("50 is even; up, the highs pass more easily; down, the lows do"));
+                slide(ui, &sieve::SHARP, 100.0, tr("Sharp"), tr("100: each frequency on its own; down, an open frequency takes its neighbours along"));
+                slide(ui, &sieve::ATTACK, 100.0, tr("Attack"), tr("How fast a frequency fades in when it passes"));
+                slide(ui, &sieve::RELEASE, 100.0, tr("Release"), tr("How long a frequency rings on after it stops passing: long, like a reverb"));
+                slide(ui, &sieve::MIX, 100.0, tr("Mix"), tr("The gate against the sound as it was"));
+                slide(ui, &sieve::LOW, 100.0, tr("Low"), tr("Frequencies below this are left alone (0: none)"));
+                slide(ui, &sieve::HIGH, 100.0, tr("High"), tr("Frequencies above this are left alone (100: none)"));
+                slide(ui, &sieve::LEVEL, 150.0, tr("Level"), tr("How loud Sieve is"));
+                ui.vertical(|ui| {
+                    ui.set_min_width(80.0);
+                    for i in 0..3 { switch(ui, i, &mut flip); }
                 });
                 if changed || flip {
                     self.store();
@@ -1755,13 +1720,13 @@ impl App {
     fn tape_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Wright off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add(egui::Button::new(tr("Wright off")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).clicked() {
                     self.toggle_tape();
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
+                if ui.add(egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.tape_view = false;
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("Wright's sliders and heads back to where they start")).clicked() {
+                if ui.add(egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("Wright's sliders and heads back to where they start")).clicked() {
                     for (s, x) in [&tapeecho::SPEED, &tapeecho::SWELL, &tapeecho::WEAR, &tapeecho::ECHO, &tapeecho::LEVEL].iter().zip(tapeecho::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1771,10 +1736,13 @@ impl App {
                     self.store();
                 }
             });
-            ui.vertical(|ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
                 let mut changed = false;
-                ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_min_width(150.0);
                     ui.label(egui::RichText::new(tr("Heads:")).color(Color32::from_rgb(255, 200, 90)));
+                    ui.horizontal(|ui| {
                     for (h, (name, tip)) in tapeecho::HEADS.iter().zip([("S", "Short: the closest echo"), ("M", "Medium"), ("L", "Long: the furthest echo")]) {
                         let on = h.load(std::sync::atomic::Ordering::Relaxed);
                         if ui.add_sized([44.0, 30.0], egui::SelectableLabel::new(on, name)).on_hover_text(tr(tip)).clicked() {
@@ -1782,25 +1750,21 @@ impl App {
                             changed = true;
                         }
                     }
+                    });
                 });
-                ui.spacing_mut().slider_width = 50.0;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).strip().suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &tapeecho::SPEED, 0.0..=100.0, tr("Speed"), tr("The tape's speed: 50 is the machine's own; down, the echoes further apart (and the pitch slides while it moves)"));
-                    slide(ui, &tapeecho::SWELL, 0.0..=100.0, tr("Swell"), tr("How much comes back round: more repeats, and at the top it sings by itself"));
-                    slide(ui, &tapeecho::WEAR, 0.0..=100.0, tr("Wear"), tr("The tape's age: wow, flutter, hiss and a duller top"));
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, &tapeecho::ECHO, 0.0..=100.0, tr("Echo"), tr("How loud the echoes are"));
-                    slide(ui, &tapeecho::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Wright is"));
-                });
+                slide(ui, &tapeecho::SPEED, 0.0..=100.0, tr("Speed"), tr("The tape's speed: 50 is the machine's own; down, the echoes further apart (and the pitch slides while it moves)"));
+                slide(ui, &tapeecho::SWELL, 0.0..=100.0, tr("Swell"), tr("How much comes back round: more repeats, and at the top it sings by itself"));
+                slide(ui, &tapeecho::WEAR, 0.0..=100.0, tr("Wear"), tr("The tape's age: wow, flutter, hiss and a duller top"));
+                slide(ui, &tapeecho::ECHO, 0.0..=100.0, tr("Echo"), tr("How loud the echoes are"));
+                slide(ui, &tapeecho::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Wright is"));
                 if changed {
                     self.store();
                 }
@@ -1811,13 +1775,13 @@ impl App {
     fn tube_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Tube off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add(egui::Button::new(tr("Tube off")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).clicked() {
                     self.toggle_tube();
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Meter there brings these back)")).clicked() {
+                if ui.add(egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The bar's buttons (Meter there brings these back)")).clicked() {
                     self.tube_view = false;
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The Tube sliders back to where they start")).clicked() {
+                if ui.add(egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The Tube sliders back to where they start")).clicked() {
                     for (s, x) in tube::sliders().iter().zip(tube::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
                     }
@@ -1844,31 +1808,28 @@ impl App {
                 ui.label(egui::RichText::new(trf("Squeezing {} dB", &[&format!("{gr:.1}")])).color(Color32::from_rgb(255, 200, 90)));
                 ui.ctx().request_repaint_after(Duration::from_millis(50));
             });
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.vertical(|ui| {
+                    ui.set_max_width(130.0);
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("Tube changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
-                self.own_sound_slider(ui);
                 });
-                ui.spacing_mut().slider_width = 50.0;
+                self.own_sound_slider(ui);
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).strip().suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &tube::INPUT, 0.0..=100.0, tr("Input"), tr("How hard the sound drives the tube: up, it squeezes harder (soft at first, a limiter at the top), as on the original"));
-                    slide(ui, &tube::RECOVERY, 0.0..=100.0, tr("Recovery"), tr("How fast the tube lets go after a loud note: down, quick and lively; up, slow and smooth"));
-                    slide(ui, &tube::WARMTH, 0.0..=100.0, tr("Warmth"), tr("The tubes and transformers: up, rounder and warmer, more of the second harmonic"));
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, &tube::MIX, 0.0..=100.0, tr("Mix"), tr("The squeezed sound against the plain one (below 100: parallel compression, punch with the peaks kept)"));
-                    slide(ui, &tube::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Tube is"));
-                });
+                slide(ui, &tube::INPUT, 0.0..=100.0, tr("Input"), tr("How hard the sound drives the tube: up, it squeezes harder (soft at first, a limiter at the top), as on the original"));
+                slide(ui, &tube::RECOVERY, 0.0..=100.0, tr("Recovery"), tr("How fast the tube lets go after a loud note: down, quick and lively; up, slow and smooth"));
+                slide(ui, &tube::WARMTH, 0.0..=100.0, tr("Warmth"), tr("The tubes and transformers: up, rounder and warmer, more of the second harmonic"));
+                slide(ui, &tube::MIX, 0.0..=100.0, tr("Mix"), tr("The squeezed sound against the plain one (below 100: parallel compression, punch with the peaks kept)"));
+                slide(ui, &tube::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Tube is"));
                 if changed {
                     self.store();
                 }
@@ -1879,44 +1840,41 @@ impl App {
     fn studio_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Abbey off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add(egui::Button::new(tr("Abbey off")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).clicked() {
                     self.toggle_studio();
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
+                if ui.add(egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.studio_view = false;
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The Abbey sliders back to where they start")).clicked() {
+                if ui.add(egui::Button::new(tr("Reset")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The Abbey sliders back to where they start")).clicked() {
                     for (s, x) in [&studio::TAPE, &studio::COMPRESS, &studio::CHAMBER, &studio::ECHO, &studio::LEVEL].iter().zip(studio::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
                     }
                     self.store();
                 }
             });
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.vertical(|ui| {
+                    ui.set_max_width(130.0);
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("Abbey changes the sound itself (tape, compressor). The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
-                self.own_sound_slider(ui);
                 });
-                ui.spacing_mut().slider_width = 50.0;
+                self.own_sound_slider(ui);
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).strip().suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &studio::TAPE, 0.0..=100.0, tr("Tape"), tr("A tube tape machine: warm saturation, a bump in the lows, the top gently rounded"));
-                    slide(ui, &studio::COMPRESS, 0.0..=100.0, tr("Compress"), tr("A slow tube compressor: loud notes pulled down, quiet ones lifted"));
-                    slide(ui, &studio::CHAMBER, 0.0..=100.0, tr("Chamber"), tr("The echo chamber: a bright stone room around the sound"));
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, &studio::ECHO, 0.0..=100.0, tr("Echo"), tr("A tape echo feeding the chamber: short repeats that bloom into the room"));
-                    slide(ui, &studio::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Abbey is"));
-                });
+                slide(ui, &studio::TAPE, 0.0..=100.0, tr("Tape"), tr("A tube tape machine: warm saturation, a bump in the lows, the top gently rounded"));
+                slide(ui, &studio::COMPRESS, 0.0..=100.0, tr("Compress"), tr("A slow tube compressor: loud notes pulled down, quiet ones lifted"));
+                slide(ui, &studio::CHAMBER, 0.0..=100.0, tr("Chamber"), tr("The echo chamber: a bright stone room around the sound"));
+                slide(ui, &studio::ECHO, 0.0..=100.0, tr("Echo"), tr("A tape echo feeding the chamber: short repeats that bloom into the room"));
+                slide(ui, &studio::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Abbey is"));
                 if changed {
                     self.store();
                 }
@@ -1948,8 +1906,7 @@ impl App {
     fn own_sound_slider(&mut self, ui: &mut egui::Ui) {
         let mut pct = (self.knobs.master / 1023.0 * 100.0).clamp(0.0, 100.0);
         let r = ui.scope(|ui| {
-            ui.spacing_mut().slider_width = 110.0;
-            ui.add(crate::proslider::ProSlider::new(&mut pct, 0.0..=100.0).text(tr("FM-1's own sound")).suffix("%").max_decimals(0))
+            ui.add(crate::proslider::ProSlider::new(&mut pct, 0.0..=100.0).text(tr("FM-1's own sound")).strip().suffix("%").max_decimals(0))
         }).inner.on_hover_text(tr("Slide it to 0 to hear only this computer: the FM-1's MASTER goes down, so its own speaker and headphones go quiet. If this computer goes quiet too, set USB AUDIO to FULL on the FM-1 (SLOOP: hold HOME, SELECT to AUDIO, KNOB 2 to FULL)."));
         if r.changed() {
             let v = (pct / 100.0 * 1023.0).round() as u16;
@@ -2131,33 +2088,30 @@ impl App {
                 }
             });
             ui.add_space(12.0);
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.vertical(|ui| {
+                    ui.set_max_width(130.0);
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("The guitar changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
-                self.own_sound_slider(ui);
                 });
-                ui.spacing_mut().slider_width = 70.0;
+                self.own_sound_slider(ui);
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, i: usize, name: &str, tip: &str| {
                     let a = &guitar::SLIDERS[k][i];
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, 0.0..=if i == 4 { 150.0 } else { 100.0 }).text(name).max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, 0.0..=if i == 4 { 150.0 } else { 100.0 }).text(name).strip().max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
                 let names = GUITAR_SLIDERS[k];
-                ui.horizontal(|ui| {
-                    slide(ui, 0, tr(names[0].0), tr(names[0].1));
-                    slide(ui, 1, tr(names[1].0), tr(names[1].1));
-                    slide(ui, 2, tr(names[2].0), tr(names[2].1));
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, 3, tr(names[3].0), tr(names[3].1));
-                    slide(ui, 4, tr("Level"), tr("How loud this guitar is"));
-                });
+                slide(ui, 0, tr(names[0].0), tr(names[0].1));
+                slide(ui, 1, tr(names[1].0), tr(names[1].1));
+                slide(ui, 2, tr(names[2].0), tr(names[2].1));
+                slide(ui, 3, tr(names[3].0), tr(names[3].1));
+                slide(ui, 4, tr("Level"), tr("How loud this guitar is"));
                 if changed {
                     self.store();
                 }
@@ -2170,16 +2124,19 @@ impl App {
     fn juno_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Juno Chorus off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add(egui::Button::new(tr("Juno Chorus off")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).clicked() {
                     self.toggle_juno();
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
+                if ui.add(egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.juno_view = false;
                 }
             });
-            ui.vertical(|ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
                 let now = juno::MODE.load(std::sync::atomic::Ordering::Relaxed);
-                ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_max_width(230.0);
+                    ui.horizontal(|ui| {
                     for (m, tip) in [(1, tr("I: a slow, gentle sweep (0.5 times a second), the Juno's classic pad sound")),
                                      (2, tr("II: deeper-feeling and faster (0.86 times a second): lush strings")),
                                      (3, tr("I+II: both buttons held, a fast shallow shimmer (almost 10 times a second): a Leslie-like wobble"))] {
@@ -2190,24 +2147,22 @@ impl App {
                             self.juno_mode(m);
                         }
                     }
+                    });
                     ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                         .on_hover_text(tr("The chorus is the plain sound and the sweeping copy together. If the FM-1's own output is heard too, turn Dry down to 0 (the FM-1 brings the plain sound)."));
-                    self.own_sound_slider(ui);
                 });
-                ui.spacing_mut().slider_width = 70.0;
+                self.own_sound_slider(ui);
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).strip().suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &juno::MIX, 0.0..=150.0, tr("Mix"), tr("How loud the sweeping copy is: more is wider and more watery"));
-                    slide(ui, &juno::DRY, 0.0..=100.0, tr("Dry"), tr("How loud the plain sound is on this computer (0 when the FM-1's own output is heard too)"));
-                });
+                slide(ui, &juno::MIX, 0.0..=150.0, tr("Mix"), tr("How loud the sweeping copy is: more is wider and more watery"));
+                slide(ui, &juno::DRY, 0.0..=100.0, tr("Dry"), tr("How loud the plain sound is on this computer (0 when the FM-1's own output is heard too)"));
                 if ui.button(tr("Reset")).on_hover_text(tr("Juno Chorus back to where it starts: I, Mix 100%, Dry 100%")).clicked() {
                     for (s, x) in [&juno::MODE, &juno::MIX, &juno::DRY].iter().zip(juno::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
@@ -2224,38 +2179,35 @@ impl App {
     fn melancholy_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
             ui.vertical(|ui| {
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Melancholy off")).wrap_mode(egui::TextWrapMode::Extend)).clicked() {
+                if ui.add(egui::Button::new(tr("Melancholy off")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).clicked() {
                     self.toggle_melancholy();
                 }
-                if ui.add_sized([140.0, 32.0], egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
+                if ui.add(egui::Button::new(tr("Buttons")).wrap_mode(egui::TextWrapMode::Extend).min_size(egui::vec2(150.0, 32.0))).on_hover_text(tr("The bar's buttons (Sliders there brings these back)")).clicked() {
                     self.melancholy_view = false;
                 }
             });
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                ui.vertical(|ui| {
+                    ui.set_max_width(130.0);
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("Melancholy changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
-                self.own_sound_slider(ui);
                 });
-                ui.spacing_mut().slider_width = 50.0;
+                self.own_sound_slider(ui);
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
                     let mut v = a.load(std::sync::atomic::Ordering::Relaxed) as f32;
-                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).suffix("%").max_decimals(0)).on_hover_text(tip);
+                    let r = ui.add(crate::proslider::ProSlider::new(&mut v, range).text(name).strip().suffix("%").max_decimals(0)).on_hover_text(tip);
                     if r.changed() {
                         a.store(v.round() as u32, std::sync::atomic::Ordering::Relaxed);
                     }
                     changed |= r.drag_stopped() || (r.changed() && !r.dragged());
                 };
-                ui.horizontal(|ui| {
-                    slide(ui, &melancholy::NOSTALGIA, 0.0..=100.0, tr("Nostalgia"), tr("An old tape machine: the pitch wavers slowly, the top is rolled off, warm"));
-                    slide(ui, &melancholy::FRAGILE, 0.0..=100.0, tr("Fragile"), tr("The sound can't hold steady: its pitch wanders and it fades a little now and then, like worn tape"));
-                    slide(ui, &melancholy::DISTANCE, 0.0..=100.0, tr("Distance"), tr("Far away: a dark room around it, the sound further back"));
-                });
-                ui.horizontal(|ui| {
-                    slide(ui, &melancholy::MEMORY, 0.0..=100.0, tr("Memory"), tr("An old record: hiss and the odd crackle"));
-                    slide(ui, &melancholy::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Melancholy is"));
-                });
+                slide(ui, &melancholy::NOSTALGIA, 0.0..=100.0, tr("Nostalgia"), tr("An old tape machine: the pitch wavers slowly, the top is rolled off, warm"));
+                slide(ui, &melancholy::FRAGILE, 0.0..=100.0, tr("Fragile"), tr("The sound can't hold steady: its pitch wanders and it fades a little now and then, like worn tape"));
+                slide(ui, &melancholy::DISTANCE, 0.0..=100.0, tr("Distance"), tr("Far away: a dark room around it, the sound further back"));
+                slide(ui, &melancholy::MEMORY, 0.0..=100.0, tr("Memory"), tr("An old record: hiss and the odd crackle"));
+                slide(ui, &melancholy::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Melancholy is"));
                 if ui.button(tr("Reset")).on_hover_text(tr("The Melancholy sliders back to where they start")).clicked() {
                     for (s, x) in [&melancholy::NOSTALGIA, &melancholy::FRAGILE, &melancholy::DISTANCE, &melancholy::MEMORY, &melancholy::LEVEL].iter().zip(melancholy::DEFAULTS) {
                         s.store(x, std::sync::atomic::Ordering::Relaxed);
@@ -3896,6 +3848,11 @@ impl App {
                 (Some("double"), _) => self.toggle_double(),
                 (Some("shimmer"), _) => self.toggle_shimmer(),
                 (Some("taj"), _) => self.toggle_taj(),
+                (Some("pedals"), Some(k)) if k < guitar::KINDS => self.guitar_view = if self.guitar_view.is_some() { None } else { Some(k) },
+                (Some("sampler"), _) => self.sampler_open = !self.sampler_open,
+                (Some("chords"), _) => self.chords_open = !self.chords_open,
+                (Some("melancholy"), _) => self.toggle_melancholy(),
+                (Some("settings"), _) => self.settings_open = !self.settings_open,
                 (Some("leslie"), _) => self.toggle_leslie(),
                 (Some("floyd"), _) => self.toggle_tape(),
                 (Some("sieve"), _) => self.toggle_sieve(),

@@ -1373,7 +1373,7 @@ impl Default for SamplerUi {
         SamplerUi {
             sampler: None,
             err: None,
-            tab: Tab::Pad,
+            tab: match std::env::var("FM1_SAMPLER_TAB").as_deref() { Ok("mixer") => Tab::Mixer, Ok("effects") => Tab::Effects, _ => Tab::Pad },   // (the photographs)
             sel: 0,
             down: [false; PADS],
             key_down: Vec::new(),
@@ -1799,30 +1799,27 @@ impl SamplerUi {
             painter.text(r.center(), egui::Align2::CENTER_CENTER, tr("Empty: drop a WAV file, record the FM-1, or Auto-sample it"), egui::FontId::proportional(17.0), Color32::from_gray(150));
         }
         ui.spacing_mut().slider_width = 80.0;
-        egui::Grid::new("pad_knobs").num_columns(2).spacing([20.0, 6.0]).show(ui, |ui| {
-            ui.add(crate::proslider::ProSlider::new(&mut p.level, 0.0..=1.5).text(tr("Level")).fixed_decimals(2));
-            ui.add(crate::proslider::ProSlider::new(&mut p.pan, -1.0..=1.0).text(tr("Pan")).fixed_decimals(2));
-            ui.end_row();
-            ui.add(crate::proslider::ProSlider::new(&mut p.pitch, -24.0..=24.0).text(tr("Pitch")).suffix(" st").fixed_decimals(1));
-            ui.add(crate::proslider::ProSlider::new(&mut p.attack, 0.0..=2.0).text(tr("Attack")).suffix(" s").fixed_decimals(2));
-            ui.end_row();
-            ui.add(crate::proslider::ProSlider::new(&mut p.release, 0.01..=4.0).text(tr("Release")).suffix(" s").fixed_decimals(2).logarithmic(true));
-            ui.add(crate::proslider::ProSlider::new(&mut p.cutoff, 0.0..=1.0).text(tr("Cutoff")).custom_formatter(|v, _| format!("{:.0} Hz", 20.0 * 1000f64.powf(v))));
-            ui.end_row();
-            ui.add(crate::proslider::ProSlider::new(&mut p.reso, 0.0..=1.0).text(tr("Resonance")).fixed_decimals(2));
-            ui.add(crate::proslider::ProSlider::new(&mut p.echo, 0.0..=1.0).text(tr("Echo")).fixed_decimals(2));
-            ui.end_row();
-            ui.add(crate::proslider::ProSlider::new(&mut p.room, 0.0..=1.0).text(tr("Room")).fixed_decimals(2));
+        ui.horizontal_top(|ui| {
+            ui.add(crate::proslider::ProSlider::new(&mut p.level, 0.0..=1.5).text(tr("Level")).strip().fixed_decimals(2));
+            ui.add(crate::proslider::ProSlider::new(&mut p.pan, -1.0..=1.0).text(tr("Pan")).strip().fixed_decimals(2));
+            ui.add(crate::proslider::ProSlider::new(&mut p.pitch, -24.0..=24.0).text(tr("Pitch")).strip().suffix(" st").fixed_decimals(1));
+            ui.add(crate::proslider::ProSlider::new(&mut p.attack, 0.0..=2.0).text(tr("Attack")).strip().suffix(" s").fixed_decimals(2));
+            ui.add(crate::proslider::ProSlider::new(&mut p.release, 0.01..=4.0).text(tr("Release")).strip().suffix(" s").fixed_decimals(2).logarithmic(true));
+        });
+        ui.horizontal_top(|ui| {
+            ui.add(crate::proslider::ProSlider::new(&mut p.cutoff, 0.0..=1.0).text(tr("Cutoff")).strip().custom_formatter(|v, _| format!("{:.0} Hz", 20.0 * 1000f64.powf(v))));
+            ui.add(crate::proslider::ProSlider::new(&mut p.reso, 0.0..=1.0).text(tr("Resonance")).strip().fixed_decimals(2));
+            ui.add(crate::proslider::ProSlider::new(&mut p.echo, 0.0..=1.0).text(tr("Echo")).strip().fixed_decimals(2));
+            ui.add(crate::proslider::ProSlider::new(&mut p.room, 0.0..=1.0).text(tr("Room")).strip().fixed_decimals(2));
             match p.mode {
-                Mode::Slice => { ui.add(crate::proslider::ProSlider::new(&mut p.slices, 2..=32).text(tr("Slices"))); }
-                Mode::Loop => { ui.add(crate::proslider::ProSlider::new(&mut p.beats, 1..=32).text(tr("Beats long"))); }
+                Mode::Slice => { ui.add(crate::proslider::ProSlider::new(&mut p.slices, 2..=32).text(tr("Slices")).strip()); }
+                Mode::Loop => { ui.add(crate::proslider::ProSlider::new(&mut p.beats, 1..=32).text(tr("Beats long")).strip()); }
                 Mode::Keys | Mode::OneShot => {
                     let mut r = p.root as i32;
-                    ui.add(crate::proslider::ProSlider::new(&mut r, 12..=108).text(tr("Root note")).custom_formatter(|v, _| note_name(v as u8)));
+                    ui.add(crate::proslider::ProSlider::new(&mut r, 12..=108).text(tr("Root note")).strip().custom_formatter(|v, _| note_name(v as u8)));
                     p.root = r as u8;
                 }
             }
-            ui.end_row();
         });
         ui.horizontal(|ui| {
             ui.checkbox(&mut p.reverse, tr("Reverse"));
@@ -2021,8 +2018,6 @@ impl SamplerUi {
 
     fn effects_tab(&mut self, ui: &mut egui::Ui, engine: &Arc<Mutex<Engine>>) {
         let mut e = engine.lock().unwrap();
-        ui.spacing_mut().slider_width = 220.0;
-        ui.label(egui::RichText::new(tr("Echo")).size(20.0).strong());
         ui.horizontal(|ui| {
             ui.label(tr("Time"));
             for (b, name) in [(0.5, "1/8"), (0.75, "3/16"), (1.0, "1/4"), (1.5, "3/8"), (2.0, "1/2")] {
@@ -2031,15 +2026,31 @@ impl SamplerUi {
                 }
             }
         });
-        ui.add(crate::proslider::ProSlider::new(&mut e.echo_fb, 0.0..=0.9).text(tr("Repeats")).fixed_decimals(2));
-        ui.add(crate::proslider::ProSlider::new(&mut e.echo_level, 0.0..=1.5).text(tr("Echo level")).fixed_decimals(2));
         ui.add_space(10.0);
-        ui.label(egui::RichText::new(tr("Room")).size(20.0).strong());
-        ui.add(crate::proslider::ProSlider::new(&mut e.room_size, 0.0..=1.0).text(tr("Size")).fixed_decimals(2));
-        ui.add(crate::proslider::ProSlider::new(&mut e.room_level, 0.0..=1.5).text(tr("Room level")).fixed_decimals(2));
+        ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 14.0;
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(tr("Echo")).size(20.0).strong());
+                ui.horizontal_top(|ui| {
+                    ui.add(crate::proslider::ProSlider::new(&mut e.echo_fb, 0.0..=0.9).text(tr("Repeats")).strip().fixed_decimals(2));
+                    ui.add(crate::proslider::ProSlider::new(&mut e.echo_level, 0.0..=1.5).text(tr("Echo level")).strip().fixed_decimals(2));
+                });
+            });
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(tr("Room")).size(20.0).strong());
+                ui.horizontal_top(|ui| {
+                    ui.add(crate::proslider::ProSlider::new(&mut e.room_size, 0.0..=1.0).text(tr("Size")).strip().fixed_decimals(2));
+                    ui.add(crate::proslider::ProSlider::new(&mut e.room_level, 0.0..=1.5).text(tr("Room level")).strip().fixed_decimals(2));
+                });
+            });
+            ui.vertical(|ui| {
+                ui.label(egui::RichText::new(tr("Master")).size(20.0).strong());
+                ui.horizontal_top(|ui| {
+                    ui.add(crate::proslider::ProSlider::new(&mut e.master, 0.0..=1.5).text(tr("Volume")).strip().fixed_decimals(2));
+                });
+            });
+        });
         ui.add_space(10.0);
-        ui.label(egui::RichText::new(tr("Master")).size(20.0).strong());
-        ui.add(crate::proslider::ProSlider::new(&mut e.master, 0.0..=1.5).text(tr("Volume")).fixed_decimals(2));
         ui.label(egui::RichText::new(tr("Each pad sends to the echo and the room by its own Echo and Room (Pad or Mixer).")).color(Color32::from_gray(170)));
     }
 
