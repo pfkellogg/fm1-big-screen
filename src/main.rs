@@ -54,6 +54,7 @@ mod rich;
 mod scope;
 mod shuttle;
 mod screen;
+mod slotfx;
 mod slots;
 mod shrubpages;
 mod smooth;
@@ -3799,6 +3800,10 @@ impl App {
                 (Some("slotplay"), Some(i)) if i < 12 => self.slots.press = Some(i),
                 (Some("scroll"), Some(y)) => self.slots.scroll_to = Some(y as f32),
                 (Some("slotknob"), Some(id)) => self.slots.turn = line.split_whitespace().nth(2).and_then(|v| v.parse().ok()).map(|v| (id as u8, v)),
+                (Some("fx"), Some(i)) if i < 4 => self.slots.bench.open(i as u8),
+                (Some("fxplay"), _) => self.slots.bench.play(),
+                (Some("fxstop"), _) => self.slots.bench.player = None,
+                (Some("fxready"), Some(i)) if i < slotfx::READY.len() => { let r = slotfx::READY[i]; self.slots.bench.fx = slotfx::Fx { v: r.1, back: r.2 } }
                 (Some("slots"), _) => self.slots.page = slots::Page::Slots,
                 (Some("works"), _) => self.slots.page = slots::Page::Works,
                 (Some("back"), _) => self.start_flip(ctx, false),
@@ -5272,6 +5277,7 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
         // macOS can deliver several SysEx messages in one buffer: take them one by one.
         for m in screen::messages(buffer) {
         slots::heard(m);
+        slotfx::heard(m);
         slots::answered(m);
         // the protocol analyzer (debugger on): a picture's checksum before and after, to count those that change nothing
         let pic_sum = (debug::is_on() && debug::classify(debug::Dir::In, m).picture()).then(|| debug::sum(&s.screen.pixels));

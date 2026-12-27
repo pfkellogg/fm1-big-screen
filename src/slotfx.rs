@@ -1,0 +1,672 @@
+//! Effects on a SLOOP sample slot, where it lives (the debugger's Slots info): the slot is read from the FM-1, its
+//! recordings play round and round on this computer while the knobs turn, and Save writes them back into the slot.
+//! The effects always start from the original recording, kept on disk (settings/slots/) before anything is written.
+use cpal::traits::{DeviceTrait, StreamTrait};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+// ---- a slot: 512 bytes of header, then IMA ADPCM (firmware/src/eng_sample.c) -----------------------------------------
+
+const DATA: usize = 512;
+const ZONES: usize = 32;
+const ZLEN: usize = 28;
+
+fn u32_at(b: &[u8], i: usize) -> u32 { u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) }
+
+pub fn crc32(b: &[u8]) -> u32 {
+    !b.iter().fold(!0u32, |mut c, &x| {
+        c ^= x as u32;
+        for _ in 0..8 { c = if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 } }
+        c
+    })
+}
+
+const STEP: [i32; 89] = [7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 19, 21, 23, 25, 28, 31, 34, 37, 41, 45, 50, 55, 60, 66, 73, 80, 88, 97, 107,
+    118, 130, 143, 157, 173, 190, 209, 230, 253, 279, 307, 337, 371, 408, 449, 494, 544, 598, 658, 724, 796, 876, 963, 1060, 1166, 1282,
+    1411, 1552, 1707, 1878, 2066, 2272, 2499, 2749, 3024, 3327, 3660, 4026, 4428, 4871, 5358, 5894, 6484, 7132, 7845, 8630, 9493, 10442,
+    11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767];
+const NEXT: [i32; 8] = [-1, -1, -1, -1, 2, 4, 6, 8];
+
+/// One 4-bit code taken: the predictor and the step moved on, as SLOOP does it.
+fn turn(code: i32, p: &mut i32, i: &mut i32) {
+    let s = STEP[*i as usize];
+    let mut d = s >> 3;
+    if code & 4 != 0 { d += s }
+    if code & 2 != 0 { d += s >> 1 }
+    if code & 1 != 0 { d += s >> 2 }
+    *p = (if code & 8 != 0 { *p - d } else { *p + d }).clamp(-32768, 32767);
+    *i = (*i + NEXT[(code & 7) as usize]).clamp(0, 88);
+}
+
+fn decode(b: &[u8], n: usize) -> Vec<f32> {
+    let (mut p, mut i) = (0, 0);
+    (0..n).map(|k| { turn((b[k / 2] >> (4 * (k & 1)) & 15) as i32, &mut p, &mut i); p as f32 / 32768.0 }).collect()
+}
+
+fn encode(x: &[f32]) -> Vec<u8> {
+    let (mut p, mut i) = (0, 0);
+    let mut o = vec![0u8; x.len().div_ceil(2)];
+    for (k, v) in x.iter().enumerate() {
+        let s = STEP[i as usize];
+        let mut d = (v * 32768.0).round().clamp(-32768.0, 32767.0) as i32 - p;
+        let mut c = if d < 0 { d = -d; 8 } else { 0 };
+        if d >= s { c |= 4; d -= s }
+        if d >= s >> 1 { c |= 2; d -= s >> 1 }
+        if d >= s >> 2 { c |= 1 }
+        turn(c, &mut p, &mut i);
+        o[k / 2] |= (c as u8) << (4 * (k & 1));
+    }
+    o
+}
+
+/// One recording of a slot: its place, its samples a second, whether it repeats while a key is held.
+#[derive(Clone, Debug)]
+struct Zone { off: usize, n: usize, rate: f32, root: i16, looped: bool }
+
+/// A slot read and understood: its bytes, and its recordings as sound.
+pub struct Slot { pub raw: Vec<u8>, zones: Vec<Zone>, pub pcm: Vec<Vec<f32>> }
+
+impl Slot {
+    pub fn read(raw: Vec<u8>) -> Option<Slot> {
+        if raw.len() < DATA || &raw[..4] != b"FSMP" || raw[4] != 1 { return None }
+        let (nz, len) = (raw[6] as usize, u32_at(&raw, 16) as usize);
+        if nz == 0 || nz > 16 || raw.len() != DATA + len || crc32(&raw[DATA..]) != u32_at(&raw, 20) { return None }
+        let zones: Vec<Zone> = (0..nz).map(|i| {
+            let z = &raw[ZONES + i * ZLEN..];
+            Zone { off: u32_at(z, 0) as usize, n: u32_at(z, 4) as usize, rate: u32_at(z, 16) as f32 / 65536.0 * 44100.0,
+                root: i16::from_le_bytes([z[20], z[21]]), looped: z[27] != 0 }
+        }).collect();
+        if zones.iter().any(|z| z.n < 64 || z.off + z.n.div_ceil(2) > len) { return None }
+        let pcm = zones.iter().map(|z| decode(&raw[DATA + z.off..], z.n)).collect();
+        Some(Slot { raw, zones, pcm })
+    }
+
+    /// Its recordings play once (no part repeats while a key is held).
+    pub fn once(&self) -> bool { self.zones.iter().all(|z| !z.looped) }
+    fn rate(&self, z: usize) -> f32 { self.zones[z].rate }
+
+    /// The slot with the effects in it: the same recordings, lengths and keys.
+    pub fn with(&self, fx: &Fx) -> Vec<u8> {
+        let mut raw = self.raw.clone();
+        for (i, z) in self.zones.iter().enumerate() {
+            let b = encode(&fx.apply(&self.pcm[i], z.rate));
+            raw[DATA + z.off..DATA + z.off + b.len()].copy_from_slice(&b);
+            let root = (z.root - fx.v[PITCH] as i16 * 16).clamp(0, 127 * 16);
+            raw[ZONES + i * ZLEN + 20..ZONES + i * ZLEN + 22].copy_from_slice(&root.to_le_bytes());
+        }
+        let crc = crc32(&raw[DATA..]);
+        raw[20..24].copy_from_slice(&crc.to_le_bytes());
+        raw
+    }
+}
+
+// ---- the effects -----------------------------------------------------------------------------------------------------
+
+pub const ECHO: usize = 0;
+pub const TIME: usize = 1;
+pub const ROOM: usize = 2;
+pub const CHORUS: usize = 3;
+pub const DRIVE: usize = 4;
+pub const DARK: usize = 5;
+pub const THIN: usize = 6;
+pub const PITCH: usize = 7;
+pub const LENGTH: usize = 8;
+/// The knobs: name, lowest, highest, at rest, what it does.
+pub const KNOBS: [(&str, i32, i32, i32, &str); 9] = [
+    ("ECHO", 0, 100, 0, "The song repeats, softer each time"),
+    ("ECHO TIME", 60, 600, 220, "How long until each echo, in thousandths of a second"),
+    ("ROOM", 0, 100, 0, "A big hall around it"),
+    ("CHORUS", 0, 100, 0, "Wider and wavy, as if two sang"),
+    ("DRIVE", 0, 100, 0, "Louder and rougher"),
+    ("DARKER", 0, 100, 0, "The high part taken off, as if far away or under water"),
+    ("THINNER", 0, 100, 0, "The low part taken off, as on an old radio"),
+    ("PITCH", -12, 12, 0, "Higher or lower, in piano keys: higher is also faster"),
+    ("LENGTH", 30, 100, 100, "How much of each song is kept. Shorter leaves room for the echo and the hall to ring"),
+];
+pub const READY: [(&str, [i32; 9], bool); 6] = [
+    ("Canyon", [55, 260, 25, 0, 0, 10, 0, 0, 55], false), ("Cathedral", [0, 220, 75, 0, 0, 15, 0, 0, 60], false),
+    ("Under water", [15, 300, 35, 70, 0, 72, 0, -3, 85], false), ("Old radio", [0, 220, 0, 0, 45, 25, 60, 0, 100], false),
+    ("Giant bird", [20, 340, 45, 0, 10, 20, 0, -12, 80], false), ("Backwards", [0, 220, 35, 0, 0, 0, 0, 0, 85], true),
+];
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Fx { pub v: [i32; 9], pub back: bool }
+impl Default for Fx { fn default() -> Self { Fx { v: KNOBS.map(|k| k.3), back: false } } }
+
+impl Fx {
+    /// Nothing turned that can be heard (ECHO TIME alone does nothing).
+    pub fn none(&self) -> bool {
+        let mut f = *self;
+        f.v[TIME] = KNOBS[TIME].3;
+        f == Fx::default()
+    }
+
+    /// The recording with the effects, the same length: what rings past its end fades out there.
+    pub fn apply(&self, x: &[f32], sr: f32) -> Vec<f32> {
+        if self.v.iter().enumerate().all(|(i, v)| i == TIME || i == PITCH || *v == KNOBS[i].3) && !self.back { return x.to_vec() }
+        let n = x.len();
+        let k = |i: usize| self.v[i] as f32 / 100.0;
+        let peak = |y: &[f32]| y.iter().fold(0f32, |m, v| m.max(v.abs()));
+        let was = peak(x).max(1e-6);
+        let mut y = x.to_vec();
+        if self.back { y.reverse() }
+        let keep = (n as f32 * k(LENGTH)) as usize;
+        if keep < n {
+            let f = (sr * 0.05) as usize;
+            for (i, v) in y.iter_mut().enumerate() { *v *= ((keep as f32 - i as f32) / f as f32).clamp(0.0, 1.0) }
+        }
+        if k(DRIVE) > 0.0 {
+            let g = 1.0 + 14.0 * k(DRIVE) * k(DRIVE);
+            for v in &mut y { *v = (*v / was * g).tanh() / g.tanh() * was }
+        }
+        if k(THIN) > 0.0 { for _ in 0..2 { let l = low(&y, 60.0 * 40f32.powf(k(THIN)), sr); y.iter_mut().zip(l).for_each(|(v, l)| *v -= l) } }
+        if k(DARK) > 0.0 { for _ in 0..2 { y = low(&y, (sr * 0.45).min(8000.0) * 0.045f32.powf(k(DARK)), sr) } }
+        if k(CHORUS) > 0.0 {
+            let d = y.clone();
+            for (i, v) in y.iter_mut().enumerate() {
+                let t = i as f32 / sr * std::f32::consts::TAU;
+                let at = |ms: f32| {
+                    let p = i as f32 - ms * sr / 1000.0;
+                    if p < 0.0 { 0.0 } else { let j = p as usize; d[j] + (d[(j + 1).min(n - 1)] - d[j]) * (p - j as f32) }
+                };
+                *v += 0.7 * k(CHORUS) * (at(14.0 + 4.0 * (t * 0.9).sin()) + at(21.0 + 5.0 * (t * 0.6 + 2.0).sin()));
+            }
+        }
+        if k(ECHO) > 0.0 {
+            let d = (self.v[TIME] as f32 * sr / 1000.0) as usize;
+            let mut wet = vec![0f32; n];
+            for i in d..n { wet[i] = y[i - d] + 0.55 * wet[i - d] }
+            y.iter_mut().zip(wet).for_each(|(v, w)| *v += 0.8 * k(ECHO) * w);
+        }
+        if k(ROOM) > 0.0 {
+            let w = hall(&y, sr);
+            let g = peak(&y) / peak(&w).max(1e-6);
+            y.iter_mut().zip(w).for_each(|(v, w)| *v = *v * (1.0 - 0.5 * k(ROOM)) + w * g * 0.8 * k(ROOM));
+        }
+        // as loud as it was at its loudest; the end fades out, so it never stops with a click
+        let g = was / peak(&y).max(1e-6);
+        let f = (sr * 0.09) as usize;
+        for (i, v) in y.iter_mut().enumerate() { *v *= g * ((n - 1 - i) as f32 / f as f32).min(1.0) }
+        y
+    }
+}
+
+fn low(x: &[f32], hz: f32, sr: f32) -> Vec<f32> {
+    let (a, mut s) = (1.0 - (-std::f32::consts::TAU * hz / sr).exp(), 0.0);
+    x.iter().map(|v| { s += a * (v - s); s }).collect()
+}
+
+/// A hall: eight combs side by side, then four all-passes (Schroeder's and Moorer's way; Freeverb's lengths).
+fn hall(x: &[f32], sr: f32) -> Vec<f32> {
+    let len = |n: usize| (n as f32 * sr / 44100.0) as usize + 1;
+    let mut o = vec![0f32; x.len()];
+    for c in [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617] {
+        let (mut b, mut i, mut s) = (vec![0f32; len(c)], 0, 0.0);
+        for (v, o) in x.iter().zip(&mut o) {
+            let y = b[i];
+            s = y * 0.75 + s * 0.25;
+            b[i] = v + s * 0.86;
+            i = (i + 1) % b.len();
+            *o += y;
+        }
+    }
+    for a in [556, 441, 341, 225] {
+        let (mut b, mut i) = (vec![0f32; len(a)], 0);
+        for o in &mut o {
+            let y = b[i];
+            b[i] = *o + y * 0.5;
+            i = (i + 1) % b.len();
+            *o = y - *o;
+        }
+    }
+    o
+}
+
+// ---- hearing it while the knobs turn ---------------------------------------------------------------------------------
+
+/// What plays: a recording round and round. A turned knob swaps the sound under the player, at the same place.
+struct Tape { now: Arc<Vec<f32>>, old: Arc<Vec<f32>>, mix: f32, step: f32, pos: f32 }
+pub struct Player { tape: Arc<Mutex<Tape>>, _s: cpal::Stream, out: f32 }
+
+impl Tape {
+    fn next(&mut self) -> f32 {
+        let n = self.now.len() as f32;
+        let gap = n * 1.12;                       // (a breath between two rounds)
+        let get = |b: &[f32], p: f32| { let i = p as usize; if i + 1 < b.len() { b[i] + (b[i + 1] - b[i]) * (p - i as f32) } else { 0.0 } };
+        let v = get(&self.now, self.pos) * self.mix + get(&self.old, self.pos) * (1.0 - self.mix);
+        self.mix = (self.mix + 0.002).min(1.0);
+        self.pos += self.step;
+        if self.pos >= gap { self.pos = 0.0 }
+        v
+    }
+}
+
+impl Player {
+    pub fn new(x: Vec<f32>, rate: f32) -> Option<Player> {
+        let dev = crate::mellotron::output()?;
+        let cfg = dev.default_output_config().ok()?;
+        let (out, ch) = (cfg.sample_rate().0 as f32, (cfg.channels() as usize).max(1));
+        let x = Arc::new(x);
+        let tape = Arc::new(Mutex::new(Tape { now: x.clone(), old: x, mix: 1.0, step: rate / out, pos: 0.0 }));
+        let t = tape.clone();
+        let s = match cfg.sample_format() {
+            cpal::SampleFormat::F32 => dev.build_output_stream(&cfg.config(), move |d: &mut [f32], _: &_| {
+                let mut t = t.lock().unwrap();
+                for f in d.chunks_mut(ch) { let v = t.next() * 0.8; f.fill(v) }
+            }, |_| {}, None).ok()?,
+            cpal::SampleFormat::I16 => dev.build_output_stream(&cfg.config(), move |d: &mut [i16], _: &_| {
+                let mut t = t.lock().unwrap();
+                for f in d.chunks_mut(ch) { let v = (t.next() * 0.8 * 32767.0) as i16; f.fill(v) }
+            }, |_| {}, None).ok()?,
+            _ => return None,
+        };
+        s.play().ok()?;
+        Some(Player { tape, _s: s, out })
+    }
+    pub fn swap(&self, x: Vec<f32>, rate: f32) {
+        let x = Arc::new(x);
+        let mut t = self.tape.lock().unwrap();
+        t.old = std::mem::replace(&mut t.now, x);
+        (t.mix, t.step) = (0.0, rate / self.out);
+    }
+    /// Where it is, 0..1 (more: the breath between two rounds).
+    pub fn at(&self) -> f32 { let t = self.tape.lock().unwrap(); t.pos / t.now.len() as f32 }
+}
+
+// ---- reading and writing the slot over SLOOP's protocol ---------------------------------------------------------------
+
+/// SLOOP's answers the transfer needs (main.rs, the MIDI thread; only kept while one runs).
+static IN: Mutex<Option<Vec<Vec<u8>>>> = Mutex::new(None);
+pub fn heard(m: &[u8]) {
+    if m.len() > 6 && m[..4] == [0xF0, 0x7D, b'F', b'L'] && matches!(m[4], 11..=13 | 34 | 35) {
+        if let Some(v) = IN.lock().unwrap().as_mut() { v.push(m[4..m.len() - 1].to_vec()) }
+    }
+}
+
+fn pack7(b: &[u8]) -> Vec<u8> {
+    b.chunks(7).flat_map(|g| std::iter::once(g.iter().enumerate().fold(0, |t, (j, x)| t | (x >> 7) << j)).chain(g.iter().map(|x| x & 127))).collect()
+}
+fn unpack7(b: &[u8]) -> Vec<u8> {
+    b.chunks(8).flat_map(|g| g[1..].iter().enumerate().map(|(j, x)| x | (g[0] >> j & 1) << 7).collect::<Vec<_>>()).collect()
+}
+fn five(v: u32) -> [u8; 5] { [0, 7, 14, 21, 28].map(|s| (v >> s & 127) as u8) }
+fn of_five(b: &[u8]) -> u32 { (0..5).fold(0, |t, i| t | (b[i] as u32) << (7 * i)) }
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Step { List, Get, Begin, Write, End, Check }
+
+/// A slot being read, or written and then checked: one message at a time, sent again if no answer comes.
+pub struct Job { slot: u8, step: Step, raw: Vec<u8>, len: usize, crc: u32, off: usize, sent: Option<Instant>, tries: u32, pub writing: bool }
+
+#[derive(PartialEq, Debug)]
+pub enum Done { Read { raw: Vec<u8>, crc: u32 }, Empty, Written(u32), Failed(String) }
+
+impl Job {
+    pub fn read(slot: u8) -> Job {
+        *IN.lock().unwrap() = Some(vec![]);
+        Job { slot, step: Step::List, raw: vec![], len: 0, crc: 0, off: 0, sent: None, tries: 0, writing: false }
+    }
+    pub fn write(slot: u8, raw: Vec<u8>) -> Job {
+        *IN.lock().unwrap() = Some(vec![]);
+        Job { slot, step: Step::Begin, len: raw.len(), crc: crc32(&raw), raw, off: DATA, sent: None, tries: 0, writing: true }
+    }
+    pub fn part(&self) -> f32 {
+        match self.step { Step::List | Step::Begin => 0.0, Step::End | Step::Check => 1.0, _ => self.off as f32 / self.len.max(1) as f32 }
+    }
+
+    fn message(&self) -> Vec<u8> {
+        let s = self.slot;
+        let b = match self.step {
+            Step::List | Step::Check => vec![34],
+            Step::Get => { let n = (self.len - self.off).min(256); [&[35, 32 + s][..], &five(self.off as u32), &[(n & 127) as u8, (n >> 7) as u8]].concat() }
+            Step::Begin => vec![11, s],
+            Step::Write => {
+                let o = self.off;
+                [&[12, s, (o & 127) as u8, (o >> 7 & 127) as u8, (o >> 14 & 127) as u8][..], &pack7(&self.raw[o..(o + 256).min(self.len)])].concat()
+            }
+            Step::End => [&[13, s][..], &pack7(&self.raw[..480])].concat(),
+        };
+        [&[0xF0, 0x7D, b'F', b'L'][..], &b, &[0xF7]].concat()
+    }
+
+    fn go(&mut self, s: Step) { (self.step, self.sent, self.tries) = (s, None, 0) }
+
+    /// An answer taken: Some when the job is over.
+    fn take(&mut self, m: &[u8]) -> Option<Done> {
+        let fail = |t: &str| Some(Done::Failed(t.into()));
+        match (self.step, m[0]) {
+            (Step::List | Step::Check, 34) if m.len() > 2 => {
+                if m[1] != 0 { return fail("The FM-1 can't read its memory now.") }
+                let me = m[3..].chunks_exact(11).find(|c| c[0] == 32 + self.slot).map(|c| (of_five(&c[1..]) as usize, of_five(&c[6..])));
+                let (len, crc) = me?;
+                if self.step == Step::Check {
+                    return if (len, crc) == (self.len, self.crc) { Some(Done::Written(crc)) } else { fail("The FM-1's copy isn't what was sent.") };
+                }
+                if len < DATA { return Some(Done::Empty) }
+                (self.len, self.crc) = (len, crc);
+                self.go(Step::Get);
+            }
+            (Step::Get, 35) if m.len() > 10 && m[1] == 32 + self.slot => {
+                if m[2] != 0 { return fail("The FM-1 stopped sending the slot.") }
+                let (off, n) = (of_five(&m[3..]) as usize, m[8] as usize | (m[9] as usize) << 7);
+                let d = unpack7(&m[10..]);
+                if off != self.off || n != d.len() || n != (self.len - off).min(256) { return None }
+                self.raw.extend(d);
+                self.off += n;
+                self.go(Step::Get);
+                if self.off == self.len {
+                    let raw = std::mem::take(&mut self.raw);
+                    return if crc32(&raw) == self.crc { Some(Done::Read { raw, crc: self.crc }) } else { fail("The slot didn't arrive whole.") };
+                }
+            }
+            (Step::Begin, 11) if m[1] == self.slot => {
+                if m[2] != 0 { return fail("The FM-1 couldn't clear the slot.") }
+                self.go(Step::Write);
+            }
+            (Step::Write, 12) if m.len() > 5 && m[1] == self.slot && (m[2] as usize | (m[3] as usize) << 7 | (m[4] as usize) << 14) == self.off => {
+                if m[5] != 0 { return fail("The FM-1 couldn't write the slot.") }
+                self.off += 256;
+                self.go(if self.off >= self.len { Step::End } else { Step::Write });
+            }
+            // (sent again after a lost answer, END says 6, "already done": the check tells what's really there)
+            (Step::End, 13) if m[1] == self.slot => self.go(Step::Check),
+            _ => {}
+        }
+        None
+    }
+
+    /// Each frame: the answers taken, the next message out. Some: it's over.
+    pub fn tick(&mut self, now: Instant, mut send: impl FnMut(&[u8])) -> Option<Done> {
+        let got = IN.lock().unwrap().as_mut().map(std::mem::take).unwrap_or_default();
+        for m in got {
+            if m.len() > 2 {
+                if let Some(d) = self.take(&m) { *IN.lock().unwrap() = None; return Some(d) }
+            }
+        }
+        let wait = if matches!(self.step, Step::Get | Step::Write) { 700 } else { 2500 };
+        if self.sent.is_none_or(|t| now.duration_since(t) > Duration::from_millis(wait)) {
+            if self.tries == 8 {
+                *IN.lock().unwrap() = None;
+                return Some(Done::Failed("The FM-1 stopped answering.".into()));
+            }
+            (self.sent, self.tries) = (Some(now), self.tries + 1);
+            send(&self.message());
+        }
+        None
+    }
+}
+
+// ---- the originals, kept on disk ---------------------------------------------------------------------------------------
+
+fn dir() -> Option<PathBuf> { Some(dirs::config_dir()?.join(crate::SETTINGS_DIR).join("slots")) }
+
+/// Files of originals named by their checksum (none is ever written over), and for each slot a line "what we saved,
+/// the original it came from".
+pub struct Shelf(pub PathBuf);
+impl Shelf {
+    pub fn new() -> Option<Shelf> { dir().map(Shelf) }
+    fn file(&self, crc: u32) -> PathBuf { self.0.join(format!("{crc:08x}.slot")) }
+    fn note(&self, slot: u8) -> PathBuf { self.0.join(format!("USR{}.txt", slot + 1)) }
+    fn noted(&self, slot: u8) -> Option<(u32, u32)> {
+        let t = std::fs::read_to_string(self.note(slot)).ok()?;
+        let mut w = t.split_whitespace().map(|h| u32::from_str_radix(h, 16).ok());
+        Some((w.next()??, w.next()??))
+    }
+    fn get(&self, crc: u32) -> Option<Vec<u8>> { std::fs::read(self.file(crc)).ok().filter(|b| crc32(b) == crc) }
+
+    /// The original of what the FM-1 holds: from the shelf if we changed it (or its last write broke off, crc None).
+    pub fn original(&self, slot: u8, crc: Option<u32>) -> Option<Vec<u8>> {
+        let (saved, orig) = self.noted(slot)?;
+        if crc.is_none_or(|c| c == saved) { self.get(orig) } else { None }
+    }
+    /// Before a write: the original on disk and read back, and the note of what will be in the slot.
+    pub fn keep(&self, slot: u8, orig: &[u8], new: u32) -> bool {
+        let crc = crc32(orig);
+        std::fs::create_dir_all(&self.0).is_ok()
+            && (self.get(crc).is_some() || (std::fs::write(self.file(crc), orig).is_ok() && self.get(crc).is_some()))
+            && std::fs::write(self.note(slot), format!("{new:08x} {crc:08x}\n")).is_ok()
+    }
+}
+
+/// The page's state: the slot open, its original, the knobs, what plays.
+#[derive(Default)]
+pub struct Bench {
+    pub slot: Option<u8>,
+    pub orig: Option<Slot>,
+    pub fx: Fx,
+    /// the knobs as they are in the FM-1's slot now, if known (None: changed in an earlier visit)
+    pub saved: Option<Fx>,
+    pub broken: bool,
+    pub job: Option<Job>,
+    pub says: String,
+    pub bad: bool,
+    pub song: usize,
+    pub plain: bool,
+    pub player: Option<Player>,
+    writes: Option<Fx>,
+    shown: Option<(usize, Fx, bool, Vec<f32>)>,
+}
+
+impl Bench {
+    pub fn open(&mut self, slot: u8) {
+        *self = Bench { slot: Some(slot), job: Some(Job::read(slot)), ..Default::default() };
+    }
+    /// The song now: with the effects, or as it was; and its speed.
+    pub fn sound(&mut self) -> Option<(&[f32], f32)> {
+        let o = self.orig.as_ref()?;
+        let key = (self.song, self.fx, self.plain);
+        if self.shown.as_ref().is_none_or(|s| (s.0, s.1, s.2) != key) {
+            let x = if self.plain { o.pcm[self.song].clone() } else { self.fx.apply(&o.pcm[self.song], o.rate(self.song)) };
+            self.shown = Some((key.0, key.1, key.2, x));
+            let r = o.rate(self.song) * if self.plain { 1.0 } else { 2f32.powf(self.fx.v[PITCH] as f32 / 12.0) };
+            if let Some(p) = &self.player { p.swap(self.shown.as_ref().unwrap().3.clone(), r) }
+        }
+        let r = o.rate(self.song) * if self.plain { 1.0 } else { 2f32.powf(self.fx.v[PITCH] as f32 / 12.0) };
+        Some((&self.shown.as_ref()?.3, r))
+    }
+    pub fn play(&mut self) {
+        let Some((x, r)) = self.sound() else { return };
+        let x = x.to_vec();
+        self.player = Player::new(x, r);
+        if self.player.is_none() { (self.says, self.bad) = ("This computer has no sound output to play on.".into(), true) }
+    }
+    /// Save (the knobs as they are) or Undo (the original): the original kept on disk first, then the write starts.
+    pub fn save(&mut self, fx: Fx, shelf: Option<Shelf>) {
+        let (Some(slot), Some(o), None) = (self.slot, &self.orig, &self.job) else { return };
+        let raw = if fx.none() { o.raw.clone() } else { o.with(&fx) };
+        if !shelf.is_some_and(|s| s.keep(slot, &o.raw, crc32(&raw))) {
+            (self.says, self.bad) = ("Nothing was written: the original couldn't be kept on this computer first.".into(), true);
+            return;
+        }
+        (self.says, self.bad, self.writes) = (String::new(), false, Some(fx));
+        self.job = Some(Job::write(slot, raw));
+    }
+    pub fn over(&mut self, d: Done, shelf: Option<Shelf>) {
+        let writing = self.job.take().is_some_and(|j| j.writing);
+        let Some(slot) = self.slot else { return };
+        self.bad = false;
+        match d {
+            Done::Read { raw, crc } => {
+                let kept = shelf.and_then(|s| s.original(slot, Some(crc)));
+                self.saved = if kept.is_none() || kept.as_ref() == Some(&raw) { Some(Fx::default()) } else { None };
+                self.orig = Slot::read(kept.unwrap_or(raw));
+                if self.orig.is_none() { (self.says, self.bad) = ("This slot isn't in a form I can read.".into(), true) }
+            }
+            Done::Empty => {
+                self.orig = shelf.and_then(|s| s.original(slot, None)).and_then(Slot::read);
+                self.broken = self.orig.is_some();
+                (self.says, self.bad) = (if self.broken { "The last save didn't finish. Press Undo to put the original back." } else { "This slot is empty." }.into(), true);
+            }
+            Done::Written(_) => {
+                self.saved = self.writes.take();
+                self.broken = false;
+                self.says = if self.saved.is_some_and(|f| f.none()) { "The original is back in the slot. Checked." } else { "Saved in the slot. Checked: the FM-1 has every bit of it." }.into();
+            }
+            Done::Failed(t) => {
+                self.bad = true;
+                self.broken |= writing;
+                self.says = if writing { format!("{t} The save didn't finish. Press Save again, or Undo: your original is safe on this computer.") } else { format!("{t} Close and open the slot to try again.") };
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slot() -> Vec<u8> {
+        let mut raw = vec![0u8; DATA];
+        raw[480..].fill(0xFF);
+        raw[..4].copy_from_slice(b"FSMP");
+        (raw[4], raw[6]) = (1, 2);
+        raw[8..13].copy_from_slice(b"BIRDS");
+        for i in 0..2usize {
+            let x: Vec<f32> = (0..16000).map(|t| (t as f32 * (0.3 + i as f32 * 0.2)).sin() * 0.6 * (t as f32 / 300.0).min(1.0)).collect();
+            let z = ZONES + i * ZLEN;
+            for (k, v) in [i as u32 * 8000, 16000, 0, 15999, 23777].iter().enumerate() { raw[z + k * 4..z + k * 4 + 4].copy_from_slice(&v.to_le_bytes()) }
+            raw[z + 20..z + 22].copy_from_slice(&((61 + 3 * i as i16) * 16).to_le_bytes());
+            raw.extend(encode(&x));
+        }
+        raw[16..20].copy_from_slice(&16000u32.to_le_bytes());
+        let c = crc32(&raw[DATA..]);
+        raw[20..24].copy_from_slice(&c.to_le_bytes());
+        raw
+    }
+
+    /// The FM-1's side (editor.c): a slot in flash, which can only clear bits until it's erased. Loses one message in `lose`.
+    struct Fake { mem: Vec<u8>, open: bool, n: u32, lose: u32, dead_after: u32 }
+    impl Fake {
+        fn len(&self) -> usize { if &self.mem[..4] == b"FSMP" { DATA + u32_at(&self.mem, 16) as usize } else { 0 } }
+        fn hear(&mut self, m: &[u8]) {
+            self.n += 1;
+            if self.n > self.dead_after || (self.lose > 0 && self.n % self.lose == 0) { return }
+            let a = &m[5..m.len() - 1];
+            let r = match m[4] {
+                34 => { let l = self.len(); [&[34, 0, 2, 0][..], &five(9), &five(9), &[32], &five(l as u32), &five(crc32(&self.mem[..l]))].concat() }
+                35 => { let (o, n) = (of_five(&a[1..]) as usize, a[6] as usize | (a[7] as usize) << 7); [&[35, a[0], 0][..], &a[1..8], &pack7(&self.mem[o..o + n])].concat() }
+                11 => { self.mem[..4096].fill(255); self.open = true; vec![11, 0, 0] }
+                12 => {
+                    let o = a[1] as usize | (a[2] as usize) << 7 | (a[3] as usize) << 14;
+                    let ok = self.open;
+                    if ok {
+                        if o & 0xFFF == 0 { self.mem[o..o + 4096].fill(255) }
+                        for (i, b) in unpack7(&a[4..]).iter().enumerate() { self.mem[o + i] &= b }
+                    }
+                    [&[12][..], &a[..4], &[if ok { 0 } else { 4 }]].concat()
+                }
+                13 => {
+                    let h = unpack7(&a[1..]);
+                    let rc = if !self.open { 6 } else if crc32(&self.mem[DATA..DATA + u32_at(&h, 16) as usize]) != u32_at(&h, 20) { 3 } else { self.mem[..480].copy_from_slice(&h); self.open = false; 0 };
+                    vec![13, 0, rc]
+                }
+                _ => return,
+            };
+            if self.lose > 0 && self.n % (self.lose + 2) == 0 { return }         // (the answer lost)
+            heard(&[&[0xF0, 0x7D, b'F', b'L'][..], &r, &[0xF7]].concat());
+        }
+        fn run(&mut self, j: &mut Job) -> Done {
+            let mut t = Instant::now();
+            loop {
+                if let Some(d) = j.tick(t, |m| self.hear(m)) { return d }
+                t += Duration::from_millis(300);
+            }
+        }
+    }
+    static ONE: Mutex<()> = Mutex::new(());      // (the inbox is one for all)
+
+    #[test]
+    fn a_slot_is_read_changed_saved_and_put_back_though_messages_get_lost() {
+        let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let orig = slot();
+        for lose in [0, 7] {
+            let mut mem = vec![255u8; 81920];
+            mem[..orig.len()].copy_from_slice(&orig);
+            let mut f = Fake { mem, open: false, n: 0, lose, dead_after: u32::MAX };
+            let Done::Read { raw, .. } = f.run(&mut Job::read(0)) else { panic!("not read") };
+            assert_eq!(raw, orig);
+            let fx = Fx { v: READY[0].1, back: false };
+            let new = Slot::read(raw).unwrap().with(&fx);
+            assert_ne!(new, orig);
+            assert_eq!(f.run(&mut Job::write(0, new.clone())), Done::Written(crc32(&new)));
+            assert_eq!(f.mem[..new.len()], new);
+            assert_eq!(f.run(&mut Job::write(0, orig.clone())), Done::Written(crc32(&orig)));
+            assert_eq!(f.mem[..orig.len()], orig);
+        }
+    }
+
+    #[test]
+    fn a_cable_pulled_while_saving_leaves_the_original_on_this_computer() {
+        let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let shelf = || Some(Shelf(std::env::temp_dir().join(format!("fm1-shelf-{}", std::process::id()))));
+        let orig = slot();
+        let mut mem = vec![255u8; 81920];
+        mem[..orig.len()].copy_from_slice(&orig);
+        let mut f = Fake { mem, open: false, n: 0, lose: 0, dead_after: 90 };
+        let mut b = Bench::default();
+        b.open(0);
+        let d = f.run(b.job.as_mut().unwrap());
+        b.over(d, shelf());
+        b.fx = Fx { v: READY[1].1, back: false };
+        b.save(b.fx, shelf());
+        let d = f.run(b.job.as_mut().unwrap());
+        b.over(d, shelf());
+        assert!(b.broken && b.bad);
+        // plugged in again: the slot is empty, the page offers the original, Undo puts it back
+        f.dead_after = u32::MAX;
+        b.open(0);
+        let d = f.run(b.job.as_mut().unwrap());
+        assert_eq!(d, Done::Empty);
+        b.over(d, shelf());
+        assert!(b.broken);
+        b.save(Fx::default(), shelf());
+        let d = f.run(b.job.as_mut().unwrap());
+        b.over(d, shelf());
+        assert!(!b.broken && !b.bad);
+        assert_eq!(f.mem[..orig.len()], orig);
+        // changed, then opened again another day: the effects start from the original, not from the changed copy
+        b.save(Fx { v: READY[2].1, back: false }, shelf());
+        let d = f.run(b.job.as_mut().unwrap());
+        b.over(d, shelf());
+        b.open(0);
+        let d = f.run(b.job.as_mut().unwrap());
+        b.over(d, shelf());
+        assert_eq!(b.orig.as_ref().unwrap().raw, orig);
+        assert!(b.saved.is_none());
+        let _ = std::fs::remove_dir_all(shelf().unwrap().0);
+    }
+
+    #[test]
+    fn every_effect_is_heard_fits_and_never_clips() {
+        let s = Slot::read(slot()).unwrap();
+        assert_eq!(Fx::default().apply(&s.pcm[0], 16000.0), s.pcm[0]);
+        for i in 0..9 {
+            for v in [KNOBS[i].1, KNOBS[i].2] {
+                let mut fx = Fx::default();
+                fx.v[i] = v;
+                if i == TIME { fx.v[ECHO] = 60 }
+                let y = fx.apply(&s.pcm[0], 16000.0);
+                assert_eq!(y.len(), s.pcm[0].len());
+                assert!(y.iter().all(|v| v.is_finite() && v.abs() <= 1.0), "{}", KNOBS[i].0);
+                if v != KNOBS[i].3 { assert_ne!(s.with(&fx), s.raw, "{}", KNOBS[i].0) }
+                assert_eq!(s.with(&fx).len(), s.raw.len());
+            }
+        }
+    }
+
+    /// FM1_SLOT=in.slot FM1_OUT=dir: each ready-made effect as a WAV, to hear and look at.
+    #[test]
+    fn ready_made_effects_to_files() {
+        let (Ok(i), Ok(o)) = (std::env::var("FM1_SLOT"), std::env::var("FM1_OUT")) else { return };
+        let s = Slot::read(std::fs::read(i).unwrap()).unwrap();
+        for (n, v, back) in READY {
+            let fx = Fx { v, back };
+            let t = Instant::now();
+            let new = Slot::read(s.with(&fx)).unwrap();
+            println!("{n}: {:?} for all {}", t.elapsed(), new.pcm.len());
+            let b: Vec<u8> = new.pcm.concat().iter().flat_map(|v| v.to_le_bytes()).collect();
+            std::fs::write(format!("{o}/{}.f32", n.replace(' ', "_")), b).unwrap();
+        }
+    }
+}

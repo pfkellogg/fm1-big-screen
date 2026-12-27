@@ -2,6 +2,7 @@
 //! (read from the FM-1 and turned from here, over SLOOP's editor protocol, web/EDITOR_PROTOCOL.md), the live Big
 //! Screen, an animated before / after of the room SLOOP needs for Wi-Fi, and the FM-1's chip, memory, firmware and API.
 use crate::debug;
+use crate::slotfx::{Done, Fx, Shelf, KNOBS, READY};
 use crate::debugui::{amber, blue, compact, green, grey, hilite, ink, line, panel, pick, red};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Pos2, Rect, RichText, Sense, Stroke, StrokeKind};
 use std::collections::{BTreeMap, VecDeque};
@@ -177,7 +178,7 @@ fn what(label: &str) -> &'static str {
         "CHOR" | "CHO" => "Chorus: wider, as if two played",
         "DLY" => "Delay: echoes",
         "REV" => "Reverb: the room around it",
-        _ => "A setting of this sound",
+        _ => KNOBS.iter().find(|k| k.0 == label).map_or("A setting of this sound", |k| k.4),
     }
 }
 
@@ -192,6 +193,9 @@ struct Playing { slot: usize, track: u8, set_was: i32, step: usize, note: Option
 /// The tune: C E G C' and back; the drums a beat (kick, hat, snare, hat).
 const TUNE: [u8; 8] = [60, 64, 67, 72, 67, 64, 60, 0];
 const BEAT: [u8; 8] = [36, 42, 38, 42, 36, 36, 38, 46];
+
+/// The birds in the BIRDS slot (~/claude-apps/fm1_sounds/slots/birds_slot.py), in key order.
+const BIRDS: [&str; 8] = ["Loon", "Kokako", "Cuckoo", "Bellbird", "Wood Thrush", "Musician Wren", "Nightingale", "Cardinal"];
 
 #[derive(Default)]
 pub struct Slots {
@@ -219,6 +223,8 @@ pub struct Slots {
     pub turn: Option<(u8, i32)>,
     pub press: Option<usize>,
     pub press_ab: Option<bool>,
+    /// Effects on a slot (slotfx.rs)
+    pub bench: crate::slotfx::Bench,
 }
 
 fn num(n: u32) -> String {
@@ -354,6 +360,7 @@ impl crate::App {
         }
         let h = g.as_mut().unwrap();
         let sl = &mut self.slots;
+        if sl.bench.job.is_some() { return }
         if sl.asks.is_empty() && sl.poll_at.is_none_or(|t| t.elapsed() > Duration::from_millis(500)) {
             sl.poll_at = Some(Instant::now());
             if h.engines.is_empty() {
@@ -408,6 +415,7 @@ impl crate::App {
 
     /// Each frame (main.rs): the tune's next note; stopped when the page isn't shown, or another track is picked.
     pub(crate) fn slots_tick(&mut self, ctx: &egui::Context) {
+        self.fx_tick(ctx);
         self.slots_check();
         if !self.slots.unsure.is_empty() { ctx.request_repaint_after(Duration::from_millis(50)) }
         let shown = (self.dbg_here || self.dbg.open) && self.slots.page == Page::Slots;
@@ -589,7 +597,9 @@ impl crate::App {
         if !sample && !vals.is_empty() {
             ui.label(RichText::new(format!("This track plays the {ename} engine, which makes its sound with no recordings. Pick a track with a SAMPLE sound to see its slot.")).size(14.5).color(amber()));
         }
-        ui.add_space(14.0);
+        ui.add_space(6.0);
+        self.fx_ui(ui, &user);
+        ui.add_space(20.0);
         self.chart_ui(ui);
 
         if let Some(i) = press { if playing == Some(i) { self.slots_stop() } else { self.slots_play(i) } }
@@ -599,6 +609,139 @@ impl crate::App {
         if !send.is_empty() {
             if let Some(h) = HEARD.lock().unwrap().as_mut() { if h.vals.len() == now.len() { h.vals = now } }
         }
+    }
+
+    /// The slot's transfer goes on whatever page shows; what plays here stops when the page is left.
+    fn fx_tick(&mut self, ctx: &egui::Context) {
+        let shown = (self.dbg_here || self.dbg.open) && self.slots.page == Page::Slots;
+        if !shown { self.slots.bench.player = None }
+        let Some(mut j) = self.slots.bench.job.take() else { return };
+        let d = if self.link.is_none() { Some(Done::Failed("The FM-1 isn't plugged in.".into())) } else { j.tick(Instant::now(), |m| self.slots_send(m)) };
+        self.slots.bench.job = Some(j);
+        if let Some(d) = d {
+            self.slots.bench.over(d, Shelf::new());
+            if let Some(h) = HEARD.lock().unwrap().as_mut() { h.user.clear() }      // (asked again)
+        }
+        ctx.request_repaint_after(Duration::from_millis(3));
+    }
+
+    /// Effects on your own slots: heard at once, saved where they live.
+    fn fx_ui(&mut self, ui: &mut egui::Ui, user: &[(u8, String, u8)]) {
+        head(ui, "Effects on your slots",
+            "Open a slot, press play and turn the knobs: you hear it at once on this computer. Save puts it in the slot on the FM-1. The original is kept, so Undo always works.");
+        let usb = self.link.is_some() && !self.port.contains("Wi-Fi");
+        let busy = self.slots.bench.job.is_some();
+        ui.horizontal_wrapped(|ui| {
+            for i in 0..4u8 {
+                let u = user.get(i as usize).cloned().unwrap_or_default();
+                let why = if !usb { "Plug the FM-1 in with its cable" } else if u.1 == "AIKGRAND" { "Your piano is locked, so nothing can change it" }
+                    else if i == 3 { "SLOOP can't send this slot back, so it can't be opened here" } else if u.0 == 0 && self.slots.bench.slot != Some(i) { "Nothing recorded here" } else { "" };
+                let on = self.slots.bench.slot == Some(i);
+                let t = format!("USR{}  {}", i + 1, if u.0 == 0 { "" } else { &u.1 });
+                let b = egui::Button::new(RichText::new(t).size(16.0).strong().color(if on { Color32::BLACK } else if why.is_empty() { ink() } else { grey() })).min_size(vec2(150.0, 38.0)).corner_radius(9.0);
+                let r = ui.add_enabled(why.is_empty() && !busy, if on { b.fill(gold()) } else { b });
+                if r.clicked() { if on { self.slots.bench = Default::default() } else { self.slots.bench.open(i) } }
+                r.on_disabled_hover_text(why);
+                ui.add_space(6.0);
+            }
+        });
+        let Some(slot) = self.slots.bench.slot else { return };
+        ui.add_space(12.0);
+        if let Some(j) = &self.slots.bench.job {
+            let t = if j.writing { format!("Saving in USR{}. Leave the cable in.", slot + 1) } else { format!("Reading USR{} from the FM-1", slot + 1) };
+            ui.label(RichText::new(t).size(16.0).strong().color(ink()));
+            ui.add_space(4.0);
+            ui.add(egui::ProgressBar::new(j.part()).desired_width(460.0).desired_height(12.0).fill(gold()));
+            ui.add_space(8.0);
+        } else if !self.slots.bench.says.is_empty() {
+            let b = &self.slots.bench;
+            ui.add(egui::Label::new(RichText::new(&b.says).size(16.0).strong().color(if b.bad { red_ink() } else { green_ink() })).wrap());
+            ui.add_space(8.0);
+        }
+        let Some(o) = &self.slots.bench.orig else { return };
+        if !o.once() {
+            ui.label(RichText::new("These recordings repeat while a key is held, so effects need more work here: not yet.").size(16.0).color(amber()));
+            return;
+        }
+        let songs = o.pcm.len();
+        let birds = o.raw.get(8..14) == Some(b"BIRDS\0");
+        let name = |i: usize| if birds && songs == 8 { BIRDS[i].to_string() } else { format!("Recording {}", i + 1) };
+        ui.horizontal_wrapped(|ui| {
+            for i in 0..songs {
+                let on = self.slots.bench.song == i;
+                let b = egui::Button::new(RichText::new(name(i)).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
+                if ui.add(if on { b.fill(gold()) } else { b }).clicked() {
+                    self.slots.bench.song = i;
+                    if self.slots.bench.player.is_some() { self.slots.bench.play() }
+                }
+            }
+        });
+        ui.add_space(10.0);
+        let (mut playing, mut pressed) = (self.slots.bench.player.is_some(), false);
+        ui.horizontal(|ui| {
+            let (r, resp) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
+            play_button(ui.painter(), r.center(), playing, true, resp.hovered());
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, if playing { "Pause" } else { "Play" }));
+            if resp.clicked() { pressed = true }
+            ui.add_space(8.0);
+            let at = self.slots.bench.player.as_ref().map(|p| p.at());
+            let shape: Vec<f32> = self.slots.bench.sound().map(|(x, _)| x.chunks(x.len() / 240 + 1).map(|c| c.iter().fold(0f32, |m, v| m.max(v.abs()))).collect()).unwrap_or_default();
+            let (r, _) = ui.allocate_exact_size(vec2((ui.available_width() - 250.0).max(200.0), 64.0), Sense::hover());
+            let p = ui.painter();
+            p.rect_filled(r, 8.0, pick((246, 247, 250), (0x1f, 0x21, 0x27)));
+            let w = r.width() / shape.len().max(1) as f32;
+            for (i, v) in shape.iter().enumerate() {
+                let past = at.is_some_and(|a| i as f32 / shape.len() as f32 <= a);
+                let c = pos2(r.left() + (i as f32 + 0.5) * w, r.center().y);
+                p.rect_filled(Rect::from_center_size(c, vec2((w - 1.0).max(1.0), 2.0 + v * 54.0)), 1.0, if past { gold() } else { blue() });
+            }
+            ui.add_space(10.0);
+            for (plain, t) in [(true, "Before"), (false, "After")] {
+                let on = self.slots.bench.plain == plain;
+                let b = egui::Button::new(RichText::new(t).size(15.0).strong().color(if on { Color32::BLACK } else { ink() })).min_size(vec2(84.0, 38.0)).corner_radius(9.0);
+                if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.plain = plain }
+            }
+        });
+        if pressed {
+            playing = !playing;
+            if playing { self.slots_stop(); self.slots.bench.play() } else { self.slots.bench.player = None }
+        }
+        ui.add_space(12.0);
+        let was = self.slots.bench.fx;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Try one").size(15.0).color(grey()));
+            for (n, v, back) in READY {
+                let f = Fx { v, back };
+                let on = was == f;
+                let b = egui::Button::new(RichText::new(n).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
+                if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.fx = f }
+            }
+            if ui.add_enabled(was != Fx::default(), egui::Button::new(RichText::new("No effects").size(15.0)).min_size(vec2(0.0, 34.0)).corner_radius(9.0)).clicked() { self.slots.bench.fx = Fx::default() }
+        });
+        ui.add_space(10.0);
+        ui.horizontal(|ui| {
+            let w = (ui.available_width() / 10.0 - 8.0).clamp(66.0, 100.0);
+            for (i, k) in KNOBS.iter().enumerate() {
+                let d = Desc { min: k.1, max: k.2, label: k.0.into(), names: vec![] };
+                if let Some(v) = knob(ui, w, &d, 200 + i as u8, was.v[i], Some(k.3)) { self.slots.bench.fx.v[i] = v }
+            }
+            let on = was.back;
+            let b = egui::Button::new(RichText::new("Backwards").size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 38.0)).corner_radius(9.0);
+            if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.fx.back = !on }
+        });
+        if self.slots.bench.fx != was { self.slots.bench.plain = false }
+        ui.add_space(14.0);
+        let (fx, saved, broken) = (self.slots.bench.fx, self.slots.bench.saved, self.slots.bench.broken);
+        ui.horizontal(|ui| {
+            let b = egui::Button::new(RichText::new(format!("Save in USR{}", slot + 1)).size(17.0).strong().color(Color32::BLACK)).fill(gold()).min_size(vec2(180.0, 46.0)).corner_radius(10.0);
+            if ui.add_enabled(usb && !busy && (broken || saved != Some(fx)), b).clicked() { self.slots_stop(); self.slots.bench.save(fx, Shelf::new()) }
+            ui.add_space(8.0);
+            let b = egui::Button::new(RichText::new("Undo: the original back").size(16.0)).min_size(vec2(210.0, 46.0)).corner_radius(10.0);
+            if ui.add_enabled(usb && !busy && (broken || !saved.is_some_and(|f| f.none())), b).clicked() { self.slots_stop(); self.slots.bench.save(Fx::default(), Shelf::new()) }
+            ui.add_space(12.0);
+            let t = if saved == Some(fx) { "The slot has this sound now." } else if saved.is_none() && !broken { "The slot has effects from an earlier visit." } else { "Not saved yet: only you hear it." };
+            ui.label(RichText::new(t).size(15.0).color(grey()));
+        });
     }
 
     /// Making room for Wi-Fi: before and after, one turning into the other.
