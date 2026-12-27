@@ -643,9 +643,9 @@ impl crate::App {
         ui.horizontal_wrapped(|ui| {
             for i in 0..4u8 {
                 let u = user.get(i as usize).cloned().unwrap_or_default();
-                let why = if !usb { "Plug the FM-1 in with its cable" } else if u.0 == 0 && self.slots.bench.slot != Some(i) { "Nothing recorded here" } else { "" };
+                let why = if !usb { "Plug the FM-1 in with its cable" } else if user.is_empty() { "The slots work with SLOOP" } else { "" };
                 let on = self.slots.bench.slot == Some(i);
-                let t = format!("USR{}  {}", i + 1, if u.0 == 0 { "" } else { &u.1 });
+                let t = format!("USR{}  {}", i + 1, if u.0 == 0 { tr("empty") } else { &u.1 });
                 let b = egui::Button::new(RichText::new(t).size(16.0).strong().color(if on { Color32::BLACK } else if why.is_empty() { ink() } else { grey() })).min_size(vec2(150.0, 38.0)).corner_radius(9.0);
                 let r = ui.add_enabled(why.is_empty() && !busy, if on { b.fill(gold()) } else { b });
                 if r.clicked() { if on { self.slots.bench = Default::default() } else { self.slots.bench.open(i) } }
@@ -813,10 +813,10 @@ impl crate::App {
             let b = egui::Button::new(RichText::new(format!("Save in USR{}", slot + 1)).size(17.0).strong().color(Color32::BLACK)).fill(gold()).min_size(vec2(180.0, 46.0)).corner_radius(10.0);
             if ui.add_enabled(usb && !busy && (broken || !self.slots.bench.is_saved()), b).clicked() { self.slots_stop(); self.slots.bench.save(fx, Shelf::new()) }
             ui.add_space(8.0);
-            let b = egui::Button::new(RichText::new("Undo: the original back").size(16.0)).min_size(vec2(210.0, 46.0)).corner_radius(10.0);
+            let b = egui::Button::new(RichText::new(if self.slots.bench.blank { "Undo: empty again" } else { "Undo: the original back" }).size(16.0)).min_size(vec2(210.0, 46.0)).corner_radius(10.0);
             if ui.add_enabled(usb && !busy && (broken || !self.slots.bench.is_original()), b).clicked() { self.slots_stop(); self.slots.bench.undo(Shelf::new()) }
             ui.add_space(12.0);
-            let t = if self.slots.bench.is_saved() { "The slot has this sound now." } else if saved.is_none() && !broken { "The slot has effects from an earlier visit." } else { "Not saved yet: only you hear it." };
+            let t = if self.slots.bench.is_saved() { "The slot has this sound now." } else if saved.is_none() && !broken && !self.slots.bench.blank { "The slot has effects from an earlier visit." } else { "Not saved yet: only you hear it." };
             ui.label(RichText::new(t).size(15.0).color(grey()));
         });
     }
@@ -824,7 +824,7 @@ impl crate::App {
     /// Another sound for the slot: any of the app's, a bird, the pads or a file, made small enough; and how.
     fn bring_ui(&mut self, ui: &mut egui::Ui, busy: bool) {
         use crate::fit::Source;
-        if self.slots.bench.orig.is_none() { return }
+        if self.slots.bench.orig.is_none() && !self.slots.bench.blank { return }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             if let Some(r) = &self.slots.bench.rec {
@@ -845,6 +845,10 @@ impl crate::App {
                     egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
                         if ui.add(big("A file from this computer…")).clicked() { ui.close_menu(); go = Some(None) }
                         if ui.add(big("The Sampler's pads")).clicked() { ui.close_menu(); go = Some(Some(Source::Pads)) }
+                        // (what nearly everyone wants first)
+                        if crate::birds::dir().is_some_and(|d| d.join("01.wav").is_file()) && ui.add(big("Eight birds, a key each")).clicked() { ui.close_menu(); go = Some(Some(Source::Birds)) }
+                        let sounds = crate::mellotron::installed();
+                        if sounds.iter().any(|s| s == "piano") && ui.add(big(&crate::mellotron::label_of("piano"))).clicked() { ui.close_menu(); go = Some(Some(Source::Sound("piano".into()))) }
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let rich = crate::rich::downloaded();
                         let mut gm = |ui: &mut egui::Ui, l: &str, p: std::ops::Range<usize>, go: &mut Option<Option<Source>>| {
@@ -852,17 +856,17 @@ impl crate::App {
                             ui.label(RichText::new(l).size(14.0).color(grey()));
                             for i in p { if ui.add(big(crate::rich::GM[i])).clicked() { ui.close_menu(); *go = Some(Some(Source::Sound(format!("rich:{i}")))) } }
                         };
-                        if rich { gm(ui, "Guitars", 24..32, &mut go) }
                         ui.add_space(6.0);
                         ui.label(RichText::new("Big Screen's sounds").size(14.0).color(grey()));
-                        for id in crate::mellotron::installed() {
+                        for id in sounds.into_iter().filter(|s| s != "piano") {
                             if ui.add(big(&crate::mellotron::label_of(&id))).clicked() { ui.close_menu(); go = Some(Some(Source::Sound(id))) }
                         }
                         if crate::birds::dir().is_some_and(|d| d.join("01.wav").is_file()) {
                             ui.add_space(6.0);
-                            ui.label(RichText::new("One bird").size(14.0).color(grey()));
+                            ui.label(RichText::new("Birds").size(14.0).color(grey()));
                             for n in 1..=27u8 { if ui.add(big(&crate::fit::bird_name(n))).clicked() { ui.close_menu(); go = Some(Some(Source::Bird(n))) } }
                         }
+                        if rich { gm(ui, "Guitars", 24..32, &mut go) }
                         if rich { gm(ui, "Rich: every instrument", 0..128, &mut go) }
                     });
                 });
@@ -874,7 +878,7 @@ impl crate::App {
             }
             let b = &mut self.slots.bench;
             if b.bringing() { ui.label(RichText::new("Making it fit").size(15.0).color(grey())); ui.ctx().request_repaint_after(Duration::from_millis(60)); }
-            if b.other.is_some() && ui.add_enabled(!busy, egui::Button::new(RichText::new("The slot's own sound again").size(15.0)).min_size(vec2(0.0, 32.0)).corner_radius(9.0)).clicked() { b.put_away() }
+            if b.other.is_some() && !b.blank && ui.add_enabled(!busy, egui::Button::new(RichText::new("The slot's own sound again").size(15.0)).min_size(vec2(0.0, 32.0)).corner_radius(9.0)).clicked() { b.put_away() }
             if let (Some(m), Some(w)) = (&b.made, &b.whole) {
                 let (now, was) = (m.clone(), b.want);
                 let mut want = was;

@@ -374,7 +374,7 @@ impl Player {
 /// SLOOP's answers the transfer needs (main.rs, the MIDI thread; only kept while one runs).
 static IN: Mutex<Option<Vec<Vec<u8>>>> = Mutex::new(None);
 pub fn heard(m: &[u8]) {
-    if m.len() > 6 && m[..4] == [0xF0, 0x7D, b'F', b'L'] && matches!(m[4], 11..=13 | 34 | 35) {
+    if m.len() > 6 && m[..4] == [0xF0, 0x7D, b'F', b'L'] && matches!(m[4], 11..=14 | 34 | 35) {
         if let Some(v) = IN.lock().unwrap().as_mut() { v.push(m[4..m.len() - 1].to_vec()) }
     }
 }
@@ -389,13 +389,13 @@ fn five(v: u32) -> [u8; 5] { [0, 7, 14, 21, 28].map(|s| (v >> s & 127) as u8) }
 fn of_five(b: &[u8]) -> u32 { (0..5).fold(0, |t, i| t | (b[i] as u32) << (7 * i)) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Step { List, Get, Begin, Write, End, Check }
+enum Step { List, Get, Begin, Write, End, Check, Erase, Gone }
 
 /// A slot being read, or written and then checked: one message at a time, sent again if no answer comes.
 pub struct Job { slot: u8, step: Step, raw: Vec<u8>, len: usize, crc: u32, off: usize, sent: Option<Instant>, tries: u32, pub writing: bool }
 
 #[derive(PartialEq, Debug)]
-pub enum Done { Read { raw: Vec<u8>, crc: u32 }, Empty, Written(u32), Failed(String) }
+pub enum Done { Read { raw: Vec<u8>, crc: u32 }, Empty, Written(u32), Erased, Failed(String) }
 
 impl Job {
     pub fn read(slot: u8) -> Job {
@@ -406,14 +406,17 @@ impl Job {
         *IN.lock().unwrap() = Some(vec![]);
         Job { slot, step: Step::Begin, len: raw.len(), crc: crc32(&raw), raw, off: DATA, sent: None, tries: 0, writing: true }
     }
+    /// The slot made empty again, as SLOOP comes.
+    pub fn erase(slot: u8) -> Job { Job { step: Step::Erase, ..Job::write(slot, vec![]) } }
     pub fn part(&self) -> f32 {
-        match self.step { Step::List | Step::Begin => 0.0, Step::End | Step::Check => 1.0, _ => self.off as f32 / self.len.max(1) as f32 }
+        match self.step { Step::List | Step::Begin | Step::Erase => 0.0, Step::End | Step::Check | Step::Gone => 1.0, _ => self.off as f32 / self.len.max(1) as f32 }
     }
 
     fn message(&self) -> Vec<u8> {
         let s = self.slot;
         let b = match self.step {
-            Step::List | Step::Check => vec![34],
+            Step::List | Step::Check | Step::Gone => vec![34],
+            Step::Erase => vec![14, s],
             Step::Get => { let n = (self.len - self.off).min(256); [&[35, 32 + s][..], &five(self.off as u32), &[(n & 127) as u8, (n >> 7) as u8]].concat() }
             Step::Begin => vec![11, s],
             Step::Write => {
@@ -431,10 +434,11 @@ impl Job {
     fn take(&mut self, m: &[u8]) -> Option<Done> {
         let fail = |t: &str| Some(Done::Failed(t.into()));
         match (self.step, m[0]) {
-            (Step::List | Step::Check, 34) if m.len() > 2 => {
+            (Step::List | Step::Check | Step::Gone, 34) if m.len() > 2 => {
                 if m[1] != 0 { return fail("The FM-1 can't read its memory now.") }
                 let me = m[3..].chunks_exact(11).find(|c| c[0] == 32 + self.slot).map(|c| (of_five(&c[1..]) as usize, of_five(&c[6..])));
                 let (len, crc) = me?;
+                if self.step == Step::Gone { return if len < DATA { Some(Done::Erased) } else { fail("The slot isn't empty yet.") } }
                 if self.step == Step::Check {
                     return if (len, crc) == (self.len, self.crc) { Some(Done::Written(crc)) } else { fail("The FM-1's copy isn't what was sent.") };
                 }
@@ -454,6 +458,10 @@ impl Job {
                     let raw = std::mem::take(&mut self.raw);
                     return if crc32(&raw) == self.crc { Some(Done::Read { raw, crc: self.crc }) } else { fail("The slot didn't arrive whole.") };
                 }
+            }
+            (Step::Erase, 14) if m[1] == self.slot => {
+                if m[2] != 0 { return fail("The FM-1 couldn't clear the slot.") }
+                self.go(Step::Gone);
             }
             (Step::Begin, 11) if m[1] == self.slot => {
                 if m[2] != 0 { return fail("The FM-1 couldn't clear the slot.") }
@@ -529,6 +537,8 @@ impl Shelf {
             && self.keep(slot, orig, new)
             && std::fs::write(self.note(slot), format!("{new:08x} {:08x} {c:08x}\n", crc32(orig))).is_ok()
     }
+    /// The slot was empty: there's no original, and an older note must not offer one.
+    pub fn forget(&self, slot: u8) -> bool { !self.note(slot).exists() || std::fs::remove_file(self.note(slot)).is_ok() }
     /// Before a write: the original on disk and read back, and the note of what will be in the slot.
     pub fn keep(&self, slot: u8, orig: &[u8], new: u32) -> bool {
         let crc = crc32(orig);
@@ -547,6 +557,8 @@ pub struct Bench {
     /// the knobs as they are in the FM-1's slot now, if known (None: changed in an earlier visit)
     pub saved: Option<Fx>,
     pub broken: bool,
+    /// the slot was empty when it was opened: anything can go in, and Undo makes it empty again
+    pub blank: bool,
     /// the "Try one" buttons that are on (a bit each), and whose faders are shown (0: nobody's)
     pub ready: u8,
     pub look: u8,
@@ -649,7 +661,7 @@ impl Bench {
     }
     /// The FM-1's slot has exactly this; and whether it has the original.
     pub fn is_saved(&self) -> bool { self.saved == Some(self.fx) && self.in_slot.as_ref() == self.other.as_ref().map(|o| &o.raw) }
-    pub fn is_original(&self) -> bool { self.saved.is_some_and(|f| f.none()) && self.in_slot.is_none() }
+    pub fn is_original(&self) -> bool { self.in_slot.is_none() && (self.blank || self.saved.is_some_and(|f| f.none())) }
     /// The song now: with the effects, or as it was; and its speed.
     pub fn sound(&mut self) -> Option<(&[f32], f32)> {
         let o = self.other.as_ref().or(self.orig.as_ref())?;
@@ -679,6 +691,16 @@ impl Bench {
     /// Undo: the original back.
     pub fn undo(&mut self, shelf: Option<Shelf>) { self.write(Fx::default(), None, shelf) }
     fn write(&mut self, fx: Fx, other: Option<Vec<u8>>, shelf: Option<Shelf>) {
+        if let (Some(slot), true, None) = (self.slot, self.blank, &self.job) {
+            if !shelf.is_some_and(|s| s.forget(slot)) { (self.says, self.bad) = ("Nothing was written: this computer couldn't note it first.".into(), true); return }
+            (self.says, self.bad) = (String::new(), false);
+            self.job = Some(match (&other, &self.other) {
+                (Some(_), Some(o)) => Job::write(slot, if fx.none() { o.raw.clone() } else { o.with(&fx) }),
+                _ => Job::erase(slot),
+            });
+            self.writes = Some((fx, other));
+            return;
+        }
         let (Some(slot), Some(o), None) = (self.slot, &self.orig, &self.job) else { return };
         let from = if other.is_some() { self.other.as_ref().unwrap_or(o) } else { o };
         let raw = if fx.none() { from.raw.clone() } else { from.with(&fx) };
@@ -713,18 +735,22 @@ impl Bench {
             }
             Done::Empty => {
                 self.orig = shelf.and_then(|s| s.original(slot, None)).and_then(Slot::read);
-                self.broken = self.orig.is_some();
-                (self.says, self.bad) = (if self.broken { "The last save didn't finish. Press Undo to put the original back." } else { "This slot is empty." }.into(), true);
+                (self.broken, self.blank) = (self.orig.is_some(), self.orig.is_none());
+                (self.says, self.bad) = (if self.broken { "The last save didn't finish. Press Undo to put the original back." } else { "This slot is empty. Put any sound in it, or record the FM-1." }.into(), self.broken);
             }
             Done::Written(_) => {
                 (self.saved, self.in_slot) = self.writes.take().map_or((None, None), |(f, b)| (Some(f), b));
                 self.broken = false;
                 self.says = if self.is_original() { "The original is back in the slot. Checked." } else { "Saved in the slot. Checked: the FM-1 has every bit of it." }.into();
             }
+            Done::Erased => {
+                (self.saved, self.in_slot, self.writes, self.broken) = (None, None, None, false);
+                self.says = "The slot is empty again. Checked.".into();
+            }
             Done::Failed(t) => {
                 self.bad = true;
                 self.broken |= writing;
-                self.says = if writing { format!("{t} The save didn't finish. Press Save again, or Undo: your original is safe on this computer.") } else { format!("{t} Close and open the slot to try again.") };
+                self.says = if writing && self.blank { format!("{t} It didn't finish. Press Save again, or Undo to make the slot empty.") } else if writing { format!("{t} The save didn't finish. Press Save again, or Undo: your original is safe on this computer.") } else { format!("{t} Close and open the slot to try again.") };
             }
         }
     }
@@ -765,6 +791,7 @@ mod tests {
                 34 => { let l = self.len(); [&[34, 0, 2, 0][..], &five(9), &five(9), &[32], &five(l as u32), &five(crc32(&self.mem[..l]))].concat() }
                 35 => { let (o, n) = (of_five(&a[1..]) as usize, a[6] as usize | (a[7] as usize) << 7); [&[35, a[0], 0][..], &a[1..8], &pack7(&self.mem[o..o + n])].concat() }
                 11 => { self.mem[..4096].fill(255); self.open = true; vec![11, 0, 0] }
+                14 => { self.mem.fill(255); self.open = false; vec![14, 0, 0] }
                 12 => {
                     let o = a[1] as usize | (a[2] as usize) << 7 | (a[3] as usize) << 14;
                     let ok = self.open;
@@ -853,6 +880,42 @@ mod tests {
         assert_eq!(b.orig.as_ref().unwrap().raw, orig);
         assert!(b.saved.is_none());
         let _ = std::fs::remove_dir_all(shelf().unwrap().0);
+    }
+
+    #[test]
+    fn an_empty_slot_takes_a_sound_and_can_be_empty_again() {
+        let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = std::env::temp_dir().join(format!("fm1-blank-{}", std::process::id()));
+        let shelf = || Some(Shelf(dir.clone()));
+        for lose in [0, 7] {
+            let mut f = Fake { mem: vec![255u8; 81920], open: false, n: 0, lose, dead_after: u32::MAX };
+            let mut b = Bench::default();
+            let go = |b: &mut Bench, f: &mut Fake| { let d = f.run(b.job.as_mut().unwrap()); b.over(d, shelf()) };
+            b.open(0);
+            go(&mut b, &mut f);
+            assert!(b.blank && !b.bad && b.is_original() && b.base().is_none());
+            let tone = crate::fit::Take { x: (0..44_100).map(|i| (i as f32 * 0.06).sin() * 0.5).collect(), rate: 44_100.0, key: 60 };
+            b.whole = Some(crate::fit::Whole { name: "Tone".into(), takes: vec![tone], kit: false, keys: 1 });
+            b.fit();
+            b.fx = READY[1].1;
+            assert!(!b.is_saved());
+            b.save(b.fx, shelf());
+            go(&mut b, &mut f);
+            assert!(b.is_saved() && !b.is_original() && !b.bad, "{}", b.says);
+            let want = b.other.as_ref().unwrap().with(&READY[1].1);
+            assert_eq!(f.mem[..want.len()], want);
+            b.undo(shelf());
+            go(&mut b, &mut f);
+            assert!(b.is_original() && !b.is_saved() && !b.bad && f.len() == 0, "{}", b.says);
+            // and saved once more, then opened another day: it's the slot's own sound now
+            b.save(Fx::default(), shelf());
+            go(&mut b, &mut f);
+            let raw = b.other.as_ref().unwrap().raw.clone();
+            b.open(0);
+            go(&mut b, &mut f);
+            assert!(!b.blank && b.is_original() && b.orig.as_ref().unwrap().raw == raw);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

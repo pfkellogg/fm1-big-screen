@@ -56,6 +56,13 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.22: empty slots, and eight birds in one
+
+- **Empty slots open too.** Put any sound in one (a file, the AIK Grand Piano, a bird, a Rich instrument), or press
+  **Record the FM-1**. Undo makes the slot empty again.
+- **Eight birds, a key each**: one press puts eight real bird songs on eight keys of one slot.
+- What most people want first is now at the top of **Put another sound here**.
+
 ### New in 1.4.21: the Slot editor, for SLOOP
 
 A **slot** is one of SLOOP's four places for your own recordings (USR1 to USR4). The **Slots** button, under the bug, opens

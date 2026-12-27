@@ -3902,7 +3902,7 @@ impl App {
                 (Some("fxundo"), _) => self.slots.bench.undo(slotfx::Shelf::new()),
                 (Some("fxtune"), Some(i)) => { self.slots.bench.tune = i == 1; if self.slots.bench.player.is_some() { self.slots.bench.play() } }
                 (Some("fxrec"), Some(i)) => if i == 1 { self.slots.bench.rec_start() } else { self.slots.bench.rec_stop() },
-                (Some("fxbring"), _) => self.slots.bench.bring(match line.split_whitespace().nth(1) { Some("pads") => fit::Source::Pads, Some(w) if w.starts_with('/') => fit::Source::File(w.into()), Some(w) => w.parse().map_or_else(|_| fit::Source::Sound(w.into()), fit::Source::Bird), None => fit::Source::Pads }),
+                (Some("fxbring"), _) => self.slots.bench.bring(match line.split_whitespace().nth(1) { Some("pads") => fit::Source::Pads, Some("birds") => fit::Source::Birds, Some(w) if w.starts_with('/') => fit::Source::File(w.into()), Some(w) => w.parse().map_or_else(|_| fit::Source::Sound(w.into()), fit::Source::Bird), None => fit::Source::Pads }),
                 (Some("fxrack"), Some(i)) if i >= 1 && i <= rack::LAST as usize => { self.slots.bench.pick(i as u8); self.slots.bench.plain = false }
                 (Some("fxsong"), Some(i)) if i < 16 => { self.slots.bench.song = i; if self.slots.bench.player.is_some() { self.slots.bench.play() } }
                 (Some("fxplain"), Some(i)) => self.slots.bench.plain = i == 1,

@@ -10,7 +10,7 @@ const BEST: f32 = 22_050.0;
 const LOUD: f32 = 30_000.0 / 32_768.0;
 
 #[derive(Clone, PartialEq, Debug)]
-pub enum Source { /** one of Big Screen's sounds, by id */ Sound(String), /** the Sampler's 16 pads */ Pads, /** a real bird, 1..27 */ Bird(u8), File(PathBuf) }
+pub enum Source { /** one of Big Screen's sounds, by id */ Sound(String), /** the Sampler's 16 pads */ Pads, /** a real bird, 1..27 */ Bird(u8), /** eight of them, a key each */ Birds, File(PathBuf) }
 
 /// One recording at its own quality: its key, and for a pad the only key that plays it.
 pub struct Take { pub x: Vec<f32>, pub rate: f32, pub key: u8 }
@@ -26,7 +26,7 @@ pub struct Want { pub keys: usize, pub rate: u32, pub holds: Option<bool> }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Made { pub raw: Vec<u8>, pub keys: usize, pub rate: u32, pub holds: bool, pub says: String }
 
-fn trim(mut x: Vec<f32>, rate: f32) -> Vec<f32> {
+pub fn trim(mut x: Vec<f32>, rate: f32) -> Vec<f32> {
     let top = x.iter().fold(0f32, |m, v| m.max(v.abs()));
     let on = |v: &f32| v.abs() > top * 0.01;
     let a = x.iter().position(on).unwrap_or(0).saturating_sub((rate * 0.004) as usize);
@@ -54,6 +54,11 @@ pub fn load(s: &Source) -> Result<Whole, String> {
         Source::Bird(n) => {
             let (x, rate) = crate::birds::dir().and_then(|d| crate::birds::read_wav(&d.join(format!("{n:02}.wav")))).ok_or("This bird isn't on this computer.")?;
             Ok(Whole { name: bird_name(*n), takes: vec![Take { x: trim(x, rate as f32), rate: rate as f32, key: 60 }], kit: false, keys: 1 })
+        }
+        Source::Birds => {
+            let d = crate::birds::dir().ok_or("The birds aren't on this computer.")?;
+            let takes = EIGHT.iter().enumerate().map(|(i, n)| crate::birds::read_wav(&d.join(format!("{n:02}.wav"))).map(|(x, rate)| Take { x: trim(x, rate as f32), rate: rate as f32, key: 60 + i as u8 })).collect::<Option<Vec<_>>>().ok_or("The birds aren't on this computer.")?;
+            Ok(Whole { name: "BIRDS".into(), takes, kit: true, keys: 8 })
         }
         Source::File(p) => {
             let (x, rate) = crate::analyze::mono(p)?;
@@ -97,6 +102,9 @@ impl Rec {
         Ok(Whole { name: "FM-1 mix".into(), takes: vec![Take { x, rate: self.rate, key: 60 }], kit: false, keys: 1 })
     }
 }
+
+/// Loon, Kokako, Cuckoo, Bellbird, Wood Thrush, Musician Wren, Nightingale, Cardinal (slots.rs names their keys)
+const EIGHT: [u8; 8] = [14, 3, 26, 7, 4, 1, 5, 22];
 
 pub fn bird_name(n: u8) -> String {
     static N: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
@@ -198,7 +206,9 @@ pub fn make(w: &Whole, want: Want) -> Made {
     raw[480..].fill(0xFF);
     raw[..4].copy_from_slice(b"FSMP");
     (raw[4], raw[6]) = (1, made.len() as u8);
-    for (i, c) in w.name.to_uppercase().bytes().filter(|c| c.is_ascii_alphanumeric() || *c == b' ' || *c == b'-').take(8).enumerate() { raw[8 + i] = c }
+    // (eight letters fit: a longer name goes without its spaces, AIKGRAND rather than AIK GRAN)
+    let name: Vec<u8> = w.name.to_uppercase().bytes().filter(|c| c.is_ascii_alphanumeric() || *c == b' ' || *c == b'-').collect();
+    for (i, c) in name.iter().filter(|c| name.len() <= 8 || **c != b' ').take(8).enumerate() { raw[8 + i] = *c }
     if raw[8] == 0 { raw[8..13].copy_from_slice(b"SOUND") }
     for i in 0..made.len() {
         let (key, x, r) = &made[i];
