@@ -585,6 +585,8 @@ struct App {
     screen_at: Option<Rect>,
     /// Where the bug button (the debugger) was drawn last: the Wi-Fi lamp goes just below it.
     bug_at: Option<Rect>,
+    /// The slot editor's icon, just under the bug.
+    slot_at: Option<Rect>,
     last_move: Instant,
     /// Installing the Big Screen firmware: how it's going.
     install: Option<Arc<Mutex<install::Progress>>>,
@@ -922,6 +924,7 @@ impl App {
             texture: None,
             screen_at: None,
             bug_at: None,
+            slot_at: None,
             last_move: Instant::now(),
             install: None,
             confirming: false,
@@ -3866,7 +3869,8 @@ impl App {
                 (Some("effects"), _) => { self.effects_open = true; self.guitars_open = false; }
                 (Some("guitars"), _) => { self.guitars_open = true; self.effects_open = false; }
                 (Some("close"), _) => { self.guitars_open = false; self.effects_open = false; }
-                (Some("debug"), _) => self.start_flip(ctx, true),
+                (Some("debug"), _) => self.open_side(ctx, false),
+                (Some("slotedit"), _) => self.open_side(ctx, true),
                 (Some("messages"), _) => self.slots.page = slots::Page::Messages,
                 (Some("before"), _) => self.slots.press_ab = Some(false),
                 (Some("after"), _) => self.slots.press_ab = Some(true),
@@ -3875,6 +3879,10 @@ impl App {
                 (Some("slotknob"), Some(id)) => self.slots.turn = line.split_whitespace().nth(2).and_then(|v| v.parse().ok()).map(|v| (id as u8, v)),
                 (Some("fx"), Some(i)) if i < 4 => self.slots.bench.open(i as u8),
                 (Some("fxplay"), _) => self.slots.bench.play(),
+                // (the page's own Save and Undo, for the tests on a real FM-1; what it says goes to the log)
+                (Some("fxsave"), _) => { let fx = self.slots.bench.fx; self.slots.bench.save(fx, slotfx::Shelf::new()) }
+                (Some("fxundo"), _) => self.slots.bench.save(slotfx::Fx::default(), slotfx::Shelf::new()),
+                (Some("fxsays"), _) => { let b = &self.slots.bench; eprintln!("SLOT {:?} busy {} bad {} says {:?} saved-is-plain {:?}", b.slot, b.job.is_some(), b.bad, b.says, b.saved.map(|f| f.none())) }
                 (Some("fxstop"), _) => self.slots.bench.player = None,
                 (Some("fxready"), Some(i)) if i < slotfx::READY.len() => { let r = slotfx::READY[i]; self.slots.bench.fx = r.1 }
                 (Some("slots"), _) => self.slots.page = slots::Page::Slots,
@@ -5090,6 +5098,16 @@ impl App {
         ctx.request_repaint();
     }
 
+    /// The bug (the debugger) or the icon under it (the slot editor): both live on the card's other side.
+    fn open_side(&mut self, ctx: &egui::Context, edit: bool) {
+        if self.flip.is_some() { return; }
+        if edit != (self.slots.page == slots::Page::Edit) {
+            self.slots.page = if edit { slots::Page::Edit } else { slots::Page::Messages };
+            self.page_img[1] = None;      // (the picture kept is the other page's)
+        }
+        self.start_flip(ctx, true);
+    }
+
     fn switch_page(&mut self, ctx: &egui::Context, to: bool) {
         self.dbg_here = to;
         debug::set_on(if to { true } else { self.dbg.open }, ctx);
@@ -5211,6 +5229,22 @@ fn bug_button(ui: &mut egui::Ui, area: Rect) -> bool {
     p.circle_filled(c + vec2(0.0, -10.0), 4.5, ink);                                 // the head
     p.add(egui::Shape::ellipse_filled(c + vec2(0.0, 1.5), vec2(7.0, 10.0), ink));    // the body
     p.line_segment([c + vec2(0.0, -7.0), c + vec2(0.0, 11.0)], egui::Stroke::new(1.5_f32, Color32::from_rgb(0x23, 0x25, 0x2a)));
+    resp.clicked()
+}
+
+/// Under the bug: the slot editor. A recording's wave standing in a slot.
+fn slot_button(ui: &mut egui::Ui, r: Rect) -> bool {
+    let resp = ui.interact(r, ui.id().with("slot_button"), egui::Sense::click())
+        .on_hover_text(tr("The slot editor: change a sound in the FM-1, hear it live, save it where it lives. Back with Esc"));
+    let p = ui.painter();
+    p.rect_filled(r, 12.0, if resp.hovered() { Color32::from_rgb(0x36, 0x38, 0x3f) } else { Color32::from_rgb(0x23, 0x25, 0x2a) });
+    p.rect_stroke(r, 12.0, egui::Stroke::new(1.5_f32, Color32::from_rgb(0xd9, 0xb4, 0x6a)), egui::StrokeKind::Inside);
+    let ink = Color32::from_rgb(0xf5, 0xd7, 0x6e);
+    let c = r.center() - vec2(0.0, 6.0);
+    for (i, h) in [5.0, 11.0, 18.0, 13.0, 20.0, 9.0, 5.0].into_iter().enumerate() {                    // the wave
+        p.rect_filled(Rect::from_center_size(c + vec2((i as f32 - 3.0) * 4.6, 0.0), vec2(2.6, h)), 1.3, ink);
+    }
+    p.text(r.center() + vec2(0.0, 13.0), Align2::CENTER_CENTER, tr("Slots"), FontId::proportional(11.0), ink);
     resp.clicked()
 }
 
@@ -6075,13 +6109,15 @@ impl eframe::App for App {
                 .show(ctx, |ui| {
                     ui.horizontal(|ui| {
                         // Back is where the bug button was, so going back needs no mouse move (the user's rule 2026-12-26)
-                        let r = self.bug_at.unwrap_or_else(|| Rect::from_min_size(egui::pos2(ctx.screen_rect().right() - 56.0, ctx.screen_rect().top() + 64.0), vec2(46.0, 46.0)));
+                        let at = if self.slots.page == slots::Page::Edit { self.slot_at } else { self.bug_at };   // (each page's own icon)
+                        let r = at.unwrap_or_else(|| Rect::from_min_size(egui::pos2(ctx.screen_rect().right() - 56.0, ctx.screen_rect().top() + 64.0), vec2(46.0, 46.0)));
                         let back = back_button(ctx, r);
                         ui.vertical(|ui| {
-                            ui.label(egui::RichText::new(tr("Debugger")).size(22.0).strong().color(if debugui::dark() { Color32::from_rgb(236, 238, 242) } else { Color32::from_rgb(22, 24, 28) }));
+                            ui.label(egui::RichText::new(if self.slots.page == slots::Page::Edit { tr("Slot editor") } else { tr("Debugger") }).size(22.0).strong().color(if debugui::dark() { Color32::from_rgb(236, 238, 242) } else { Color32::from_rgb(22, 24, 28) }));
                             ui.label(egui::RichText::new(match self.slots.page {
                                 slots::Page::Messages => tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log."),
                                 slots::Page::Slots => "The sounds stored in the FM-1, and the knobs that shape them. Works with SLOOP.",
+                                slots::Page::Edit => tr("Hear it live. Save it where it lives. Works with SLOOP."),
                                 slots::Page::Works => "The FM-1's chip, its memory, what runs when, and how a computer talks to it.",
                             }).size(14.0).color(Color32::from_gray(130)));
                         });
@@ -6290,7 +6326,7 @@ impl eframe::App for App {
         if let Some(l) = self.link.as_ref() {
             let p = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("wifi_lamp")));
             let win = ctx.screen_rect();
-            let c = match self.bug_at {
+            let c = match self.slot_at {
                 Some(b) => egui::pos2(b.center().x, b.bottom() + 24.0),
                 None => egui::pos2(win.right() - 33.0, win.top() + 134.0),
             };
@@ -6423,13 +6459,14 @@ impl eframe::App for App {
             }
             // where the bug button is (or would be, on a help page): the Wi-Fi lamp goes just below it
             self.bug_at = Some(Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 64.0), vec2(46.0, 46.0)));   // (as bug_button)
+            self.slot_at = Some(Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 118.0), vec2(46.0, 46.0)));
             if !showing_help {   // (always there, so the simple view never leaves you without the bar)
                 if figure_button(ui, area, self.simple_view) {
                     self.simple_view = !self.simple_view;
                     self.store();
                 }
-                if bug_button(ui, area) {
-                    self.start_flip(ctx, true);
+                for (hit, edit) in [(bug_button(ui, area), false), (slot_button(ui, self.slot_at.unwrap()), true)] {
+                    if hit { self.open_side(ctx, edit) }
                 }
             }
         });

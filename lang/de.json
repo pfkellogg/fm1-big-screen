@@ -428,5 +428,9 @@
   "{} couldn't be downloaded ({}). Try again later.": "{} konnte nicht heruntergeladen werden ({}). Versuch es später noch mal.",
   "{} is ready: the Mellotron button steps through it.": "{} ist bereit: Die Mellotron-Taste schaltet durch die Töne.",
   "{}: one click each": "{}: je ein Klick",
-  "‹ Back to the AIK Piano": "‹ Zurück zum AIK Piano"
+  "‹ Back to the AIK Piano": "‹ Zurück zum AIK Piano",
+  "Slot editor": "Slot-Editor",
+  "Slots": "Slots",
+  "Hear it live. Save it where it lives. Works with SLOOP.": "Live hören. Dort speichern, wo er lebt. Funktioniert mit SLOOP.",
+  "The slot editor: change a sound in the FM-1, hear it live, save it where it lives. Back with Esc": "Der Slot-Editor: einen Klang im FM-1 ändern, live hören und dort speichern, wo er lebt. Zurück mit Esc"
 }

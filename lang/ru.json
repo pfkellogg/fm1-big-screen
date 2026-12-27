@@ -428,5 +428,9 @@
   "{} couldn't be downloaded ({}). Try again later.": "Не удалось загрузить {} ({}). Попробуйте позже.",
   "{} is ready: the Mellotron button steps through it.": "{} готов: кнопка Mellotron переключает его звуки.",
   "{}: one click each": "{}: каждый одним щелчком",
-  "‹ Back to the AIK Piano": "‹ Назад к AIK Piano"
+  "‹ Back to the AIK Piano": "‹ Назад к AIK Piano",
+  "Slot editor": "Редактор слотов",
+  "Slots": "Слоты",
+  "Hear it live. Save it where it lives. Works with SLOOP.": "Слушайте вживую. Сохраняйте на месте. Работает со SLOOP.",
+  "The slot editor: change a sound in the FM-1, hear it live, save it where it lives. Back with Esc": "Редактор слотов: измените звук в FM-1, послушайте вживую и сохраните на месте. Назад: Esc"
 }

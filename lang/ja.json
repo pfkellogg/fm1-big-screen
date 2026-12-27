@@ -428,5 +428,9 @@
   "{} couldn't be downloaded ({}). Try again later.": "{}をダウンロードできませんでした（{}）。後でもう一度お試しください。",
   "{} is ready: the Mellotron button steps through it.": "{}の準備ができました: Mellotronボタンで順に切り替わります。",
   "{}: one click each": "{}: それぞれワンクリック",
-  "‹ Back to the AIK Piano": "‹ AIK Pianoに戻る"
+  "‹ Back to the AIK Piano": "‹ AIK Pianoに戻る",
+  "Slot editor": "スロットエディター",
+  "Slots": "スロット",
+  "Hear it live. Save it where it lives. Works with SLOOP.": "その場で聴いて、元の場所に保存。SLOOPで使えます。",
+  "The slot editor: change a sound in the FM-1, hear it live, save it where it lives. Back with Esc": "スロットエディター：FM-1の音を変えて、その場で聴き、元の場所に保存します。Escで戻る"
 }

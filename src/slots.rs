@@ -185,7 +185,7 @@ fn what(label: &str) -> &'static str {
 // ---- the pages ------------------------------------------------------------------------------------------------------
 
 #[derive(Clone, Copy, PartialEq, Default)]
-pub enum Page { #[default] Messages, Slots, Works }
+pub enum Page { #[default] Messages, Slots, Works, /** the slot editor alone, from its own icon under the bug */ Edit }
 
 /// A slot being played: on which track, that track's own SET (put back after), and where in the tune.
 struct Playing { slot: usize, track: u8, set_was: i32, step: usize, note: Option<u8>, next: Instant }
@@ -311,6 +311,7 @@ fn head(ui: &mut egui::Ui, h: &str, t: &str) {
 impl crate::App {
     /// The three pages' buttons, at the top of the debugger.
     pub(crate) fn debug_pages(&mut self, ui: &mut egui::Ui) {
+        if self.slots.page == Page::Edit { return }      // (a page of its own, not one of the debugger's)
         for (p, t) in [(Page::Messages, "Messages"), (Page::Slots, "Slots info"), (Page::Works, "How the FM-1 works")] {
             let on = self.slots.page == p;
             let b = egui::Button::new(RichText::new(t).size(16.0).strong().color(if on { Color32::BLACK } else { ink() }))
@@ -418,7 +419,7 @@ impl crate::App {
         self.fx_tick(ctx);
         self.slots_check();
         if !self.slots.unsure.is_empty() { ctx.request_repaint_after(Duration::from_millis(50)) }
-        let shown = (self.dbg_here || self.dbg.open) && self.slots.page == Page::Slots;
+        let shown = (self.dbg_here || self.dbg.open) && matches!(self.slots.page, Page::Slots | Page::Edit);
         if self.slots.ab.as_ref().is_some_and(|a| !shown || a.2.elapsed() > a.3 + Duration::from_millis(200)) { self.slots.ab = None }
         let Some(track) = self.slots.playing.as_ref().map(|p| p.track) else { return };
         let picked = HEARD.lock().unwrap().as_ref().and_then(|h| h.track);
@@ -447,7 +448,14 @@ impl crate::App {
             if let Some(y) = self.slots.scroll_to.take() { area = area.vertical_scroll_offset(y) }
             area.show(ui, |ui| {
                 egui::Frame::new().inner_margin(egui::Margin { left: 4, right: 18, top: 4, bottom: 18 }).show(ui, |ui| {
-                    if self.slots.page == Page::Works { self.works_ui(ui) } else { self.slots_ui(ui) }
+                    match self.slots.page {
+                        Page::Works => self.works_ui(ui),
+                        Page::Edit => {
+                            let user = HEARD.lock().unwrap().as_ref().map(|h| h.user.clone()).unwrap_or_default();
+                            self.fx_ui(ui, &user);
+                        }
+                        _ => self.slots_ui(ui),
+                    }
                 });
             });
         });
@@ -613,7 +621,7 @@ impl crate::App {
 
     /// The slot's transfer goes on whatever page shows; what plays here stops when the page is left.
     fn fx_tick(&mut self, ctx: &egui::Context) {
-        let shown = (self.dbg_here || self.dbg.open) && self.slots.page == Page::Slots;
+        let shown = (self.dbg_here || self.dbg.open) && matches!(self.slots.page, Page::Slots | Page::Edit);
         if !shown { self.slots.bench.player = None }
         let Some(mut j) = self.slots.bench.job.take() else { return };
         let d = if self.link.is_none() { Some(Done::Failed("The FM-1 isn't plugged in.".into())) } else { j.tick(Instant::now(), |m| self.slots_send(m)) };

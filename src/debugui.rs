@@ -274,7 +274,8 @@ impl crate::App {
             debug::pause();
         }
 
-        egui::TopBottomPanel::top("dbg_top").show_separator_line(false).frame(panel()).show(ctx, |ui| {
+        // (the slot editor has no toolbar; a debugger stop shows its buttons even there)
+        if self.slots.page != crate::slots::Page::Edit || stop.is_some() { egui::TopBottomPanel::top("dbg_top").show_separator_line(false).frame(panel()).show(ctx, |ui| {
             compact(ui);
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| self.debug_pages(ui));
@@ -334,7 +335,7 @@ impl crate::App {
             ui.add(egui::Label::new(RichText::new(&self.dbg.an_line).monospace().color(amber()).size(13.0)).wrap())
                 .on_hover_text("Protocol analyzer: bytes each way in the last 2 s, the screen pictures that changed nothing (their checksum the same before and after), and how much of the screen changed for the bytes it took");
             ui.add_space(4.0);
-        });
+        }); }
 
         if self.slots.page != crate::slots::Page::Messages {
             self.slots_page(ctx);

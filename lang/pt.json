@@ -552,5 +552,9 @@
   "How to connect an FM-1: USB or Wi-Fi  ›": "Como conectar um FM-1: USB ou Wi-Fi  ›",
   "Or over Wi-Fi, if its firmware has it: hold PLAY on the FM-1 for 2 seconds, and its screen shows its network's name and password. Join that network on this computer, and the FM-1 appears here by itself.": "Ou por Wi-Fi, se o firmware tiver: segure PLAY no FM-1 por 2 segundos, e a tela mostra o nome e a senha da rede dele. Entre nessa rede neste computador, e o FM-1 aparece aqui sozinho.",
   "Plug in an FM-1 or any USB synth, or join the FM-1's Wi-Fi: it's found at once": "Conecte um FM-1 ou qualquer sintetizador USB, ou entre no Wi-Fi do FM-1: ele é encontrado na hora",
-  "Plug in an FM-1 with its USB cable, or join its Wi-Fi: it's found at once": "Conecte um FM-1 com o cabo USB, ou entre no Wi-Fi dele: ele é encontrado na hora"
+  "Plug in an FM-1 with its USB cable, or join its Wi-Fi: it's found at once": "Conecte um FM-1 com o cabo USB, ou entre no Wi-Fi dele: ele é encontrado na hora",
+  "Slot editor": "Editor de slots",
+  "Slots": "Slots",
+  "Hear it live. Save it where it lives. Works with SLOOP.": "Ouça ao vivo. Salve onde ele vive. Funciona com SLOOP.",
+  "The slot editor: change a sound in the FM-1, hear it live, save it where it lives. Back with Esc": "O editor de slots: mude um som do FM-1, ouça ao vivo e salve onde ele vive. Volte com Esc"
 }
