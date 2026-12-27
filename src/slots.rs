@@ -226,6 +226,154 @@ pub struct Slots {
     pub press_ab: Option<bool>,
     /// Effects on a slot (slotfx.rs)
     pub bench: crate::slotfx::Bench,
+    /// what each USR slot held when last listed, and what it held before it last changed (Before / Now)
+    seen: Vec<(u8, String, u8)>,
+    before: [Option<(u8, String, u8)>; 4],
+    /// the slot being saved in, and the last one saved, since when (the memory map lights it)
+    going_in: Option<u8>,
+    just_in: Option<(u8, Instant)>,
+    /// "Play it on the FM-1": the slot, its track, and the messages still to send, each when, with what it does
+    show: Option<(u8, u8, VecDeque<(Instant, Vec<u8>, String)>)>,
+    show_says: String,
+}
+
+/// The FM-1's last answers to "who are you?" (1) and "what's in my slots?" (15), as they came.
+static HELLO: Mutex<[Option<Vec<u8>>; 2]> = Mutex::new([None, None]);
+
+/// The slot (0..3) each synth track plays, by its SAMPLE sound's SET; None: another sound.
+fn track_slots(h: &Heard) -> [Option<u8>; 3] {
+    let mut o = [None; 3];
+    for (t, o) in o.iter_mut().enumerate() {
+        let sample = h.engines_on.get(t).and_then(|e| h.engines.get(*e as usize)).is_some_and(|e| e == "SAMPLE");
+        if let (true, Some(v)) = (sample, h.sure.get(&(t as u8, h.e0 as u8))) { if (8..12).contains(v) { *o = Some(*v as u8 - 8) } }
+    }
+    o
+}
+
+/// The messages that make track `t` play slot `i` on the FM-1 and hold three keys, with what each does.
+/// GM KIT is SLOOP's plainest SAMPLE sound (no filter, no drive, held as long as the key), and SET's last before USR1.
+fn show_slot(i: u8, t: u8, sample: u8, e0: u8, ready: bool) -> Vec<(u64, Vec<u8>, String)> {
+    let v = 8 + i as i32 + 8192;
+    let mut q = vec![(0, ask(&[27, t]), format!("ALGORITHM: choose track {}", t + 1))];
+    if !ready {
+        q.push((1200, ask(&[8, sample, 7]), "PRESETS: choose GM KIT, a SAMPLE sound".into()));
+        q.push((1400, ask(&[31, t, e0, (v & 127) as u8, (v >> 7) as u8]), format!("EDIT, KNOB 1: SET to USR{}", i + 1)));
+    }
+    for n in [60u8, 64, 67] {
+        q.push((1200, vec![0x90 | t, n, 110], format!("Hold a key: track {} plays USR{}", t + 1, i + 1)));
+        q.push((1900, vec![0x80 | t, n, 0], String::new()));
+    }
+    q
+}
+
+/// From a key to the speaker, for slot `i` on track `t`: the way a note goes, with the note on it.
+fn slot_path(ui: &mut egui::Ui, i: u8, t: u8, name: &str) {
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 8.0, 92.0), Sense::hover());
+    let p = ui.painter();
+    let boxes = [("Your key".to_string(), "sends a note".to_string(), false), (format!("Track {}", t + 1), "gets the note".into(), false), (format!("SET: USR{}", i + 1), "says which slot".into(), false), (format!("USR{}", i + 1), name.to_string(), true), ("Speaker".into(), "you hear it".into(), false)];
+    let (gap, y) = (46.0, r.center().y);
+    let w = (r.width() - gap * 4.0) / 5.0;
+    let k = ui.input(|q| q.time / 5.0).fract() as f32 * 5.0;       // (the box the note is in, and how long)
+    for (n, (a, b, pink)) in boxes.iter().enumerate() {
+        let q = Rect::from_min_size(pos2(r.left() + n as f32 * (w + gap), r.top() + 4.0), vec2(w, 84.0));
+        let on = k as usize == n;
+        p.rect_filled(q, 10.0, if *pink { PINK } else if on { Color32::from_rgb(70, 76, 92) } else { Color32::from_rgb(38, 42, 52) });
+        p.rect_stroke(q, 10.0, Stroke::new(if on { 5.0_f32 } else { 2.0 }, if on { Color32::WHITE } else if *pink { PINK } else { Color32::from_rgb(96, 102, 118) }), StrokeKind::Inside);
+        for (t, dy, z) in [(a, -14.0, 21.0), (b, 16.0, 16.0)] {
+            if *pink { p.text(pos2(q.center().x + 1.5, y + dy + 1.5), Align2::CENTER_CENTER, t, font(z), Color32::BLACK); }
+            p.text(pos2(q.center().x, y + dy), Align2::CENTER_CENTER, t, font(z), Color32::WHITE);
+        }
+        if n < 4 {
+            let (x0, x1) = (q.right() + 6.0, q.right() + gap - 6.0);
+            p.line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(3.0_f32, gold()));
+            p.line_segment([pos2(x1, y), pos2(x1 - 9.0, y - 7.0)], Stroke::new(3.0_f32, gold()));
+            p.line_segment([pos2(x1, y), pos2(x1 - 9.0, y + 7.0)], Stroke::new(3.0_f32, gold()));
+        }
+    }
+    ui.ctx().request_repaint_after(Duration::from_millis(33));
+}
+
+/// One question and its answer: plain words, then the message itself.
+fn talk(ui: &mut egui::Ui, who: &str, says: &str, m: &[u8], c: Color32) {
+    ui.horizontal_top(|ui| {
+        col(ui, 84.0, RichText::new(who).size(17.0).strong().color(c));
+        ui.vertical(|ui| {
+            ui.add(egui::Label::new(RichText::new(says).size(17.0).color(ink())).wrap());
+            let h = debug::hex(m);
+            let h = if h.len() > 150 { format!("{} … ({} bytes)", &h[..135], m.len()) } else { h };
+            ui.add(egui::Label::new(RichText::new(h).monospace().size(13.0).color(grey())).wrap());
+        });
+    });
+    ui.add_space(4.0);
+}
+
+/// The USR slots' own colour, nowhere else in the app.
+const PINK: Color32 = Color32::from_rgb(0xff, 0x2e, 0x93);
+/// Where USR1..4 are in the FM-1's memory (SLOOP's SMP_USER_OFF; 80 KB each).
+const USR_AT: [u32; 4] = [0xA0000, 0xB4000, 0xC8000, 0xE7000];
+const USR_LEN: u32 = 0x14000;
+
+/// The FM-1's whole 1 MB, to scale: all dark but the four USR slots. `part`: the slot being saved, and how far;
+/// `from`: where each slot's button is (its sound flies from there); `lit`: just saved, and how long ago (0..1).
+fn memory_map(ui: &mut egui::Ui, user: &[(u8, String, u8)], part: Option<(u8, f32)>, from: &[Pos2], lit: Option<(u8, f32)>) -> Rect {
+    ui.horizontal_wrapped(|ui| {
+        ui.label(RichText::new("The FM-1's memory: 1 MB.").size(18.0).strong().color(ink()));
+        ui.label(RichText::new("Pink is yours.").size(18.0).strong().color(pick((0xc4, 0x0a, 0x64), (0xff, 0x6a, 0xb4))));
+        ui.label(RichText::new("Dark is SLOOP and your projects.").size(18.0).color(grey()));
+    });
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 8.0, 74.0), Sense::hover());
+    let p = ui.painter();
+    let x = |a: u32| r.left() + r.width() * a as f32 / 0x100000 as f32;
+    p.rect_filled(r, 8.0, Color32::from_rgb(10, 11, 14));
+    for z in FLASH.iter().filter(|z| !USR_AT.contains(&z.0)) {
+        let q = Rect::from_min_max(pos2(x(z.0) + 1.0, r.top() + 14.0), pos2(x(z.1) - 1.0, r.bottom() - 14.0));
+        p.rect_filled(q, 3.0, Color32::from_rgb(48, 52, 62));
+        if q.width() > 190.0 { p.text(q.center(), Align2::CENTER_CENTER, z.2, font(15.0), Color32::from_rgb(168, 174, 188)); }
+    }
+    let now = ui.input(|i| i.time) as f32;
+    for i in 0..4u8 {
+        let a = USR_AT[i as usize];
+        let q = Rect::from_min_max(pos2(x(a) + 2.0, r.top()), pos2(x(a + USR_LEN) - 2.0, r.bottom()));
+        let u = user.get(i as usize).cloned().unwrap_or_default();
+        let going = part.filter(|k| k.0 == i).map(|k| k.1);
+        let full = going.unwrap_or(if u.0 == 0 { 0.0 } else { (u.2 as f32 / 80.0).min(1.0) });
+        p.rect_filled(q, 6.0, Color32::from_rgb(58, 10, 34));
+        if full > 0.0 { p.rect_filled(Rect::from_min_max(pos2(q.left(), q.bottom() - q.height() * full), q.max), 6.0, PINK); }
+        p.rect_stroke(q, 6.0, Stroke::new(3.0_f32, PINK), StrokeKind::Inside);
+        let (t, k) = match going { Some(f) => (format!("{} %", (f * 100.0) as u32), "saving".to_string()), None => (format!("USR{}", i + 1), if u.0 == 0 { tr("empty").to_string() } else { u.1.clone() }) };
+        for (t, y, z) in [(t, -13.0, 20.0), (k, 13.0, 14.0)] {
+            for o in [vec2(1.0, 1.0), vec2(-1.0, 1.0), vec2(1.0, -1.0), vec2(-1.0, -1.0)] { p.text(q.center() + vec2(0.0, y) + o, Align2::CENTER_CENTER, &t, font(z), Color32::BLACK); }
+            p.text(q.center() + vec2(0.0, y), Align2::CENTER_CENTER, &t, font(z), Color32::WHITE);
+        }
+        if let Some((_, k)) = lit.filter(|l| l.0 == i) {      // saved: rings going out, twice
+            let k2 = (k * 2.0).fract();
+            p.rect_stroke(q.expand(3.0 + 16.0 * k2), 9.0, Stroke::new(5.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, (255.0 * (1.0 - k2)) as u8)), StrokeKind::Outside);
+            p.rect_stroke(q, 6.0, Stroke::new(4.0_f32, Color32::WHITE), StrokeKind::Inside);
+        }
+        if let (Some(_), Some(f)) = (going, from.get(i as usize)) {
+            let over = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("slot flight")));
+            for d in 0..9 {
+                let k = (now * 0.9 + d as f32 / 9.0).fract();
+                let k = k * k * (3.0 - 2.0 * k);
+                let c = *f + (q.center_top() - *f) * k + vec2(((d * 37 % 11) as f32 - 5.0) * 4.0 * (1.0 - k), 0.0);
+                over.circle_filled(c, 7.0, Color32::WHITE);
+                over.circle_filled(c, 5.5, PINK);
+            }
+        }
+    }
+    if part.is_some() || lit.is_some() { ui.ctx().request_repaint() }
+    r
+}
+
+/// What a slot holds, in words: its name, how many recordings, how big.
+fn holds(u: &(u8, String, u8)) -> String {
+    match u.0 { 0 => tr("empty").to_string(), 1 => format!("{}, 1 recording, {} KB", u.1, u.2), n => format!("{}, {n} recordings, {} KB", u.1, u.2) }
+}
+/// Keeps what a slot held before, whenever a new listing says something else.
+fn keep_before(seen: &mut Vec<(u8, String, u8)>, before: &mut [Option<(u8, String, u8)>; 4], user: &[(u8, String, u8)]) {
+    if user.len() < 4 { return }                           // (being asked again: not "empty")
+    for (i, was) in seen.iter().enumerate().take(4) { if *was != user[i] { before[i] = Some(was.clone()) } }
+    *seen = user.to_vec();
 }
 
 fn num(n: u32) -> String {
@@ -372,6 +520,7 @@ impl crate::App {
             } else {
                 if h.user.is_empty() { sl.asks.push_back(ask(&[15])) }
                 sl.asks.push_back(ask(&[27]));
+                if sl.page == Page::Edit { for t in 0..3 { sl.asks.push_back(ask(&[31, t, h.e0 as u8])) } }
                 if let Some(t) = h.track {
                     sl.asks.push_back(ask(&[29, t]));
                     if !h.vals.is_empty() {
@@ -418,7 +567,27 @@ impl crate::App {
     }
 
     /// Each frame (main.rs): the tune's next note; stopped when the page isn't shown, or another track is picked.
+    /// "Play it on the FM-1" stopped, its key let go.
+    pub(crate) fn slot_show_stop(&mut self) {
+        if let Some((_, t, q)) = self.slots.show.take() {
+            for (_, m, _) in q.iter().filter(|m| m.1[0] == 0x80 | t) { self.slots_send(m) }
+        }
+        self.slots.show_says.clear();
+    }
+
+    fn slot_show_tick(&mut self, ctx: &egui::Context) {
+        if self.slots.show.is_none() { return }
+        if self.link.is_none() || self.slots.page != Page::Edit { return self.slot_show_stop() }
+        ctx.request_repaint_after(Duration::from_millis(15));
+        while let Some((_, m, says)) = { let q = &mut self.slots.show.as_mut().unwrap().2; if q.front().is_some_and(|f| f.0 <= Instant::now()) { q.pop_front() } else { None } } {
+            self.slots_send(&m);
+            if !says.is_empty() { self.slots.show_says = says }
+        }
+        if self.slots.show.as_ref().unwrap().2.is_empty() { self.slot_show_stop() }
+    }
+
     pub(crate) fn slots_tick(&mut self, ctx: &egui::Context) {
+        self.slot_show_tick(ctx);
         self.fx_tick(ctx);
         self.slots_check();
         if !self.slots.unsure.is_empty() { ctx.request_repaint_after(Duration::from_millis(50)) }
@@ -642,8 +811,16 @@ impl crate::App {
             "Open a slot, press play and turn the knobs: you hear it at once on this computer. Save puts it in the slot on the FM-1. The original is kept, so Undo always works.");
         let usb = self.link.is_some();                     // (the cable or the FM-1's own Wi-Fi)
         let busy = self.slots.bench.job.is_some();
-        ui.horizontal_wrapped(|ui| {
+        if !usb { self.slots.seen.clear(); self.slots.before = Default::default() }     // (maybe another FM-1 next)
+        keep_before(&mut self.slots.seen, &mut self.slots.before, user);
+        let mut from = vec![];
+        let cell = ((ui.available_width() - 40.0) / 4.0 - ui.spacing().item_spacing.x).max(200.0);
+        let (plays, sample, e0) = HEARD.lock().unwrap().as_ref().map_or(([None; 3], None, 0), |h| (track_slots(h), h.engines.iter().position(|e| e == "SAMPLE"), h.e0));
+        let mut go = None;
+        ui.horizontal_top(|ui| {
             for i in 0..4u8 {
+              ui.allocate_ui_with_layout(vec2(cell, 92.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                ui.set_width(cell);
                 let u = user.get(i as usize).cloned().unwrap_or_default();
                 let why = if !usb { "Connect the FM-1" } else if user.is_empty() { "The slots work with SLOOP" } else { "" };
                 let on = self.slots.bench.slot == Some(i);
@@ -651,13 +828,69 @@ impl crate::App {
                 let b = egui::Button::new(RichText::new(t).size(16.0).strong().color(if on { Color32::BLACK } else if why.is_empty() { ink() } else { grey() })).min_size(vec2(150.0, 38.0)).corner_radius(9.0);
                 let r = ui.add_enabled(why.is_empty() && !busy, if on { b.fill(gold()) } else { b });
                 if r.clicked() { if on { self.slots.bench = Default::default() } else { self.slots.bench.open(i) } }
+                from.push(r.rect.center_bottom());
                 r.on_disabled_hover_text(why);
-                ui.add_space(6.0);
+                if !user.is_empty() {
+                    if let Some(w) = &self.slots.before[i as usize] { ui.label(RichText::new(format!("{}: {}", tr("Before"), holds(w))).size(16.0).color(grey())); }
+                    let new = self.slots.before[i as usize].is_some();
+                    ui.label(RichText::new(format!("{}: {}", tr("Now"), holds(&u))).size(16.0).strong().color(if new { green_ink() } else { ink() }));
+                    if u.0 > 0 {
+                        let on: Vec<String> = plays.iter().enumerate().filter(|(_, p)| **p == Some(i)).map(|(t, _)| (t + 1).to_string()).collect();
+                        ui.label(RichText::new(match on.len() { 0 => "No track plays it yet".to_string(), 1 => format!("Track {} plays it", on[0]), _ => format!("Tracks {} play it", on.join(" and ")) }).size(16.0).color(if on.is_empty() { grey() } else { gold_ink() }));
+                        let showing = self.slots.show.as_ref().is_some_and(|s| s.0 == i);
+                        let b = egui::Button::new(RichText::new(if showing { "Stop" } else { "Play it on the FM-1" }).size(15.0).strong().color(Color32::WHITE)).fill(Color32::from_rgb(0xb0, 0x12, 0x5e)).min_size(vec2(180.0, 32.0)).corner_radius(8.0);
+                        if ui.add_enabled(!busy && usb && sample.is_some(), b).on_hover_text("Does the steps for you: a track is chosen, set to this slot, and three keys are held. The track keeps this sound until you choose another. No project is saved.").clicked() { go = Some(i) }
+                    }
+                }
+              });
             }
         });
+        if let Some(i) = go {
+            let same = self.slots.show.as_ref().is_some_and(|s| s.0 == i);
+            self.slot_show_stop();
+            if let (false, Some(e)) = (same, sample) {
+                let had = plays.iter().position(|p| *p == Some(i));
+                let t = had.unwrap_or([0, 1, 2, 2][i as usize]) as u8;
+                let mut at = Instant::now();
+                let q = show_slot(i, t, e as u8, e0 as u8, had.is_some()).into_iter().map(|(w, m, s)| { at += Duration::from_millis(w); (at, m, s) }).collect();
+                self.slots.show = Some((i, t, q));
+            }
+        }
+        ui.add_space(4.0);
+        if !self.slots.show_says.is_empty() { ui.label(RichText::new(&self.slots.show_says).size(22.0).strong().color(gold_ink())); }
+        if !user.is_empty() || self.slots.going_in.is_some() {
+            let b = &self.slots.bench;
+            let part = b.job.as_ref().filter(|j| j.writing).and_then(|j| b.slot.map(|n| (n, j.part())));
+            let began = part.is_some() && self.slots.going_in.is_none();
+            match part {
+                Some((n, _)) => self.slots.going_in = Some(n),
+                None => if let Some(n) = self.slots.going_in.take() { if b.is_saved() { self.slots.just_in = Some((n, Instant::now())) } }
+            }
+            let lit = self.slots.just_in.map(|(n, t)| (n, t.elapsed().as_secs_f32() / 3.0)).filter(|l| l.1 < 1.0);
+            let listed = if user.is_empty() { &self.slots.seen[..] } else { user };
+            let r = memory_map(ui, listed, part, &from, lit);
+            if began { ui.scroll_to_rect(r.expand2(vec2(0.0, 200.0)), None) }        // (Save is further down: come and see)
+        }
         ui.add_space(8.0);
         let Some(slot) = self.slots.bench.slot else {
-            if usb && !user.is_empty() { ui.label(RichText::new("Click the slot you want to work on.").size(22.0).strong().color(ink())); }
+            if usb && !user.is_empty() {
+                ui.label(RichText::new("Click the slot you want to work on.").size(22.0).strong().color(ink()));
+                ui.add_space(6.0);
+                ui.label(RichText::new("USR means user: these four slots are yours to fill. SLOOP's own sounds are built in and stay as they are.").size(18.0).color(ink()));
+                ui.add_space(14.0);
+                head(ui, "How a slot makes a sound", "The FM-1's main screen shows the name of the sound setting (as GM KIT). Its SET says which slot that sound plays: press EDIT to see it.");
+                let i = self.slots.show.as_ref().map(|s| s.0).or_else(|| (0..4u8).find(|i| user[*i as usize].0 > 0)).unwrap_or(0);
+                let t = self.slots.show.as_ref().map(|s| s.1).or_else(|| plays.iter().position(|p| *p == Some(i)).map(|t| t as u8)).unwrap_or([0, 1, 2, 2][i as usize]);
+                slot_path(ui, i, t, if user[i as usize].0 == 0 { "empty: no sound" } else { &user[i as usize].1 });
+                ui.add_space(14.0);
+                head(ui, "What the app and the FM-1 say to each other", "The real messages, over the cable. F0 7D 46 4C starts each one, then the question's number, and F7 ends it.");
+                let got = HELLO.lock().unwrap().clone();
+                let fw = HEARD.lock().unwrap().as_ref().map(|h| h.firmware.clone()).unwrap_or_default();
+                talk(ui, "App", "Hello. Who are you?", &ask(&[1]), blue());
+                if let Some(m) = &got[0] { talk(ui, "FM-1", &format!("I am {fw}."), m, green_ink()) }
+                talk(ui, "App", "What is in my four slots?", &ask(&[15]), blue());
+                if let Some(m) = &got[1] { talk(ui, "FM-1", &(0..4).map(|i| format!("USR{}: {}.", i + 1, holds(&user[i]))).collect::<Vec<_>>().join("  "), m, green_ink()) }
+            }
             return
         };
         // always in sight: the slot being worked on, what's in it, and whether what's heard is saved
@@ -673,6 +906,8 @@ impl crate::App {
             let t = if j.writing { format!("Saving in USR{}. Keep the FM-1 connected.", slot + 1) } else { format!("Reading USR{} from the FM-1", slot + 1) };
             ui.label(RichText::new(t).size(16.0).strong().color(ink()));
             ui.add_space(4.0);
+            let (m, t) = j.saying();
+            talk(ui, "App", &t, &m, blue());
             ui.add(egui::ProgressBar::new(j.part()).desired_width(460.0).desired_height(12.0).fill(gold()));
             ui.add_space(8.0);
         } else if !self.slots.bench.says.is_empty() {
@@ -1168,6 +1403,7 @@ static API: Mutex<Option<(u8, Option<Vec<u8>>)>> = Mutex::new(None);
 /// The API page's answer (from `heard`'s caller: every message).
 pub fn answered(m: &[u8]) {
     if m.len() > 5 && m[..4] == [0xF0, 0x7D, b'F', b'L'] {
+        if let 1 | 15 = m[4] { HELLO.lock().unwrap()[(m[4] == 15) as usize] = Some(m.to_vec()) }
         if let Some((c, a)) = API.lock().unwrap().as_mut() { if *c == m[4] && a.is_none() { *a = Some(m.to_vec()) } }
     }
 }
@@ -1192,6 +1428,17 @@ mod tests {
         assert_eq!((far(0), far(1)), (7, 8));
     }
 
+    #[test]
+    fn a_slot_says_what_it_held_before() {
+        let (e, p) = ((0u8, String::new(), 0u8), (7u8, "AIKGRAND".to_string(), 80u8));
+        let (mut seen, mut before) = (vec![], Default::default());
+        keep_before(&mut seen, &mut before, &[e.clone(), e.clone(), e.clone(), e.clone()]);
+        assert_eq!(before, [None, None, None, None]);                 // nothing changed yet
+        keep_before(&mut seen, &mut before, &[]);                     // (asked again)
+        keep_before(&mut seen, &mut before, &[p.clone(), e.clone(), e.clone(), e.clone()]);
+        assert_eq!(before, [Some(e.clone()), None, None, None]);
+        assert_eq!((holds(&e), holds(&p)), ("empty".into(), "AIKGRAND, 7 recordings, 80 KB".into()));
+    }
     #[test]
     fn sloops_answers_are_read() {
         // as the FM-1 sent them on 2026-12-26 (SLOOP 2.8.5)

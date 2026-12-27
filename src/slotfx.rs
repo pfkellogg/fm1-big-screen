@@ -408,6 +408,18 @@ impl Job {
     }
     /// The slot made empty again, as SLOOP comes.
     pub fn erase(slot: u8) -> Job { Job { step: Step::Erase, ..Job::write(slot, vec![]) } }
+    /// The save's step now, in the FM-1's own words and in plain ones: the message sent, and what it says.
+    pub fn saying(&self) -> (Vec<u8>, String) {
+        let t = match self.step {
+            Step::Begin => format!("Get slot {} ready.", self.slot + 1),
+            Step::Write => format!("Here is the next piece: {} of {} KB.", self.off / 1024, self.len / 1024),
+            Step::End => "That's all of it. Check it.".into(),
+            Step::Check => "Do you have every bit?".into(),
+            Step::Erase | Step::Gone => format!("Empty slot {}.", self.slot + 1),
+            Step::List | Step::Get => format!("Send me slot {}: {} of {} KB.", self.slot + 1, self.off / 1024, self.len / 1024),
+        };
+        (self.message(), t)
+    }
     pub fn part(&self) -> f32 {
         match self.step { Step::List | Step::Begin | Step::Erase => 0.0, Step::End | Step::Check | Step::Gone => 1.0, _ => self.off as f32 / self.len.max(1) as f32 }
     }
