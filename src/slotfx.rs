@@ -1105,6 +1105,34 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// Every button (places, music, Studio Effects, guitars) with every other: both stay on, it sounds, and off is off.
+    #[test]
+    fn any_two_buttons_play_together() {
+        let sr = 16_000.0;
+        let x: Vec<f32> = (0..16_000).map(|t| (t as f32 * 0.17).sin() * 0.6 * (-(t as f32) / 9000.0).exp()).collect();
+        let all = READY.len() + crate::rack::LAST as usize;
+        let press = |b: &mut Bench, i: usize| if i < READY.len() { b.try_one(i) } else { b.pick((i - READY.len() + 1) as u8) };
+        let on = |b: &Bench, i: usize| if i < READY.len() { b.ready >> i & 1 == 1 } else { crate::rack::on(b.fx.rack, (i - READY.len() + 1) as u8) };
+        for i in 0..all { for j in i + 1..all {
+            let mut b = Bench::default();
+            press(&mut b, i); press(&mut b, j);
+            assert!(on(&b, i) && on(&b, j), "{i} and {j}");
+            if i < READY.len() && j < READY.len() {
+                let y = b.fx.apply(&x, sr);
+                let top = y.iter().fold(0f32, |m, v| m.max(v.abs()));
+                assert!(y.iter().all(|v| v.is_finite()) && top > 0.2 && top < 0.7, "{i} and {j}: {top}");
+            }
+            press(&mut b, i);
+            assert!(!on(&b, i) && on(&b, j), "{i} off, {j} stays");
+            press(&mut b, j);
+            assert!(b.fx.none(), "{i} and {j} off");
+        } }
+        // and all of them at once
+        let mut b = Bench::default();
+        for i in 0..all { press(&mut b, i) }
+        assert!((0..all).all(|i| on(&b, i)));
+    }
+
     #[test]
     fn the_styles_keep_their_rhythm() {
         let sr = 16_000.0;
