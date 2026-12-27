@@ -899,7 +899,20 @@ impl crate::App {
             let u = user.get(slot as usize).cloned().unwrap_or_default();
             let named = if u.0 == 0 { tr("empty").to_string() } else { u.1 };
             ui.label(RichText::new(format!("You are working on slot {}: {named}", slot + 1)).size(24.0).strong().color(gold_ink()));
-            if b.job.is_none() && b.base().is_some() && !b.is_saved() { ui.label(RichText::new("Not saved yet").size(18.0).strong().color(red_ink())); }
+            // Save and Undo right here, in sight whatever the page is scrolled to below
+            let (fx, broken, shown) = (b.fx, b.broken, b.base().is_some() || b.broken);
+            let (can_save, can_undo) = (broken || !b.is_saved(), broken || !b.is_original());
+            let undo = if b.blank { "Undo: empty again" } else { "Undo: the original back" };
+            let state = if b.job.is_some() { "" } else if b.is_saved() { "The slot has this sound now." } else { "Not saved yet: only you hear it." };
+            let good = b.is_saved();
+            if shown {
+                ui.add_space(10.0);
+                let b = egui::Button::new(RichText::new(format!("Save in USR{}", slot + 1)).size(18.0).strong().color(Color32::BLACK)).fill(gold()).min_size(vec2(180.0, 42.0)).corner_radius(10.0);
+                if ui.add_enabled(usb && !busy && can_save, b).clicked() { self.slots_stop(); self.slot_show_stop(); self.slots.bench.save(fx, Shelf::new()) }
+                let b = egui::Button::new(RichText::new(undo).size(16.0)).min_size(vec2(200.0, 42.0)).corner_radius(10.0);
+                if ui.add_enabled(usb && !busy && can_undo, b).clicked() { self.slots_stop(); self.slot_show_stop(); self.slots.bench.undo(Shelf::new()) }
+                ui.label(RichText::new(state).size(18.0).strong().color(if good { green_ink() } else { red_ink() }));
+            }
         });
         ui.add_space(6.0);
         if let Some(j) = &self.slots.bench.job {
@@ -1057,17 +1070,6 @@ impl crate::App {
         ui.add_space(-4.0);
         if ring { ui.label(RichText::new("These recordings repeat while a key is held, so LENGTH does nothing here. Play holds the note for two seconds.").size(14.0).color(grey())); }
         ui.add_space(8.0);
-        let (fx, saved, broken) = (self.slots.bench.fx, self.slots.bench.saved, self.slots.bench.broken);
-        ui.horizontal(|ui| {
-            let b = egui::Button::new(RichText::new(format!("Save in USR{}", slot + 1)).size(17.0).strong().color(Color32::BLACK)).fill(gold()).min_size(vec2(180.0, 46.0)).corner_radius(10.0);
-            if ui.add_enabled(usb && !busy && (broken || !self.slots.bench.is_saved()), b).clicked() { self.slots_stop(); self.slots.bench.save(fx, Shelf::new()) }
-            ui.add_space(8.0);
-            let b = egui::Button::new(RichText::new(if self.slots.bench.blank { "Undo: empty again" } else { "Undo: the original back" }).size(16.0)).min_size(vec2(210.0, 46.0)).corner_radius(10.0);
-            if ui.add_enabled(usb && !busy && (broken || !self.slots.bench.is_original()), b).clicked() { self.slots_stop(); self.slots.bench.undo(Shelf::new()) }
-            ui.add_space(12.0);
-            let t = if self.slots.bench.is_saved() { "The slot has this sound now." } else if saved.is_none() && !broken && !self.slots.bench.blank { "The slot has effects from an earlier visit." } else { "Not saved yet: only you hear it." };
-            ui.label(RichText::new(t).size(15.0).color(grey()));
-        });
     }
 
     /// Another sound for the slot: any of the app's, a bird, the pads or a file, made small enough; and how.
