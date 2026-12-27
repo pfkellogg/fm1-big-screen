@@ -556,6 +556,15 @@ impl Shelf {
             && self.keep(slot, orig, new)
             && std::fs::write(self.note(slot), format!("{new:08x} {:08x} {c:08x}\n", crc32(orig))).is_ok()
     }
+    /// The slot was empty before we filled it (noted as original 00000000), and still holds what we saved.
+    pub fn was_empty(&self, slot: u8, crc: u32) -> bool { self.noted(slot) == Some((crc, 0)) }
+    /// Before the first save in an empty slot: that it was empty, and the sound the effects start from.
+    pub fn keep_empty(&self, slot: u8, other: &[u8], new: u32) -> bool {
+        let c = crc32(other);
+        std::fs::create_dir_all(&self.0).is_ok()
+            && (self.get(c).is_some() || std::fs::write(self.file(c), other).is_ok())
+            && std::fs::write(self.note(slot), format!("{new:08x} 00000000 {c:08x}\n")).is_ok()
+    }
     /// The slot was empty: there's no original, and an older note must not offer one.
     pub fn forget(&self, slot: u8) -> bool { !self.note(slot).exists() || std::fs::remove_file(self.note(slot)).is_ok() }
     /// Before a write: the original on disk and read back, and the note of what will be in the slot.
@@ -578,6 +587,8 @@ pub struct Bench {
     pub broken: bool,
     /// the slot was empty when it was opened: anything can go in, and Undo makes it empty again
     pub blank: bool,
+    /// A slot that was empty, opened again with our sound in it: a new save keeps that sound as the original.
+    was: Option<Slot>,
     /// the "Try one" buttons that are on (a bit each), and whose faders are shown (0: nobody's)
     pub ready: u8,
     pub look: u8,
@@ -710,13 +721,13 @@ impl Bench {
     /// Undo: the original back.
     pub fn undo(&mut self, shelf: Option<Shelf>) { self.write(Fx::default(), None, shelf) }
     fn write(&mut self, fx: Fx, other: Option<Vec<u8>>, shelf: Option<Shelf>) {
+        if self.job.is_none() && self.blank && other.is_some() && self.was.is_some() { (self.orig, self.blank) = (self.was.take(), false) }
         if let (Some(slot), true, None) = (self.slot, self.blank, &self.job) {
-            if !shelf.is_some_and(|s| s.forget(slot)) { (self.says, self.bad) = ("Nothing was written: this computer couldn't note it first.".into(), true); return }
+            let raw = match (&other, &self.other) { (Some(_), Some(o)) => Some(if fx.none() { o.raw.clone() } else { o.with(&fx) }), _ => None };
+            let noted = shelf.is_some_and(|s| match (&raw, &other) { (Some(r), Some(b)) => s.keep_empty(slot, b, crc32(r)), _ => s.forget(slot) });
+            if !noted { (self.says, self.bad) = ("Nothing was written: this computer couldn't note it first.".into(), true); return }
             (self.says, self.bad) = (String::new(), false);
-            self.job = Some(match (&other, &self.other) {
-                (Some(_), Some(o)) => Job::write(slot, if fx.none() { o.raw.clone() } else { o.with(&fx) }),
-                _ => Job::erase(slot),
-            });
+            self.job = Some(match raw { Some(r) => Job::write(slot, r), None => Job::erase(slot) });
             self.writes = Some((fx, other));
             return;
         }
@@ -738,6 +749,16 @@ impl Bench {
         match d {
             Done::Read { raw, crc } => {
                 let other = shelf.as_ref().and_then(|s| s.other(slot, crc));
+                if shelf.as_ref().is_some_and(|s| s.was_empty(slot, crc)) {
+                    // we filled this slot ourselves, and it was empty before: Undo empties it again
+                    let b = other.unwrap_or_else(|| raw.clone());
+                    self.was = Slot::read(raw.clone());
+                    self.saved = if b == raw { Some(Fx::default()) } else { None };
+                    (self.blank, self.broken, self.orig, self.in_slot) = (true, false, None, Some(b.clone()));
+                    self.other = Slot::read(b);
+                    if self.other.is_none() { (self.says, self.bad) = ("This slot isn't in a form I can read.".into(), true) }
+                    return;
+                }
                 let kept = shelf.and_then(|s| s.original(slot, Some(crc)));
                 if let Some(b) = other {
                     // another sound of ours is in the slot: it's what the effects start from
@@ -763,7 +784,7 @@ impl Bench {
                 self.says = if self.is_original() { "The original is back in the slot. Checked." } else { "Saved in the slot. Checked: the FM-1 has every bit of it." }.into();
             }
             Done::Erased => {
-                (self.saved, self.in_slot, self.writes, self.broken) = (None, None, None, false);
+                (self.saved, self.in_slot, self.writes, self.broken, self.was) = (None, None, None, false, None);
                 self.says = "The slot is empty again. Checked.".into();
             }
             Done::Failed(t) => {
@@ -945,6 +966,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("fm1-blank-{}", std::process::id()));
         let shelf = || Some(Shelf(dir.clone()));
         for lose in [0, 7] {
+            let _ = std::fs::remove_dir_all(&dir);
             let mut f = Fake { mem: vec![255u8; 81920], open: false, n: 0, lose, dead_after: u32::MAX };
             let mut b = Bench::default();
             let go = |b: &mut Bench, f: &mut Fake| { let d = f.run(b.job.as_mut().unwrap()); b.over(d, shelf()) };
@@ -964,13 +986,36 @@ mod tests {
             b.undo(shelf());
             go(&mut b, &mut f);
             assert!(b.is_original() && !b.is_saved() && !b.bad && f.len() == 0, "{}", b.says);
-            // and saved once more, then opened another day: it's the slot's own sound now
-            b.save(Fx::default(), shelf());
+            // saved once more, then opened another day: Undo still makes it empty again
+            b.save(READY[1].1, shelf());
             go(&mut b, &mut f);
-            let raw = b.other.as_ref().unwrap().raw.clone();
+            let (first, plain) = (f.mem[..want.len()].to_vec(), b.other.as_ref().unwrap().raw.clone());
             b.open(0);
             go(&mut b, &mut f);
-            assert!(!b.blank && b.is_original() && b.orig.as_ref().unwrap().raw == raw);
+            assert!(b.blank && !b.bad && !b.is_original() && b.base().is_some_and(|x| x.raw == plain), "{}", b.says);
+            b.undo(shelf());
+            go(&mut b, &mut f);
+            assert!(b.is_original() && f.len() == 0 && !b.bad, "{}", b.says);
+            // saved, opened another day and changed: now Undo brings back the sound it had that day
+            b.open(0);
+            go(&mut b, &mut f);
+            assert!(b.blank && b.base().is_none());
+            b.whole = Some(crate::fit::Whole { name: "Tone".into(), takes: vec![crate::fit::Take { x: (0..44_100).map(|i| (i as f32 * 0.06).sin() * 0.5).collect(), rate: 44_100.0, key: 60 }], kit: false, keys: 1 });
+            b.fit();
+            b.save(READY[1].1, shelf());
+            go(&mut b, &mut f);
+            assert_eq!(f.mem[..first.len()], first);
+            b.open(0);
+            go(&mut b, &mut f);
+            b.save(READY[2].1, shelf());
+            go(&mut b, &mut f);
+            assert!(!b.blank && !b.is_original() && !b.bad && f.mem[..first.len()] != first, "{}", b.says);
+            b.open(0);
+            go(&mut b, &mut f);
+            assert!(!b.blank && !b.is_original());
+            b.undo(shelf());
+            go(&mut b, &mut f);
+            assert!(b.is_original() && !b.bad && f.mem[..first.len()] == first, "{}", b.says);
         }
         let _ = std::fs::remove_dir_all(&dir);
     }

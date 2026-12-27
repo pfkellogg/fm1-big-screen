@@ -807,8 +807,8 @@ impl crate::App {
 
     /// Effects on your own slots: heard at once, saved where they live.
     fn fx_ui(&mut self, ui: &mut egui::Ui, user: &[(u8, String, u8)]) {
-        head(ui, "Effects on your slots",
-            "Open a slot, press play and turn the knobs: you hear it at once on this computer. Save puts it in the slot on the FM-1. The original is kept, so Undo always works.");
+        // (its explanation is below, while no slot is open: an open slot needs the room for its knobs)
+        ui.label(RichText::new("Effects on your slots").size(20.0).color(ink()));
         let usb = self.link.is_some();                     // (the cable or the FM-1's own Wi-Fi)
         let busy = self.slots.bench.job.is_some();
         if !usb { self.slots.seen.clear(); self.slots.before = Default::default() }     // (maybe another FM-1 next)
@@ -877,6 +877,7 @@ impl crate::App {
                 ui.label(RichText::new("Click the slot you want to work on.").size(22.0).strong().color(ink()));
                 ui.add_space(6.0);
                 ui.label(RichText::new("USR means user: these four slots are yours to fill. SLOOP's own sounds are built in and stay as they are.").size(18.0).color(ink()));
+                ui.label(RichText::new("Press play and turn the knobs: you hear it at once on this computer. Save puts it in the FM-1. Undo brings the original back.").size(16.0).color(ink()));
                 ui.add_space(14.0);
                 head(ui, "How a slot makes a sound", "The FM-1's main screen shows the name of the sound setting (as GM KIT). Its SET says which slot that sound plays: press EDIT to see it.");
                 let i = self.slots.show.as_ref().map(|s| s.0).or_else(|| (0..4u8).find(|i| user[*i as usize].0 > 0)).unwrap_or(0);
