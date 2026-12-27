@@ -130,7 +130,8 @@ pub const ROOM: u32 = 581_564;
 pub const IMAGE: (u32, u32) = (578_072, 555_960);
 pub const SOUNDS: (u32, u32) = (283_212, 261_160);
 /// The Wi-Fi code as measured in Big Screen Classical Wi-Fi 1.2 (the functions with a name: a little more in all).
-pub const WIFI: u32 = 21_446;
+/// (measured in Classical Wi-Fi 1.2: starting the radio 13,021, the FM-1's own network 15,975, and about 1,000 to join them)
+pub const WIFI: u32 = 30_000;
 /// GRAND PNO: (the note recorded, the lowest and highest key it plays), before and after.
 const ZONES: [&[(i32, i32, i32)]; 2] = [&[(48, 0, 52), (56, 53, 60), (64, 61, 68), (72, 69, 127)], &[(56, 0, 64), (72, 65, 127)]];
 
@@ -663,7 +664,7 @@ impl crate::App {
         p.text(pos2(bar.right(), bar.bottom() + 8.0), Align2::RIGHT_TOP, format!("Free  {}", num(free as u32)), font(17.0), green_ink());
         let need = free / WIFI as f32;
         p.text(pos2(bar.right(), bar.bottom() + 32.0), Align2::RIGHT_TOP,
-            if need < 1.0 { format!("Wi-Fi needs at least {}: it doesn't fit", num(WIFI)) } else { format!("Wi-Fi needs at least {}: it should fit", num(WIFI)) },
+            if need < 1.0 { format!("Wi-Fi needs about {}: it doesn't fit yet", num(WIFI)) } else { format!("Wi-Fi needs about {}: it should fit", num(WIFI)) },
             font(15.0), if need < 1.0 { red_ink() } else { green_ink() });
         ui.add_space(14.0);
 
@@ -837,7 +838,7 @@ mod tests {
     fn the_builds_add_up() {
         assert_eq!(BUILT.iter().map(|b| b.bytes.0).sum::<u32>(), SOUNDS.0);
         assert_eq!(BUILT.iter().map(|b| b.bytes.1).sum::<u32>(), SOUNDS.1);
-        assert!(ROOM - IMAGE.0 < WIFI && ROOM - IMAGE.1 > WIFI);
+        assert!(ROOM - IMAGE.0 < WIFI && ROOM - IMAGE.1 < WIFI);  // two recordings fewer isn't enough yet
         assert!(FLASH.windows(2).all(|w| w[0].1 == w[1].0) && FLASH[0].0 == 0 && FLASH[8].1 == 0x100000);
     }
 
