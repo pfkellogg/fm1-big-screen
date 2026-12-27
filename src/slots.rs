@@ -656,7 +656,7 @@ impl crate::App {
         let Some(slot) = self.slots.bench.slot else { return };
         ui.add_space(6.0);
         if let Some(j) = &self.slots.bench.job {
-            let t = if j.writing { format!("Saving in USR{}. Leave the cable in.", slot + 1) } else { format!("Reading USR{} from the FM-1", slot + 1) };
+            let t = if j.writing { format!("Saving in USR{}. Keep the FM-1 connected.", slot + 1) } else { format!("Reading USR{} from the FM-1", slot + 1) };
             ui.label(RichText::new(t).size(16.0).strong().color(ink()));
             ui.add_space(4.0);
             ui.add(egui::ProgressBar::new(j.part()).desired_width(460.0).desired_height(12.0).fill(gold()));
