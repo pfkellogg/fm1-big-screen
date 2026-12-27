@@ -643,7 +643,7 @@ impl crate::App {
         ui.horizontal_wrapped(|ui| {
             for i in 0..4u8 {
                 let u = user.get(i as usize).cloned().unwrap_or_default();
-                let why = if !usb { "Plug the FM-1 in with its cable" } else if i == 3 { "SLOOP can't send this slot back, so it can't be opened here" } else if u.0 == 0 && self.slots.bench.slot != Some(i) { "Nothing recorded here" } else { "" };
+                let why = if !usb { "Plug the FM-1 in with its cable" } else if u.0 == 0 && self.slots.bench.slot != Some(i) { "Nothing recorded here" } else { "" };
                 let on = self.slots.bench.slot == Some(i);
                 let t = format!("USR{}  {}", i + 1, if u.0 == 0 { "" } else { &u.1 });
                 let b = egui::Button::new(RichText::new(t).size(16.0).strong().color(if on { Color32::BLACK } else if why.is_empty() { ink() } else { grey() })).min_size(vec2(150.0, 38.0)).corner_radius(9.0);
