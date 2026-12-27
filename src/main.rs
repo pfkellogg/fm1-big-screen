@@ -55,6 +55,7 @@ mod rich;
 mod scope;
 mod shuttle;
 mod screen;
+mod fit;
 mod rack;
 mod slotfx;
 mod slots;
@@ -3898,7 +3899,9 @@ impl App {
                 (Some("fxplay"), _) => self.slots.bench.play(),
                 // (the page's own Save and Undo, for the tests on a real FM-1; what it says goes to the log)
                 (Some("fxsave"), _) => { let fx = self.slots.bench.fx; self.slots.bench.save(fx, slotfx::Shelf::new()) }
-                (Some("fxundo"), _) => self.slots.bench.save(slotfx::Fx::default(), slotfx::Shelf::new()),
+                (Some("fxundo"), _) => self.slots.bench.undo(slotfx::Shelf::new()),
+                (Some("fxtune"), Some(i)) => { self.slots.bench.tune = i == 1; if self.slots.bench.player.is_some() { self.slots.bench.play() } }
+                (Some("fxbring"), _) => self.slots.bench.bring(match line.split_whitespace().nth(1) { Some("pads") => fit::Source::Pads, Some(w) if w.starts_with('/') => fit::Source::File(w.into()), Some(w) => w.parse().map_or_else(|_| fit::Source::Sound(w.into()), fit::Source::Bird), None => fit::Source::Pads }),
                 (Some("fxrack"), Some(i)) if i >= 1 && i <= rack::LAST as usize => { self.slots.bench.pick(i as u8); self.slots.bench.plain = false }
                 (Some("fxsong"), Some(i)) if i < 16 => { self.slots.bench.song = i; if self.slots.bench.player.is_some() { self.slots.bench.play() } }
                 (Some("fxplain"), Some(i)) => self.slots.bench.plain = i == 1,

@@ -163,6 +163,8 @@ pub(crate) fn font() -> Option<Arc<rustysynth::SoundFont>> {
 pub struct Rich {
     synth: rustysynth::Synthesizer,
     program: u8,
+    /// it stays on this instrument (a recording for a slot), whatever is picked
+    fixed: bool,
     left: Vec<f32>,
     right: Vec<f32>,
 }
@@ -172,13 +174,22 @@ impl Rich {
         let mut settings = rustysynth::SynthesizerSettings::new(rate as i32);
         settings.maximum_polyphony = 48;
         let synth = rustysynth::Synthesizer::new(&font()?, &settings).ok()?;
-        let mut r = Rich { synth, program: 255, left: Vec::new(), right: Vec::new() };
+        let mut r = Rich { synth, program: 255, fixed: false, left: Vec::new(), right: Vec::new() };
         r.follow();
+        Some(r)
+    }
+
+    /// One instrument, whatever is picked.
+    pub fn only(rate: u32, program: u8) -> Option<Rich> {
+        let mut r = Rich::new(rate)?;
+        (r.program, r.fixed) = (program, true);
+        r.synth.process_midi_message(0, 0xC0, program as i32, 0);
         Some(r)
     }
 
     /// The instrument "Auto" or the picked one says, when it changed.
     fn follow(&mut self) {
+        if self.fixed { return }
         let p = program();
         if p != self.program {
             self.program = p;

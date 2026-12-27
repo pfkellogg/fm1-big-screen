@@ -34,6 +34,14 @@ impl Song {
 
 /// Reads a music file (MP3, M4A/AAC, WAV, AIFF, FLAC, OGG) as one channel.
 pub fn load(path: &Path) -> Result<Song, String> {
+    let (mono, rate) = mono(path)?;
+    if mono.len() < rate as usize { return Err("The file is too short".into()); }
+    let low = resample(&mono, rate, RATE);
+    let peaks = peaks(&low, 1200);
+    Ok(Song { name: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(), path: path.to_path_buf(), full: Arc::new(mono), full_rate: rate, low, peaks })
+}
+/// The sound in a file, as one channel, at its own rate.
+pub fn mono(path: &Path) -> Result<(Vec<f32>, u32), String> {
     use symphonia::core::audio::SampleBuffer;
     use symphonia::core::codecs::{DecoderOptions, CODEC_TYPE_NULL};
     use symphonia::core::errors::Error;
@@ -70,10 +78,8 @@ pub fn load(path: &Path) -> Result<Song, String> {
         }
         if mono.len() > rate as usize * 60 * 20 { break; }   // 20 minutes is plenty
     }
-    if mono.len() < rate as usize { return Err("The file is too short".into()); }
-    let low = resample(&mono, rate, RATE);
-    let peaks = peaks(&low, 1200);
-    Ok(Song { name: path.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_default(), path: path.to_path_buf(), full: Arc::new(mono), full_rate: rate, low, peaks })
+    if mono.is_empty() { return Err("No sound in this file".into()); }
+    Ok((mono, rate))
 }
 
 /// Down to `to` Hz: a box filter as wide as the step, then linear steps.

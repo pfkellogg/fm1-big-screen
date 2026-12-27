@@ -901,6 +901,43 @@ impl Drop for Mellotron {
     }
 }
 
+/// A sound recorded for a slot (fit.rs): up to 16 of its keys (key, sound, rate), and how many keys it has. The strips
+/// as they are; the synths and Rich played for three seconds a key.
+pub fn takes(id: &str) -> Option<(Vec<(u8, Vec<f32>, f32)>, usize)> {
+    let r = RATE as f32;
+    // ("rich:27": that one of Rich's instruments)
+    let (id, program) = id.split_once(':').map_or((id, None), |(a, p)| (a, p.parse::<u8>().ok()));
+    let live = [crate::rich::ID, crate::unleash::ID, crate::bbd::ID, crate::megafm::ID, crate::orchestra::ID, crate::brass::ID];
+    if !live.contains(&id) {
+        let s = strips(id);
+        let have: Vec<u8> = (LOW..=HIGH).filter(|k| s[*k as usize].is_some()).collect();
+        if have.is_empty() { return None }
+        let n = have.len().min(16);
+        let t = (0..n).map(|i| have[if n == 1 { 0 } else { i * (have.len() - 1) / (n - 1) }]).map(|k| {
+            let x = s[k as usize].as_ref().unwrap();
+            (k, x[..x.len().min(RATE as usize * 4)].iter().map(|v| *v as f32 / 32768.0).collect(), r)
+        }).collect();
+        return Some((t, have.len()));
+    }
+    let mut en = Engine { sound: id.to_string(), layers: Vec::new(), layer_ids: Vec::new(), count: 1, voices: Vec::new(), fm1: Parser::default(), keys: Parser::default(), player: String::new(), ring: Default::default(), rich: None, unleashed: None, bbd: None, megafm: None, orchestra: None, brass: None };
+    let t = (0..16u8).map(|i| 36 + i * 3).map(|k| {
+        // (made new for each key: nothing of the last one rings on)
+        match id {
+            crate::rich::ID => en.rich = match program { Some(p) => crate::rich::Rich::only(RATE as u32, p.min(127)), None => crate::rich::Rich::new(RATE as u32) },
+            crate::unleash::ID => en.unleashed = Some(crate::unleash::Player::new(r)),
+            crate::bbd::ID => en.bbd = Some(crate::bbd::Bbd::new(r)),
+            crate::megafm::ID => en.megafm = Some(crate::megafm::MegaFm::new(r)),
+            crate::orchestra::ID => en.orchestra = crate::orchestra::Orchestra::new(RATE as u32),
+            _ => en.brass = crate::brass::Brass::new(RATE as u32),
+        }
+        en.note_on(k, 100);
+        let mut x = vec![0f32; RATE as usize * 3];
+        for c in x.chunks_mut(512) { en.mix(c, r) }
+        (k, x, r)
+    }).collect();
+    Some((t, 128))
+}
+
 /// The FM-1's MIDI (whole or partial messages; its screen's SysEx is skipped): played while the Mellotron is on.
 pub fn feed(m: &[u8]) {
     let e = current().lock().unwrap().clone();

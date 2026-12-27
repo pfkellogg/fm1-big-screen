@@ -951,6 +951,17 @@ pub fn save_kit(e: &Engine) -> Result<(), String> {
     std::fs::write(d.join("kit.json"), serde_json::to_string_pretty(&kit).unwrap()).map_err(|e| e.to_string())
 }
 
+/// The pads' recordings as saved, one channel each: pad, sound, rate (for a slot: fit.rs).
+pub fn pads() -> Vec<(usize, Vec<f32>, f32)> {
+    let Some(d) = kit_dir() else { return vec![] };
+    let k: Value = std::fs::read(d.join("kit.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let Some(l) = k["pads"].as_array() else { return vec![] };
+    l.iter().take(PADS).enumerate().filter_map(|(i, v)| {
+        let s = read_wav(&d.join(v["file"].as_str()?)).ok()?;
+        Some((i, s.l.iter().zip(&s.r).map(|(a, b)| (a + b) * 0.5).collect(), s.rate))
+    }).collect()
+}
+
 fn load_kit(e: &mut Engine) -> bool {
     let Some(d) = kit_dir() else { return false };
     let Ok(t) = std::fs::read_to_string(d.join("kit.json")) else { return false };

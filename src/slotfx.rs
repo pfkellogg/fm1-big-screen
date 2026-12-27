@@ -8,9 +8,9 @@ use std::time::{Duration, Instant};
 
 // ---- a slot: 512 bytes of header, then IMA ADPCM (firmware/src/eng_sample.c) -----------------------------------------
 
-const DATA: usize = 512;
-const ZONES: usize = 32;
-const ZLEN: usize = 28;
+pub const DATA: usize = 512;
+pub const ZONES: usize = 32;
+pub const ZLEN: usize = 28;
 
 fn u32_at(b: &[u8], i: usize) -> u32 { u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) }
 
@@ -46,7 +46,7 @@ fn decode(b: &[u8], n: usize) -> Vec<f32> {
 
 fn encode(x: &[f32]) -> Vec<u8> { encode_at(x, 0).0 }
 /// Encoded, and where the decoder stands just before sample `ls` (the FM-1 goes back there each time a sound repeats).
-fn encode_at(x: &[f32], ls: usize) -> (Vec<u8>, (i16, u8)) {
+pub fn encode_at(x: &[f32], ls: usize) -> (Vec<u8>, (i16, u8)) {
     let (mut p, mut i) = (0, 0);
     let mut at = (0i16, 0u8);
     let mut o = vec![0u8; x.len().div_ceil(2)];
@@ -67,7 +67,7 @@ fn encode_at(x: &[f32], ls: usize) -> (Vec<u8>, (i16, u8)) {
 /// One recording of a slot: its place, its samples a second, and the part that repeats while a key is held (first and
 /// last sample; what follows the last plays when the key is let go).
 #[derive(Clone, Debug)]
-struct Zone { off: usize, n: usize, rate: f32, root: i16, ring: Option<(usize, usize)> }
+struct Zone { off: usize, n: usize, rate: f32, root: i16, ring: Option<(usize, usize)>, keys: (u8, u8) }
 
 /// A slot read and understood: its bytes, and its recordings as sound.
 pub struct Slot { pub raw: Vec<u8>, zones: Vec<Zone>, pub pcm: Vec<Vec<f32>> }
@@ -80,7 +80,7 @@ impl Slot {
         let zones: Vec<Zone> = (0..nz).map(|i| {
             let z = &raw[ZONES + i * ZLEN..];
             Zone { off: u32_at(z, 0) as usize, n: u32_at(z, 4) as usize, rate: u32_at(z, 16) as f32 / 65536.0 * 44100.0,
-                root: i16::from_le_bytes([z[20], z[21]]), ring: (z[27] != 0).then(|| (u32_at(z, 8) as usize, u32_at(z, 12) as usize)) }
+                root: i16::from_le_bytes([z[20], z[21]]), ring: (z[27] != 0).then(|| (u32_at(z, 8) as usize, u32_at(z, 12) as usize)), keys: (z[25], z[26]) }
         }).collect();
         if zones.iter().any(|z| z.n < 64 || z.off + z.n.div_ceil(2) > len || z.ring.is_some_and(|(a, b)| a >= b || b >= z.n)) { return None }
         let pcm = zones.iter().map(|z| decode(&raw[DATA + z.off..], z.n)).collect();
@@ -95,7 +95,7 @@ impl Slot {
         format!("{}{}", ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][(k % 12) as usize], k / 12 - 1)
     }
     /// How a key held for two seconds and let go sounds (as it is, for one that plays once).
-    fn held(&self, z: usize, x: Vec<f32>) -> Vec<f32> {
+    pub fn held(&self, z: usize, x: Vec<f32>) -> Vec<f32> {
         let Some((a, b)) = self.zones[z].ring else { return x };
         let sr = self.zones[z].rate;
         let mut y = x[..=b].to_vec();
@@ -104,6 +104,35 @@ impl Slot {
         let (n, f) = (y.len(), sr * 0.4);
         for (i, v) in y.iter_mut().enumerate() { *v *= ((n - i) as f32 / f).min(1.0) }
         y
+    }
+    /// Its recordings share the keyboard (not a kit, a key each): it can play a tune.
+    pub fn tuneful(&self) -> bool { self.zones.len() > 1 && self.zones.iter().any(|z| z.keys.1 > z.keys.0) }
+    /// A short tune, each note from the recording the FM-1 would take, with the effects in it; at 22,050 a second.
+    fn tune(&self, fx: Option<&Fx>) -> Vec<f32> {
+        const T: [(f32, f32, u8); 12] = [(0.0, 0.32, 57), (0.34, 0.32, 60), (0.68, 0.5, 62), (1.2, 0.2, 63), (1.42, 0.24, 62), (1.7, 0.24, 60), (1.96, 0.55, 57), (2.55, 0.28, 64), (2.85, 0.28, 67), (3.15, 1.4, 69), (3.15, 1.4, 57), (3.15, 1.4, 45)];
+        let sr = 22_050.0;
+        let mut out = vec![0f32; (sr * 4.7) as usize];
+        let mut done: Vec<Option<Vec<f32>>> = vec![None; self.zones.len()];
+        for (at, long, key) in T {
+            let Some(i) = self.zones.iter().position(|z| (z.keys.0..=z.keys.1).contains(&key)) else { continue };
+            let z = &self.zones[i];
+            let x = done[i].get_or_insert_with(|| fx.map_or_else(|| self.pcm[i].clone(), |f| f.apply_ring(&self.pcm[i], z.rate, z.ring)));
+            let up = key as f32 - z.root as f32 / 16.0 + fx.map_or(0, |f| f.v[PITCH]) as f32;
+            let step = z.rate / sr * 2f32.powf(up / 12.0);
+            let (mut p, from, off) = (0f32, (at * sr) as usize, (long * sr) as usize);
+            for k in 0..off + (sr * 0.12) as usize {
+                if let Some((a, b)) = z.ring { while p > b as f32 { p -= (b - a + 1) as f32 } }
+                let j = p as usize;
+                if j + 1 >= x.len() || from + k >= out.len() { break }
+                let next = match z.ring { Some((a, b)) if j == b => x[a], _ => x[j + 1] };
+                let env = if k < off { 1.0 } else { 1.0 - (k - off) as f32 / (sr * 0.12) };
+                out[from + k] += (x[j] + (next - x[j]) * (p - j as f32)) * env;
+                p += step;
+            }
+        }
+        let top = out.iter().fold(1e-6f32, |m, v| m.max(v.abs()));
+        out.iter_mut().for_each(|v| *v *= 0.8 / top);
+        out
     }
     fn rate(&self, z: usize) -> f32 { self.zones[z].rate }
 
@@ -486,6 +515,20 @@ impl Shelf {
         let (saved, orig) = self.noted(slot)?;
         if crc.is_none_or(|c| c == saved) { self.get(orig) } else { None }
     }
+    /// Another sound put in the slot in place of the original, if the FM-1 has one of ours: what the effects start from.
+    pub fn other(&self, slot: u8, crc: u32) -> Option<Vec<u8>> {
+        let t = std::fs::read_to_string(self.note(slot)).ok()?;
+        let w: Vec<u32> = t.split_whitespace().filter_map(|h| u32::from_str_radix(h, 16).ok()).collect();
+        if w.first() == Some(&crc) { self.get(*w.get(2)?) } else { None }
+    }
+    /// The same, for a slot that gets another sound: that one is kept too.
+    pub fn keep_other(&self, slot: u8, orig: &[u8], other: &[u8], new: u32) -> bool {
+        let c = crc32(other);
+        std::fs::create_dir_all(&self.0).is_ok()
+            && (self.get(c).is_some() || std::fs::write(self.file(c), other).is_ok())
+            && self.keep(slot, orig, new)
+            && std::fs::write(self.note(slot), format!("{new:08x} {:08x} {c:08x}\n", crc32(orig))).is_ok()
+    }
     /// Before a write: the original on disk and read back, and the note of what will be in the slot.
     pub fn keep(&self, slot: u8, orig: &[u8], new: u32) -> bool {
         let crc = crc32(orig);
@@ -507,14 +550,24 @@ pub struct Bench {
     /// the "Try one" buttons that are on (a bit each), and whose faders are shown (0: nobody's)
     pub ready: u8,
     pub look: u8,
+    /// another sound put here in place of the original (fit.rs), as it was made to fit; and the one in the FM-1's slot
+    pub other: Option<Slot>,
+    in_slot: Option<Vec<u8>>,
+    /// where that sound came from, whole, so another choice is made at once; and what's being read
+    pub whole: Option<crate::fit::Whole>,
+    pub want: crate::fit::Want,
+    pub made: Option<crate::fit::Made>,
+    coming: Option<std::sync::mpsc::Receiver<Result<crate::fit::Whole, String>>>,
     pub job: Option<Job>,
     pub says: String,
     pub bad: bool,
     pub song: usize,
+    /// Play plays a short tune over its keys, not one recording
+    pub tune: bool,
     pub plain: bool,
     pub player: Option<Player>,
-    writes: Option<Fx>,
-    shown: Option<(usize, Fx, bool, Vec<f32>)>,
+    writes: Option<(Fx, Option<Vec<u8>>)>,
+    shown: Option<(usize, Fx, bool, Vec<f32>, f32)>,
 }
 
 impl Bench {
@@ -542,19 +595,60 @@ impl Bench {
         if rack & (1 << 2 | 1 << 4) != 0 && self.fx.v[LENGTH] == 100 { self.fx.v[LENGTH] = 60 }
     }
     pub fn clear(&mut self) { (self.fx, self.ready, self.look) = (Fx::default(), 0, 0) }
+    /// What the effects start from: the sound put here, or the slot's original.
+    pub fn base(&self) -> Option<&Slot> { self.other.as_ref().or(self.orig.as_ref()) }
+    /// Reads or plays a sound to put here (on a thread of its own).
+    pub fn bring(&mut self, s: crate::fit::Source) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || { let _ = tx.send(crate::fit::load(&s)); });
+        (self.coming, self.says, self.bad) = (Some(rx), String::new(), false);
+    }
+    pub fn bringing(&self) -> bool { self.coming.is_some() }
+    /// The sound asked for has come: made to fit, and heard.
+    pub fn arrive(&mut self) {
+        let Some(rx) = &self.coming else { return };
+        let r = match rx.try_recv() { Ok(r) => r, Err(std::sync::mpsc::TryRecvError::Empty) => return, Err(_) => Err("This sound couldn't be read.".into()) };
+        self.coming = None;
+        match r {
+            Ok(w) => { (self.whole, self.want) = (Some(w), Default::default()); self.fit() }
+            Err(e) => (self.says, self.bad) = (e, true),
+        }
+    }
+    /// Made to fit again, as `want` says now.
+    pub fn fit(&mut self) {
+        let Some(w) = &self.whole else { return };
+        let m = crate::fit::make(w, self.want);
+        self.other = Slot::read(m.raw.clone());
+        self.made = Some(m);
+        self.fresh();
+    }
+    /// Back to what the slot had at first (nothing is written).
+    pub fn put_away(&mut self) { (self.other, self.whole, self.made) = (None, None, None); self.fresh() }
+    fn fresh(&mut self) {
+        (self.shown, self.says, self.bad) = (None, String::new(), false);
+        self.song = self.song.min(self.base().map_or(0, |b| b.pcm.len() - 1));
+        if self.player.is_some() { self.play() }
+    }
+    /// The FM-1's slot has exactly this; and whether it has the original.
+    pub fn is_saved(&self) -> bool { self.saved == Some(self.fx) && self.in_slot.as_ref() == self.other.as_ref().map(|o| &o.raw) }
+    pub fn is_original(&self) -> bool { self.saved.is_some_and(|f| f.none()) && self.in_slot.is_none() }
     /// The song now: with the effects, or as it was; and its speed.
     pub fn sound(&mut self) -> Option<(&[f32], f32)> {
-        let o = self.orig.as_ref()?;
-        let key = (self.song, self.fx, self.plain);
+        let o = self.other.as_ref().or(self.orig.as_ref())?;
+        let tune = self.tune && o.tuneful();
+        let key = (if tune { usize::MAX } else { self.song }, self.fx, self.plain);
         if self.shown.as_ref().is_none_or(|s| (s.0, s.1, s.2) != key) {
-            let x = if self.plain { o.pcm[self.song].clone() } else { self.fx.apply_ring(&o.pcm[self.song], o.rate(self.song), o.zones[self.song].ring) };
-            let x = o.held(self.song, x);
-            self.shown = Some((key.0, key.1, key.2, x));
-            let r = o.rate(self.song) * if self.plain { 1.0 } else { 2f32.powf(self.fx.v[PITCH] as f32 / 12.0) };
-            if let Some(p) = &self.player { p.swap(self.shown.as_ref().unwrap().3.clone(), r) }
+            let (x, r) = if tune {
+                (o.tune((!self.plain).then_some(&self.fx)), 22_050.0)
+            } else {
+                let z = self.song;
+                let x = if self.plain { o.pcm[z].clone() } else { self.fx.apply_ring(&o.pcm[z], o.rate(z), o.zones[z].ring) };
+                (o.held(z, x), o.rate(z) * if self.plain { 1.0 } else { 2f32.powf(self.fx.v[PITCH] as f32 / 12.0) })
+            };
+            if let Some(p) = &self.player { p.swap(x.clone(), r) }
+            self.shown = Some((key.0, key.1, key.2, x, r));
         }
-        let r = o.rate(self.song) * if self.plain { 1.0 } else { 2f32.powf(self.fx.v[PITCH] as f32 / 12.0) };
-        Some((&self.shown.as_ref()?.3, r))
+        self.shown.as_ref().map(|s| (&s.3[..], s.4))
     }
     pub fn play(&mut self) {
         let Some((x, r)) = self.sound() else { return };
@@ -562,15 +656,20 @@ impl Bench {
         self.player = Player::new(x, r);
         if self.player.is_none() { (self.says, self.bad) = ("This computer has no sound output to play on.".into(), true) }
     }
-    /// Save (the knobs as they are) or Undo (the original): the original kept on disk first, then the write starts.
-    pub fn save(&mut self, fx: Fx, shelf: Option<Shelf>) {
+    /// Save (the knobs as they are): the original kept on disk first, then the write starts.
+    pub fn save(&mut self, fx: Fx, shelf: Option<Shelf>) { let other = self.other.as_ref().map(|o| o.raw.clone()); self.write(fx, other, shelf) }
+    /// Undo: the original back.
+    pub fn undo(&mut self, shelf: Option<Shelf>) { self.write(Fx::default(), None, shelf) }
+    fn write(&mut self, fx: Fx, other: Option<Vec<u8>>, shelf: Option<Shelf>) {
         let (Some(slot), Some(o), None) = (self.slot, &self.orig, &self.job) else { return };
-        let raw = if fx.none() { o.raw.clone() } else { o.with(&fx) };
-        if !shelf.is_some_and(|s| s.keep(slot, &o.raw, crc32(&raw))) {
+        let from = if other.is_some() { self.other.as_ref().unwrap_or(o) } else { o };
+        let raw = if fx.none() { from.raw.clone() } else { from.with(&fx) };
+        let new = crc32(&raw);
+        if !shelf.is_some_and(|s| match &other { Some(b) => s.keep_other(slot, &o.raw, b, new), None => s.keep(slot, &o.raw, new) }) {
             (self.says, self.bad) = ("Nothing was written: the original couldn't be kept on this computer first.".into(), true);
             return;
         }
-        (self.says, self.bad, self.writes) = (String::new(), false, Some(fx));
+        (self.says, self.bad, self.writes) = (String::new(), false, Some((fx, other)));
         self.job = Some(Job::write(slot, raw));
     }
     pub fn over(&mut self, d: Done, shelf: Option<Shelf>) {
@@ -579,7 +678,17 @@ impl Bench {
         self.bad = false;
         match d {
             Done::Read { raw, crc } => {
+                let other = shelf.as_ref().and_then(|s| s.other(slot, crc));
                 let kept = shelf.and_then(|s| s.original(slot, Some(crc)));
+                if let Some(b) = other {
+                    // another sound of ours is in the slot: it's what the effects start from
+                    self.saved = if b == raw { Some(Fx::default()) } else { None };
+                    self.in_slot = Some(b.clone());
+                    self.other = Slot::read(b);
+                    self.orig = kept.and_then(Slot::read);
+                    if self.orig.is_none() { (self.says, self.bad) = ("The original isn't on this computer any more.".into(), true) }
+                    return;
+                }
                 self.saved = if kept.is_none() || kept.as_ref() == Some(&raw) { Some(Fx::default()) } else { None };
                 self.orig = Slot::read(kept.unwrap_or(raw));
                 if self.orig.is_none() { (self.says, self.bad) = ("This slot isn't in a form I can read.".into(), true) }
@@ -590,9 +699,9 @@ impl Bench {
                 (self.says, self.bad) = (if self.broken { "The last save didn't finish. Press Undo to put the original back." } else { "This slot is empty." }.into(), true);
             }
             Done::Written(_) => {
-                self.saved = self.writes.take();
+                (self.saved, self.in_slot) = self.writes.take().map_or((None, None), |(f, b)| (Some(f), b));
                 self.broken = false;
-                self.says = if self.saved.is_some_and(|f| f.none()) { "The original is back in the slot. Checked." } else { "Saved in the slot. Checked: the FM-1 has every bit of it." }.into();
+                self.says = if self.is_original() { "The original is back in the slot. Checked." } else { "Saved in the slot. Checked: the FM-1 has every bit of it." }.into();
             }
             Done::Failed(t) => {
                 self.bad = true;
@@ -765,6 +874,43 @@ mod tests {
         assert_eq!(f.fx, Fx { rack: f.fx.rack, set: f.fx.set, ..READY[5].1 });
         f.try_one(5); f.pick(11);
         assert!(f.fx.none());
+    }
+
+    #[test]
+    fn another_sound_in_the_slot_and_the_original_back() {
+        let dir = std::env::temp_dir().join(format!("fm1-other-{}", std::process::id()));
+        let shelf = || Some(Shelf(dir.clone()));
+        let orig = slot();
+        let read = |b: &mut Bench, raw: &[u8]| { *b = Bench { slot: Some(0), job: Some(Job::read(0)), ..Default::default() }; b.over(Done::Read { raw: raw.to_vec(), crc: crc32(raw) }, shelf()) };
+        let mut b = Bench::default();
+        read(&mut b, &orig);
+        assert!(b.is_saved() && b.is_original());
+        let tone = crate::fit::Take { x: (0..44_100).map(|i| (i as f32 * 0.06).sin() * 0.5).collect(), rate: 44_100.0, key: 60 };
+        b.whole = Some(crate::fit::Whole { name: "Tone".into(), takes: vec![tone], kit: false, keys: 1 });
+        b.fit();
+        let new = b.other.as_ref().unwrap().raw.clone();
+        assert!(!b.is_saved() && b.is_original() && new != orig);
+        b.save(b.fx, shelf());
+        assert_eq!(b.job.as_ref().unwrap().raw, new);
+        b.over(Done::Written(0), shelf());
+        assert!(b.is_saved() && !b.is_original());
+        // opened again another day: the new sound is there, the original is kept
+        read(&mut b, &new);
+        assert!(b.is_saved() && !b.is_original() && b.orig.as_ref().unwrap().raw == orig && b.base().unwrap().raw == new);
+        // effects on it, saved, opened again, then Undo
+        b.fx = READY[1].1;
+        b.save(b.fx, shelf());
+        let with = b.job.as_ref().unwrap().raw.clone();
+        b.over(Done::Written(0), shelf());
+        read(&mut b, &with);
+        assert!(b.base().unwrap().raw == new && !b.is_original());
+        b.undo(shelf());
+        assert_eq!(b.job.as_ref().unwrap().raw, orig);
+        b.over(Done::Written(0), shelf());
+        assert!(b.is_original());
+        read(&mut b, &orig);
+        assert!(b.is_original() && b.other.is_none());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The real piano and Taj Mahal slots, with every ready-made effect and some of the rack: read again as the FM-1
