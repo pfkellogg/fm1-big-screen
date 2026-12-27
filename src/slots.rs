@@ -638,12 +638,12 @@ impl crate::App {
     fn fx_ui(&mut self, ui: &mut egui::Ui, user: &[(u8, String, u8)]) {
         head(ui, "Effects on your slots",
             "Open a slot, press play and turn the knobs: you hear it at once on this computer. Save puts it in the slot on the FM-1. The original is kept, so Undo always works.");
-        let usb = self.link.is_some() && !self.port.contains("Wi-Fi");
+        let usb = self.link.is_some();                     // (the cable or the FM-1's own Wi-Fi)
         let busy = self.slots.bench.job.is_some();
         ui.horizontal_wrapped(|ui| {
             for i in 0..4u8 {
                 let u = user.get(i as usize).cloned().unwrap_or_default();
-                let why = if !usb { "Plug the FM-1 in with its cable" } else if user.is_empty() { "The slots work with SLOOP" } else { "" };
+                let why = if !usb { "Connect the FM-1" } else if user.is_empty() { "The slots work with SLOOP" } else { "" };
                 let on = self.slots.bench.slot == Some(i);
                 let t = format!("USR{}  {}", i + 1, if u.0 == 0 { tr("empty") } else { &u.1 });
                 let b = egui::Button::new(RichText::new(t).size(16.0).strong().color(if on { Color32::BLACK } else if why.is_empty() { ink() } else { grey() })).min_size(vec2(150.0, 38.0)).corner_radius(9.0);

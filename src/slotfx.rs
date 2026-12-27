@@ -392,7 +392,7 @@ fn of_five(b: &[u8]) -> u32 { (0..5).fold(0, |t, i| t | (b[i] as u32) << (7 * i)
 enum Step { List, Get, Begin, Write, End, Check, Erase, Gone }
 
 /// A slot being read, or written and then checked: one message at a time, sent again if no answer comes.
-pub struct Job { slot: u8, step: Step, raw: Vec<u8>, len: usize, crc: u32, off: usize, sent: Option<Instant>, tries: u32, pub writing: bool }
+pub struct Job { slot: u8, step: Step, raw: Vec<u8>, len: usize, crc: u32, off: usize, sent: Option<Instant>, tries: u32, redo: u32, pub writing: bool }
 
 #[derive(PartialEq, Debug)]
 pub enum Done { Read { raw: Vec<u8>, crc: u32 }, Empty, Written(u32), Erased, Failed(String) }
@@ -400,11 +400,11 @@ pub enum Done { Read { raw: Vec<u8>, crc: u32 }, Empty, Written(u32), Erased, Fa
 impl Job {
     pub fn read(slot: u8) -> Job {
         *IN.lock().unwrap() = Some(vec![]);
-        Job { slot, step: Step::List, raw: vec![], len: 0, crc: 0, off: 0, sent: None, tries: 0, writing: false }
+        Job { slot, step: Step::List, raw: vec![], len: 0, crc: 0, off: 0, sent: None, tries: 0, redo: 0, writing: false }
     }
     pub fn write(slot: u8, raw: Vec<u8>) -> Job {
         *IN.lock().unwrap() = Some(vec![]);
-        Job { slot, step: Step::Begin, len: raw.len(), crc: crc32(&raw), raw, off: DATA, sent: None, tries: 0, writing: true }
+        Job { slot, step: Step::Begin, len: raw.len(), crc: crc32(&raw), raw, off: DATA, sent: None, tries: 0, redo: 0, writing: true }
     }
     /// The slot made empty again, as SLOOP comes.
     pub fn erase(slot: u8) -> Job { Job { step: Step::Erase, ..Job::write(slot, vec![]) } }
@@ -440,6 +440,13 @@ impl Job {
                 let (len, crc) = me?;
                 if self.step == Step::Gone { return if len < DATA { Some(Done::Erased) } else { fail("The slot isn't empty yet.") } }
                 if self.step == Step::Check {
+                    // (Wi-Fi: a message that came late or twice can spoil a save: written once more, whole)
+                    if (len, crc) != (self.len, self.crc) && self.redo < 2 {
+                        self.redo += 1;
+                        self.off = DATA;
+                        self.go(Step::Begin);
+                        return None;
+                    }
                     return if (len, crc) == (self.len, self.crc) { Some(Done::Written(crc)) } else { fail("The FM-1's copy isn't what was sent.") };
                 }
                 if len < DATA { return Some(Done::Empty) }
@@ -837,6 +844,44 @@ mod tests {
             assert_eq!(f.run(&mut Job::write(0, new.clone())), Done::Written(crc32(&new)));
             assert_eq!(f.mem[..new.len()], new);
             assert_eq!(f.run(&mut Job::write(0, orig.clone())), Done::Written(crc32(&orig)));
+            assert_eq!(f.mem[..orig.len()], orig);
+        }
+    }
+
+    /// Wi-Fi: one message in ten lost each way, some twice, some late, after the ones sent later.
+    #[test]
+    fn a_slot_is_saved_and_put_back_over_a_bad_wifi() {
+        let _g = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let orig = slot();
+        let new = Slot::read(orig.clone()).unwrap().with(&READY[0].1);
+        for seed in 1..=60u32 {
+            let mut x = seed.wrapping_mul(0x9E37_79B9) | 1;
+            let mut die = move |n: u32| { x ^= x << 13; x ^= x >> 17; x ^= x << 5; x % n };
+            let mut mem = vec![255u8; 81920];
+            mem[..orig.len()].copy_from_slice(&orig);
+            let mut f = Fake { mem, open: false, n: 0, lose: 0, dead_after: u32::MAX };
+            let mut late: Vec<(u32, Vec<u8>)> = vec![];
+            let mut go = |f: &mut Fake, mut j: Job| {
+                let mut t = Instant::now();
+                loop {
+                    let mut out = vec![];
+                    if let Some(d) = j.tick(t, |m| out.push(m.to_vec())) { return d }
+                    for m in out {
+                        if die(10) == 0 { continue }
+                        if die(60) == 0 { late.push((1 + die(6), m.clone())) }
+                        f.hear(&m);
+                        if die(10) == 0 { IN.lock().unwrap().as_mut().map(std::mem::take); }       // (the answer lost)
+                    }
+                    for l in &mut late { l.0 -= 1 }
+                    for (_, m) in late.extract_if(.., |l| l.0 == 0) { f.hear(&m) }
+                    t += Duration::from_millis(300);
+                }
+            };
+            let Done::Read { raw, .. } = go(&mut f, Job::read(0)) else { panic!("not read, {seed}") };
+            assert_eq!(raw, orig);
+            assert_eq!(go(&mut f, Job::write(0, new.clone())), Done::Written(crc32(&new)), "seed {seed}");
+            assert_eq!(f.mem[..new.len()], new);
+            assert_eq!(go(&mut f, Job::write(0, orig.clone())), Done::Written(crc32(&orig)), "seed {seed}");
             assert_eq!(f.mem[..orig.len()], orig);
         }
     }
