@@ -556,6 +556,8 @@ pub struct Bench {
     /// where that sound came from, whole, so another choice is made at once; and what's being read
     pub whole: Option<crate::fit::Whole>,
     pub want: crate::fit::Want,
+    /// the FM-1 being recorded, to put here
+    pub rec: Option<crate::fit::Rec>,
     pub made: Option<crate::fit::Made>,
     coming: Option<std::sync::mpsc::Receiver<Result<crate::fit::Whole, String>>>,
     pub job: Option<Job>,
@@ -603,9 +605,25 @@ impl Bench {
         std::thread::spawn(move || { let _ = tx.send(crate::fit::load(&s)); });
         (self.coming, self.says, self.bad) = (Some(rx), String::new(), false);
     }
+    /// Records the FM-1, all its tracks together, until rec_stop (or the slot would be full).
+    pub fn rec_start(&mut self) {
+        self.player = None;                                     // (what plays here would only confuse)
+        match crate::fit::Rec::start() {
+            Ok(r) => (self.rec, self.says, self.bad) = (Some(r), String::new(), false),
+            Err(e) => (self.says, self.bad) = (e, true),
+        }
+    }
+    pub fn rec_stop(&mut self) {
+        match self.rec.take().map(|r| r.stop()) {
+            Some(Ok(w)) => { (self.whole, self.want, self.tune) = (Some(w), Default::default(), false); self.fit(); if self.player.is_none() { self.play() } }
+            Some(Err(e)) => (self.says, self.bad) = (e, true),
+            None => {}
+        }
+    }
     pub fn bringing(&self) -> bool { self.coming.is_some() }
     /// The sound asked for has come: made to fit, and heard.
     pub fn arrive(&mut self) {
+        if self.rec.as_ref().is_some_and(|r| r.full()) { self.rec_stop() }
         let Some(rx) = &self.coming else { return };
         let r = match rx.try_recv() { Ok(r) => r, Err(std::sync::mpsc::TryRecvError::Empty) => return, Err(_) => Err("This sound couldn't be read.".into()) };
         self.coming = None;

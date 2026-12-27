@@ -63,6 +63,41 @@ pub fn load(s: &Source) -> Result<Whole, String> {
     }
 }
 
+/// The most a slot holds at its lowest quality: a recording of the FM-1 stops by itself there.
+pub const LONGEST: f32 = (ROOM * 2) as f32 / 11_025.0;
+
+/// The FM-1 being recorded over USB: all its tracks together, as they sound (one slot for several tracks).
+pub struct Rec { heard: std::sync::Arc<std::sync::Mutex<Vec<f32>>>, rate: f32, _s: crate::slotfx::Quiet }
+impl Rec {
+    pub fn start() -> Result<Rec, String> {
+        use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+        let d = cpal::default_host().input_devices().ok().and_then(|mut d| d.find(|d| d.name().is_ok_and(|n| crate::scope::is_fm1(&n)))).ok_or("This FM-1 sends no sound to this computer over USB.")?;
+        let c = d.default_input_config().map_err(|_| "Can't hear the FM-1's USB sound.")?;
+        let (rate, ch) = (c.sample_rate().0 as f32, (c.channels() as usize).max(1));
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        // (it starts with the first sound, and never grows past what a slot holds)
+        let most = (LONGEST * rate) as usize;
+        let h = heard.clone();
+        let mut put = move |f: f32| { let mut v = h.lock().unwrap(); if (!v.is_empty() || f.abs() > 0.004) && v.len() < most { v.push(f) } };
+        let k = ch as f32;
+        let s = match c.sample_format() {
+            cpal::SampleFormat::F32 => d.build_input_stream(&c.config(), move |x: &[f32], _: &_| for f in x.chunks(ch) { put(f.iter().sum::<f32>() / k) }, |_| {}, None),
+            cpal::SampleFormat::I16 => d.build_input_stream(&c.config(), move |x: &[i16], _: &_| for f in x.chunks(ch) { put(f.iter().map(|v| *v as f32 / 32768.0).sum::<f32>() / k) }, |_| {}, None),
+            cpal::SampleFormat::I32 => d.build_input_stream(&c.config(), move |x: &[i32], _: &_| for f in x.chunks(ch) { put(f.iter().map(|v| *v as f32 / 2_147_483_648.0).sum::<f32>() / k) }, |_| {}, None),
+            _ => return Err("The FM-1's USB sound is in a form this can't read.".into()),
+        }.map_err(|_| "Can't hear the FM-1's USB sound (is the microphone allowed?).")?;
+        s.play().map_err(|_| "Can't hear the FM-1's USB sound.")?;
+        Ok(Rec { heard, rate, _s: crate::slotfx::Quiet(s) })
+    }
+    pub fn secs(&self) -> f32 { self.heard.lock().unwrap().len() as f32 / self.rate }
+    pub fn full(&self) -> bool { self.secs() >= LONGEST - 0.05 }
+    pub fn stop(self) -> Result<Whole, String> {
+        let x = trim(std::mem::take(&mut *self.heard.lock().unwrap()), self.rate);
+        if (x.len() as f32) < self.rate * 0.1 { return Err("The FM-1 made no sound.".into()) }
+        Ok(Whole { name: "FM-1 mix".into(), takes: vec![Take { x, rate: self.rate, key: 60 }], kit: false, keys: 1 })
+    }
+}
+
 pub fn bird_name(n: u8) -> String {
     static N: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     let v = N.get_or_init(|| crate::birds::dir().and_then(|d| std::fs::read(d.join("names.json")).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());

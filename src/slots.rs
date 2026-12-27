@@ -623,7 +623,7 @@ impl crate::App {
     /// The slot's transfer goes on whatever page shows; what plays here stops when the page is left.
     fn fx_tick(&mut self, ctx: &egui::Context) {
         let shown = (self.dbg_here || self.dbg.open) && matches!(self.slots.page, Page::Slots | Page::Edit);
-        if !shown { self.slots.bench.player = None }
+        if !shown { (self.slots.bench.player, self.slots.bench.rec) = (None, None) }
         let Some(mut j) = self.slots.bench.job.take() else { return };
         let d = if self.link.is_none() { Some(Done::Failed("The FM-1 isn't plugged in.".into())) } else { j.tick(Instant::now(), |m| self.slots_send(m)) };
         self.slots.bench.job = Some(j);
@@ -827,6 +827,17 @@ impl crate::App {
         if self.slots.bench.orig.is_none() { return }
         ui.horizontal_wrapped(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
+            if let Some(r) = &self.slots.bench.rec {
+                let t = r.secs();
+                let b = egui::Button::new(RichText::new("Stop").size(16.0).strong().color(Color32::WHITE)).fill(Color32::from_rgb(0xc8, 0x32, 0x32)).min_size(vec2(90.0, 32.0)).corner_radius(9.0);
+                if ui.add(b).clicked() { self.slots.bench.rec_stop(); return }
+                ui.add(egui::ProgressBar::new(t / crate::fit::LONGEST).desired_width(300.0).desired_height(12.0).fill(Color32::from_rgb(0xc8, 0x32, 0x32)));
+                ui.label(RichText::new(if t == 0.0 { "Play the FM-1: recording starts with its first sound".to_string() } else { format!("{t:.1} of {:.1} seconds", crate::fit::LONGEST) }).size(15.0).color(ink()));
+                ui.ctx().request_repaint_after(Duration::from_millis(50));
+                return;
+            }
+            if ui.add_enabled(!busy && !self.slots.bench.bringing(), egui::Button::new(RichText::new("\u{23FA} Record the FM-1").size(16.0)).min_size(vec2(0.0, 32.0)).corner_radius(9.0))
+                .on_hover_text("All the tracks it plays, together, become one sound for this slot. Effects can go on top, then Save").clicked() { self.slots_stop(); self.slots.bench.rec_start() }
             let mut go = None;
             let big = |t: &str| egui::Button::new(RichText::new(t).size(15.0)).min_size(vec2(230.0, 26.0));
             ui.add_enabled_ui(!busy && !self.slots.bench.bringing(), |ui| {

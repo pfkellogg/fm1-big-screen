@@ -3901,13 +3901,14 @@ impl App {
                 (Some("fxsave"), _) => { let fx = self.slots.bench.fx; self.slots.bench.save(fx, slotfx::Shelf::new()) }
                 (Some("fxundo"), _) => self.slots.bench.undo(slotfx::Shelf::new()),
                 (Some("fxtune"), Some(i)) => { self.slots.bench.tune = i == 1; if self.slots.bench.player.is_some() { self.slots.bench.play() } }
+                (Some("fxrec"), Some(i)) => if i == 1 { self.slots.bench.rec_start() } else { self.slots.bench.rec_stop() },
                 (Some("fxbring"), _) => self.slots.bench.bring(match line.split_whitespace().nth(1) { Some("pads") => fit::Source::Pads, Some(w) if w.starts_with('/') => fit::Source::File(w.into()), Some(w) => w.parse().map_or_else(|_| fit::Source::Sound(w.into()), fit::Source::Bird), None => fit::Source::Pads }),
                 (Some("fxrack"), Some(i)) if i >= 1 && i <= rack::LAST as usize => { self.slots.bench.pick(i as u8); self.slots.bench.plain = false }
                 (Some("fxsong"), Some(i)) if i < 16 => { self.slots.bench.song = i; if self.slots.bench.player.is_some() { self.slots.bench.play() } }
                 (Some("fxplain"), Some(i)) => self.slots.bench.plain = i == 1,
                 // (knob * 1000 + value + 500: the numbers here can't be negative)
                 (Some("fxknob"), Some(i)) if i < 900_000 => { let (k, v) = (i / 1000, i as i32 % 1000 - 500); if k < self.slots.bench.fx.v.len() { self.slots.bench.fx.v[k] = v; self.slots.bench.plain = false } }
-                (Some("fxsays"), _) => { let b = &self.slots.bench; eprintln!("SLOT {:?} busy {} bad {} says {:?} saved-is-plain {:?}", b.slot, b.job.is_some(), b.bad, b.says, b.saved.map(|f| f.none())) }
+                (Some("fxsays"), _) => { let b = &self.slots.bench; eprintln!("SLOT {:?} busy {} bad {} says {:?} rack {} ready {} other {} original {}", b.slot, b.job.is_some() || b.bringing(), b.bad, b.says, b.fx.rack, b.ready, b.other.is_some(), b.is_original()) }
                 (Some("fxstop"), _) => self.slots.bench.player = None,
                 (Some("fxready"), Some(i)) if i < slotfx::READY.len() => { self.slots.bench.try_one(i); self.slots.bench.plain = false }
                 (Some("slots"), _) => self.slots.page = slots::Page::Slots,
