@@ -710,8 +710,7 @@ impl crate::App {
         let was = self.slots.bench.fx;
         ui.horizontal_wrapped(|ui| {
             ui.label(RichText::new("Try one").size(15.0).color(grey()));
-            for (n, v, back) in READY {
-                let f = Fx { v, back };
+            for (n, f) in READY {
                 let on = was == f;
                 let b = egui::Button::new(RichText::new(n).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
                 if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.fx = f }
@@ -720,14 +719,23 @@ impl crate::App {
         });
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            let w = (ui.available_width() / 10.0 - 8.0).clamp(66.0, 100.0);
+            let w = ((ui.available_width() - 150.0) / 9.0 - 8.0).clamp(66.0, 100.0);
             for (i, k) in KNOBS.iter().enumerate() {
                 let d = Desc { min: k.1, max: k.2, label: k.0.into(), names: vec![] };
                 if let Some(v) = knob(ui, w, &d, 200 + i as u8, was.v[i], Some(k.3)) { self.slots.bench.fx.v[i] = v }
             }
-            let on = was.back;
-            let b = egui::Button::new(RichText::new("Backwards").size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 38.0)).corner_radius(9.0);
-            if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.fx.back = !on }
+            ui.vertical(|ui| {
+                for (on, t, tip) in [(was.back, "Backwards", "The song from its end to its start"), (was.taj, "Taj Mahal dome", "ROOM becomes the Taj Mahal's marble dome. A slot is short: you get the start of its long echo")] {
+                    let b = egui::Button::new(RichText::new(t).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(130.0, 38.0)).corner_radius(9.0);
+                    if ui.add(if on { b.fill(gold()) } else { b }).on_hover_text(tip).clicked() {
+                        let f = &mut self.slots.bench.fx;
+                        if t == "Backwards" { f.back = !on } else {
+                            f.taj = !on;
+                            if f.taj && f.v[crate::slotfx::ROOM] == 0 { f.v[crate::slotfx::ROOM] = 70 }
+                        }
+                    }
+                }
+            });
         });
         if self.slots.bench.fx != was { self.slots.bench.plain = false }
         ui.add_space(14.0);

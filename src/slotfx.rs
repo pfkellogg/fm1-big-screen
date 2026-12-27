@@ -124,21 +124,26 @@ pub const KNOBS: [(&str, i32, i32, i32, &str); 9] = [
     ("PITCH", -12, 12, 0, "Higher or lower, in piano keys: higher is also faster"),
     ("LENGTH", 30, 100, 100, "How much of each song is kept. Shorter leaves room for the echo and the hall to ring"),
 ];
-pub const READY: [(&str, [i32; 9], bool); 6] = [
-    ("Canyon", [55, 260, 25, 0, 0, 10, 0, 0, 55], false), ("Cathedral", [0, 220, 75, 0, 0, 15, 0, 0, 60], false),
-    ("Under water", [15, 300, 35, 70, 0, 72, 0, -3, 85], false), ("Old radio", [0, 220, 0, 0, 45, 25, 60, 0, 100], false),
-    ("Giant bird", [20, 340, 45, 0, 10, 20, 0, -12, 80], false), ("Backwards", [0, 220, 35, 0, 0, 0, 0, 0, 85], true),
+pub const READY: [(&str, Fx); 7] = [
+    ("Canyon", Fx { v: [55, 260, 25, 0, 0, 10, 0, 0, 55], back: false, taj: false }),
+    ("Cathedral", Fx { v: [0, 220, 75, 0, 0, 15, 0, 0, 60], back: false, taj: false }),
+    ("Taj Mahal", Fx { v: [0, 220, 85, 0, 0, 0, 0, 0, 45], back: false, taj: true }),
+    ("Under water", Fx { v: [15, 300, 35, 70, 0, 72, 0, -3, 85], back: false, taj: false }),
+    ("Old radio", Fx { v: [0, 220, 0, 0, 45, 25, 60, 0, 100], back: false, taj: false }),
+    ("Giant bird", Fx { v: [20, 340, 45, 0, 10, 20, 0, -12, 80], back: false, taj: false }),
+    ("Backwards", Fx { v: [0, 220, 35, 0, 0, 0, 0, 0, 85], back: true, taj: false }),
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Fx { pub v: [i32; 9], pub back: bool }
-impl Default for Fx { fn default() -> Self { Fx { v: KNOBS.map(|k| k.3), back: false } } }
+pub struct Fx { pub v: [i32; 9], pub back: bool, /** ROOM is the Taj Mahal's dome (taj.rs), not the hall */ pub taj: bool }
+impl Default for Fx { fn default() -> Self { Fx { v: KNOBS.map(|k| k.3), back: false, taj: false } } }
 
 impl Fx {
     /// Nothing turned that can be heard (ECHO TIME alone does nothing).
     pub fn none(&self) -> bool {
         let mut f = *self;
         f.v[TIME] = KNOBS[TIME].3;
+        if f.v[ROOM] == 0 { f.taj = false }
         f == Fx::default()
     }
 
@@ -180,7 +185,7 @@ impl Fx {
             y.iter_mut().zip(wet).for_each(|(v, w)| *v += 0.8 * k(ECHO) * w);
         }
         if k(ROOM) > 0.0 {
-            let w = hall(&y, sr);
+            let w = if self.taj { let mut d = crate::taj::Dome::new(sr); y.iter().map(|v| { let (l, r) = d.next(*v); (l + r) * 0.5 }).collect() } else { hall(&y, sr) };
             let g = peak(&y) / peak(&w).max(1e-6);
             y.iter_mut().zip(w).for_each(|(v, w)| *v = *v * (1.0 - 0.5 * k(ROOM)) + w * g * 0.8 * k(ROOM));
         }
@@ -586,7 +591,7 @@ mod tests {
             let mut f = Fake { mem, open: false, n: 0, lose, dead_after: u32::MAX };
             let Done::Read { raw, .. } = f.run(&mut Job::read(0)) else { panic!("not read") };
             assert_eq!(raw, orig);
-            let fx = Fx { v: READY[0].1, back: false };
+            let fx = READY[0].1;
             let new = Slot::read(raw).unwrap().with(&fx);
             assert_ne!(new, orig);
             assert_eq!(f.run(&mut Job::write(0, new.clone())), Done::Written(crc32(&new)));
@@ -608,7 +613,7 @@ mod tests {
         b.open(0);
         let d = f.run(b.job.as_mut().unwrap());
         b.over(d, shelf());
-        b.fx = Fx { v: READY[1].1, back: false };
+        b.fx = READY[1].1;
         b.save(b.fx, shelf());
         let d = f.run(b.job.as_mut().unwrap());
         b.over(d, shelf());
@@ -626,7 +631,7 @@ mod tests {
         assert!(!b.broken && !b.bad);
         assert_eq!(f.mem[..orig.len()], orig);
         // changed, then opened again another day: the effects start from the original, not from the changed copy
-        b.save(Fx { v: READY[2].1, back: false }, shelf());
+        b.save(READY[2].1, shelf());
         let d = f.run(b.job.as_mut().unwrap());
         b.over(d, shelf());
         b.open(0);
@@ -660,8 +665,7 @@ mod tests {
     fn ready_made_effects_to_files() {
         let (Ok(i), Ok(o)) = (std::env::var("FM1_SLOT"), std::env::var("FM1_OUT")) else { return };
         let s = Slot::read(std::fs::read(i).unwrap()).unwrap();
-        for (n, v, back) in READY {
-            let fx = Fx { v, back };
+        for (n, fx) in READY {
             let t = Instant::now();
             let new = Slot::read(s.with(&fx)).unwrap();
             println!("{n}: {:?} for all {}", t.elapsed(), new.pcm.len());

@@ -19,7 +19,6 @@ pub const DEFAULTS: [u32; 4] = [60, 50, 380, 80];
 fn space_s() -> f32 { (SPACE.load(Ordering::Relaxed) as f32 / 10.0).clamp(0.5, 20.0) }
 fn shimmer() -> f32 { SHIMMER.load(Ordering::Relaxed).min(100) as f32 / 100.0 }
 fn echo_ms() -> f32 { ECHO.load(Ordering::Relaxed).min(MOST_ECHO_MS as u32) as f32 }
-fn level() -> f32 { LEVEL.load(Ordering::Relaxed) as f32 / 100.0 }
 
 const MOST_ECHO_MS: f32 = 900.0;
 /// How strongly the tail an octave up goes back into the hall (it fades at every setting: see the tests).
@@ -204,7 +203,11 @@ struct Pipe {
 pub struct Shimmer {
     _input: cpal::Stream,
     _output: cpal::Stream,
+    on: &'static std::sync::atomic::AtomicBool,
 }
+
+/// A space: one sample of the FM-1 in, left and right out.
+pub type Space = Box<dyn FnMut(f32) -> (f32, f32) + Send>;
 
 static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -218,17 +221,17 @@ impl Drop for Shimmer {
         // (stopped by hand: on a Mac a dropped cpal stream can go on playing, and switching on and off piled them up)
         let _ = cpal::traits::StreamTrait::pause(&self._input);
         let _ = cpal::traits::StreamTrait::pause(&self._output);
-        ON.store(false, Ordering::Relaxed);
+        self.on.store(false, Ordering::Relaxed);
     }
 }
 
-fn take<T: Copy>(eng: &Mutex<Engine>, pipe: &Mutex<Pipe>, data: &[T], channels: usize, s: impl Fn(T) -> f32) {
+fn take<T: Copy>(rate: f32, eng: &Mutex<Space>, pipe: &Mutex<Pipe>, data: &[T], channels: usize, s: impl Fn(T) -> f32) {
     let (Ok(mut e), Ok(mut p)) = (eng.lock(), pipe.lock()) else { return };
     for frame in data.chunks(channels.max(1)) {
         let mono = frame.iter().map(|&v| s(v)).sum::<f32>() / frame.len() as f32;
-        p.q.push_back(e.next(mono));
+        p.q.push_back(e(mono));
     }
-    let most = (e.rate * 0.2) as usize;
+    let most = (rate * 0.2) as usize;
     while p.q.len() > most {
         p.q.pop_front();
     }
@@ -237,6 +240,11 @@ fn take<T: Copy>(eng: &Mutex<Engine>, pipe: &Mutex<Pipe>, data: &[T], channels: 
 impl Shimmer {
     /// Starts it; none (with why) when the FM-1 sends no sound to this computer or there's nowhere to play.
     pub fn start() -> Result<Shimmer, &'static str> {
+        Shimmer::with(|rate| { let mut e = Engine::new(rate); Box::new(move |x| e.next(x)) }, &LEVEL, &ON)
+    }
+
+    /// The same path for any space (taj.rs too): the FM-1's sound in, the space alone out, at its own level.
+    pub fn with(space: impl FnOnce(f32) -> Space, loud: &'static AtomicU32, on: &'static std::sync::atomic::AtomicBool) -> Result<Shimmer, &'static str> {
         let host = cpal::default_host();
         let device = host
             .input_devices()
@@ -248,14 +256,14 @@ impl Shimmer {
         let oc = out.default_output_config().map_err(|_| "Can't open this computer's sound")?;
         let (in_rate, in_ch) = (ic.sample_rate().0 as f32, ic.channels() as usize);
         let (out_rate, out_ch) = (oc.sample_rate().0 as f32, oc.channels() as usize);
-        let eng = Arc::new(Mutex::new(Engine::new(in_rate)));
+        let eng = Arc::new(Mutex::new(space(in_rate)));
         let pipe = Arc::new(Mutex::new(Pipe::default()));
         let (e, p) = (eng.clone(), pipe.clone());
         let icfg = ic.config();
         let input = match ic.sample_format() {
-            cpal::SampleFormat::F32 => device.build_input_stream(&icfg, move |d: &[f32], _: &_| take(&e, &p, d, in_ch, |s| s), |_| {}, None),
-            cpal::SampleFormat::I16 => device.build_input_stream(&icfg, move |d: &[i16], _: &_| take(&e, &p, d, in_ch, |s| s as f32 / 32768.0), |_| {}, None),
-            cpal::SampleFormat::I32 => device.build_input_stream(&icfg, move |d: &[i32], _: &_| take(&e, &p, d, in_ch, |s| s as f32 / 2147483648.0), |_| {}, None),
+            cpal::SampleFormat::F32 => device.build_input_stream(&icfg, move |d: &[f32], _: &_| take(in_rate, &e, &p, d, in_ch, |s| s), |_| {}, None),
+            cpal::SampleFormat::I16 => device.build_input_stream(&icfg, move |d: &[i16], _: &_| take(in_rate, &e, &p, d, in_ch, |s| s as f32 / 32768.0), |_| {}, None),
+            cpal::SampleFormat::I32 => device.build_input_stream(&icfg, move |d: &[i32], _: &_| take(in_rate, &e, &p, d, in_ch, |s| s as f32 / 2147483648.0), |_| {}, None),
             _ => return Err("The FM-1's USB sound is in a format this can't read"),
         }
         .map_err(|_| "Can't hear the FM-1's USB sound (is the microphone allowed?)")?;
@@ -278,7 +286,7 @@ impl Shimmer {
                     let gone = (p.pos.floor() as usize).min(p.q.len());
                     p.q.drain(..gone);
                     p.pos -= gone as f32;
-                    (v.0 * level(), v.1 * level())
+                    { let g = loud.load(Ordering::Relaxed) as f32 / 100.0; (v.0 * g, v.1 * g) }
                 };
                 put(i, l, r);
             }
@@ -317,8 +325,8 @@ impl Shimmer {
         .map_err(|_| "Can't open this computer's sound")?;
         input.play().map_err(|_| "Can't hear the FM-1's USB sound")?;
         output.play().map_err(|_| "Can't open this computer's sound")?;
-        ON.store(true, Ordering::Relaxed);
-        Ok(Shimmer { _input: input, _output: output })
+        on.store(true, Ordering::Relaxed);
+        Ok(Shimmer { _input: input, _output: output, on })
     }
 }
 
@@ -415,7 +423,7 @@ mod offline {
         for c in raw.chunks_exact(4).chain(tail.chunks_exact(4)) {
             let x = f32::from_le_bytes([c[0], c[1], c[2], c[3]]);
             let (l, r) = e.next(x);
-            let lv = super::level();
+            let lv = (super::LEVEL.load(super::Ordering::Relaxed) as f32 / 100.0);
             out.extend_from_slice(&(x + l * lv).to_le_bytes());
             out.extend_from_slice(&(x + r * lv).to_le_bytes());
         }
