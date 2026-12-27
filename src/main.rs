@@ -1490,6 +1490,26 @@ impl App {
         });
     }
 
+    /// An effect's sliders: in the bar's room when the bar is open; when it's folded, over the on-screen piano and the
+    /// Settings strip. Either way the FM-1's screen keeps its size.
+    fn bar_room(ctx: &egui::Context, bar_h: f32, folded: bool, sliders: impl FnOnce(&mut egui::Ui)) {
+        let frame = egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin { left: 28, right: 28, top: 12, bottom: 12 });
+        if !folded {
+            egui::TopBottomPanel::bottom("buttons").exact_height(bar_h).show_separator_line(false).frame(frame).show(ctx, sliders);
+            return;
+        }
+        egui::TopBottomPanel::bottom("settings_fold").exact_height(60.0).show_separator_line(false)
+            .frame(egui::Frame::new().fill(LID_BG)).show(ctx, |_| {});
+        egui::Area::new(egui::Id::new("effect_sliders")).order(egui::Order::Middle).anchor(egui::Align2::LEFT_BOTTOM, egui::vec2(0.0, 0.0)).show(ctx, |ui| {
+            frame.show(ui, |ui| {
+                ui.set_width(ctx.screen_rect().width() - 56.0);
+                ui.set_min_height(192.0 - 24.0);
+                ui.spacing_mut().item_spacing.y = 3.0;      // (the tallest, Wright and Sieve, end under the FM-1's screen)
+                sliders(ui);
+            });
+        });
+    }
+
     /// The Taj Mahal's sliders, in the bar's room as Shimmer's.
     fn taj_sliders(&mut self, ui: &mut egui::Ui) {
         ui.horizontal_top(|ui| {
@@ -1775,12 +1795,10 @@ impl App {
                 ui.horizontal(|ui| {
                     slide(ui, &tapeecho::SPEED, 0.0..=100.0, tr("Speed"), tr("The tape's speed: 50 is the machine's own; down, the echoes further apart (and the pitch slides while it moves)"));
                     slide(ui, &tapeecho::SWELL, 0.0..=100.0, tr("Swell"), tr("How much comes back round: more repeats, and at the top it sings by itself"));
-                });
-                ui.horizontal(|ui| {
                     slide(ui, &tapeecho::WEAR, 0.0..=100.0, tr("Wear"), tr("The tape's age: wow, flutter, hiss and a duller top"));
-                    slide(ui, &tapeecho::ECHO, 0.0..=100.0, tr("Echo"), tr("How loud the echoes are"));
                 });
                 ui.horizontal(|ui| {
+                    slide(ui, &tapeecho::ECHO, 0.0..=100.0, tr("Echo"), tr("How loud the echoes are"));
                     slide(ui, &tapeecho::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Wright is"));
                 });
                 if changed {
@@ -1827,9 +1845,11 @@ impl App {
                 ui.ctx().request_repaint_after(Duration::from_millis(50));
             });
             ui.vertical(|ui| {
+                ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("Tube changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
                 self.own_sound_slider(ui);
+                });
                 ui.spacing_mut().slider_width = 50.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
@@ -1843,12 +1863,10 @@ impl App {
                 ui.horizontal(|ui| {
                     slide(ui, &tube::INPUT, 0.0..=100.0, tr("Input"), tr("How hard the sound drives the tube: up, it squeezes harder (soft at first, a limiter at the top), as on the original"));
                     slide(ui, &tube::RECOVERY, 0.0..=100.0, tr("Recovery"), tr("How fast the tube lets go after a loud note: down, quick and lively; up, slow and smooth"));
-                });
-                ui.horizontal(|ui| {
                     slide(ui, &tube::WARMTH, 0.0..=100.0, tr("Warmth"), tr("The tubes and transformers: up, rounder and warmer, more of the second harmonic"));
-                    slide(ui, &tube::MIX, 0.0..=100.0, tr("Mix"), tr("The squeezed sound against the plain one (below 100: parallel compression, punch with the peaks kept)"));
                 });
                 ui.horizontal(|ui| {
+                    slide(ui, &tube::MIX, 0.0..=100.0, tr("Mix"), tr("The squeezed sound against the plain one (below 100: parallel compression, punch with the peaks kept)"));
                     slide(ui, &tube::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Tube is"));
                 });
                 if changed {
@@ -1875,9 +1893,11 @@ impl App {
                 }
             });
             ui.vertical(|ui| {
+                ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("Abbey changes the sound itself (tape, compressor). The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
                 self.own_sound_slider(ui);
+                });
                 ui.spacing_mut().slider_width = 50.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
@@ -1891,12 +1911,10 @@ impl App {
                 ui.horizontal(|ui| {
                     slide(ui, &studio::TAPE, 0.0..=100.0, tr("Tape"), tr("A tube tape machine: warm saturation, a bump in the lows, the top gently rounded"));
                     slide(ui, &studio::COMPRESS, 0.0..=100.0, tr("Compress"), tr("A slow tube compressor: loud notes pulled down, quiet ones lifted"));
-                });
-                ui.horizontal(|ui| {
                     slide(ui, &studio::CHAMBER, 0.0..=100.0, tr("Chamber"), tr("The echo chamber: a bright stone room around the sound"));
-                    slide(ui, &studio::ECHO, 0.0..=100.0, tr("Echo"), tr("A tape echo feeding the chamber: short repeats that bloom into the room"));
                 });
                 ui.horizontal(|ui| {
+                    slide(ui, &studio::ECHO, 0.0..=100.0, tr("Echo"), tr("A tape echo feeding the chamber: short repeats that bloom into the room"));
                     slide(ui, &studio::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Abbey is"));
                 });
                 if changed {
@@ -2114,9 +2132,11 @@ impl App {
             });
             ui.add_space(12.0);
             ui.vertical(|ui| {
+                ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("The guitar changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
                 self.own_sound_slider(ui);
+                });
                 ui.spacing_mut().slider_width = 70.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, i: usize, name: &str, tip: &str| {
@@ -2132,12 +2152,10 @@ impl App {
                 ui.horizontal(|ui| {
                     slide(ui, 0, tr(names[0].0), tr(names[0].1));
                     slide(ui, 1, tr(names[1].0), tr(names[1].1));
-                });
-                ui.horizontal(|ui| {
                     slide(ui, 2, tr(names[2].0), tr(names[2].1));
-                    slide(ui, 3, tr(names[3].0), tr(names[3].1));
                 });
                 ui.horizontal(|ui| {
+                    slide(ui, 3, tr(names[3].0), tr(names[3].1));
                     slide(ui, 4, tr("Level"), tr("How loud this guitar is"));
                 });
                 if changed {
@@ -2214,9 +2232,11 @@ impl App {
                 }
             });
             ui.vertical(|ui| {
+                ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(tr("Best: hear only this computer")).color(Color32::from_rgb(255, 200, 90)))
                     .on_hover_text(tr("Melancholy changes the sound itself. The FM-1's own output plays it plain at the same time: listen through this computer's speakers or headphones, with the FM-1's own output turned off."));
                 self.own_sound_slider(ui);
+                });
                 ui.spacing_mut().slider_width = 50.0;
                 let mut changed = false;
                 let mut slide = |ui: &mut egui::Ui, a: &std::sync::atomic::AtomicU32, range: std::ops::RangeInclusive<f32>, name: &str, tip: &str| {
@@ -2230,12 +2250,10 @@ impl App {
                 ui.horizontal(|ui| {
                     slide(ui, &melancholy::NOSTALGIA, 0.0..=100.0, tr("Nostalgia"), tr("An old tape machine: the pitch wavers slowly, the top is rolled off, warm"));
                     slide(ui, &melancholy::FRAGILE, 0.0..=100.0, tr("Fragile"), tr("The sound can't hold steady: its pitch wanders and it fades a little now and then, like worn tape"));
-                });
-                ui.horizontal(|ui| {
                     slide(ui, &melancholy::DISTANCE, 0.0..=100.0, tr("Distance"), tr("Far away: a dark room around it, the sound further back"));
-                    slide(ui, &melancholy::MEMORY, 0.0..=100.0, tr("Memory"), tr("An old record: hiss and the odd crackle"));
                 });
                 ui.horizontal(|ui| {
+                    slide(ui, &melancholy::MEMORY, 0.0..=100.0, tr("Memory"), tr("An old record: hiss and the odd crackle"));
                     slide(ui, &melancholy::LEVEL, 0.0..=150.0, tr("Level"), tr("How loud Melancholy is"));
                 });
                 if ui.button(tr("Reset")).on_hover_text(tr("The Melancholy sliders back to where they start")).clicked() {
@@ -3878,7 +3896,6 @@ impl App {
                 (Some("double"), _) => self.toggle_double(),
                 (Some("shimmer"), _) => self.toggle_shimmer(),
                 (Some("taj"), _) => self.toggle_taj(),
-                (Some("effects"), _) => self.effects_open = !self.effects_open,
                 (Some("leslie"), _) => self.toggle_leslie(),
                 (Some("floyd"), _) => self.toggle_tape(),
                 (Some("sieve"), _) => self.toggle_sieve(),
@@ -6129,6 +6146,8 @@ impl eframe::App for App {
         let spyglass_alone = no_fm1 && self.glass_on && !self.glass_float;
         let showing_help = (need.is_some() || self.install.is_some()) && !spyglass_alone;
         let simple = self.simple_view && !showing_help;   // the figure button: the FM-1's screen alone
+        // the bar folded and the piano shown: an effect's sliders open over the piano, so the FM-1's screen stays as big
+        let folded = !self.settings_open && self.lights_on && !simple && !showing_help;
         if let Some((head, text)) = self.tour_caption.clone().filter(|_| self.tour.is_some() && self.bar_h > 0.0 && !showing_help) {
             // a tour: its caption in the bar's own room, the same height, so nothing is covered and nothing shrinks
             egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
@@ -6151,51 +6170,29 @@ impl eframe::App for App {
             self.taj_others = now;
             self.taj_view
         } {
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
-                .show(ctx, |ui| self.taj_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.taj_sliders(ui));
         } else if self.double.is_some() && self.double_view && self.bar_h > 0.0 && !showing_help {
             // (the sliders stay until Buttons is clicked, as the bar does: they used to go 4 s after the mouse stopped)
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
-                .show(ctx, |ui| self.double_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.double_sliders(ui));
         } else if self.shimmer.is_some() && self.shimmer_view && self.bar_h > 0.0 && !showing_help {
             // (the sliders stay until Buttons is clicked, as the bar does: they used to go 4 s after the mouse stopped)
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
-                .show(ctx, |ui| self.shimmer_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.shimmer_sliders(ui));
         } else if self.leslie.is_some() && self.leslie_view && self.bar_h > 0.0 && !showing_help {
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
-                .show(ctx, |ui| self.leslie_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.leslie_sliders(ui));
         } else if self.sieve.is_some() && self.sieve_view && self.bar_h > 0.0 && !showing_help {
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin { left: 28, right: 28, top: 10, bottom: 10 }))
-                .show(ctx, |ui| self.sieve_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.sieve_sliders(ui));
         } else if self.tape.is_some() && self.tape_view && self.bar_h > 0.0 && !showing_help {
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
-                .show(ctx, |ui| self.tape_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.tape_sliders(ui));
         } else if self.tube.is_some() && self.tube_view && self.bar_h > 0.0 && !showing_help {
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
-                .show(ctx, |ui| self.tube_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.tube_sliders(ui));
         } else if self.studio.is_some() && self.studio_view && self.bar_h > 0.0 && !showing_help {
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
-                .show(ctx, |ui| self.studio_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.studio_sliders(ui));
         } else if let (Some(k), true, false) = (self.guitar_view, self.bar_h > 0.0, showing_help) {
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin { left: 28, right: 28, top: 10, bottom: 10 }))
-                .show(ctx, |ui| self.guitar_sliders(ui, k));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.guitar_sliders(ui, k));
         } else if self.juno.is_some() && self.juno_view && self.bar_h > 0.0 && !showing_help {
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
-                .show(ctx, |ui| self.juno_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.juno_sliders(ui));
         } else if self.melancholy.is_some() && self.melancholy_view && self.bar_h > 0.0 && !showing_help {
-            egui::TopBottomPanel::bottom("buttons").exact_height(self.bar_h).show_separator_line(false)
-                .frame(egui::Frame::new().fill(Color32::from_gray(28)).inner_margin(egui::Margin::same(10)))
-                .show(ctx, |ui| self.melancholy_sliders(ui));
+            Self::bar_room(ctx, self.bar_h, folded, |ui| self.melancholy_sliders(ui));
         } else if !simple {
             // the bar: always on (it used to hide after a few seconds; then the screen's level slider and a Buttons button
             // sat in its dark room)
