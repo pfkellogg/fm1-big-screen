@@ -44,10 +44,14 @@ fn decode(b: &[u8], n: usize) -> Vec<f32> {
     (0..n).map(|k| { turn((b[k / 2] >> (4 * (k & 1)) & 15) as i32, &mut p, &mut i); p as f32 / 32768.0 }).collect()
 }
 
-fn encode(x: &[f32]) -> Vec<u8> {
+fn encode(x: &[f32]) -> Vec<u8> { encode_at(x, 0).0 }
+/// Encoded, and where the decoder stands just before sample `ls` (the FM-1 goes back there each time a sound repeats).
+fn encode_at(x: &[f32], ls: usize) -> (Vec<u8>, (i16, u8)) {
     let (mut p, mut i) = (0, 0);
+    let mut at = (0i16, 0u8);
     let mut o = vec![0u8; x.len().div_ceil(2)];
     for (k, v) in x.iter().enumerate() {
+        if k == ls { at = (p as i16, i as u8) }
         let s = STEP[i as usize];
         let mut d = (v * 32768.0).round().clamp(-32768.0, 32767.0) as i32 - p;
         let mut c = if d < 0 { d = -d; 8 } else { 0 };
@@ -57,12 +61,13 @@ fn encode(x: &[f32]) -> Vec<u8> {
         turn(c, &mut p, &mut i);
         o[k / 2] |= (c as u8) << (4 * (k & 1));
     }
-    o
+    (o, at)
 }
 
-/// One recording of a slot: its place, its samples a second, whether it repeats while a key is held.
+/// One recording of a slot: its place, its samples a second, and the part that repeats while a key is held (first and
+/// last sample; what follows the last plays when the key is let go).
 #[derive(Clone, Debug)]
-struct Zone { off: usize, n: usize, rate: f32, root: i16, looped: bool }
+struct Zone { off: usize, n: usize, rate: f32, root: i16, ring: Option<(usize, usize)> }
 
 /// A slot read and understood: its bytes, and its recordings as sound.
 pub struct Slot { pub raw: Vec<u8>, zones: Vec<Zone>, pub pcm: Vec<Vec<f32>> }
@@ -75,23 +80,43 @@ impl Slot {
         let zones: Vec<Zone> = (0..nz).map(|i| {
             let z = &raw[ZONES + i * ZLEN..];
             Zone { off: u32_at(z, 0) as usize, n: u32_at(z, 4) as usize, rate: u32_at(z, 16) as f32 / 65536.0 * 44100.0,
-                root: i16::from_le_bytes([z[20], z[21]]), looped: z[27] != 0 }
+                root: i16::from_le_bytes([z[20], z[21]]), ring: (z[27] != 0).then(|| (u32_at(z, 8) as usize, u32_at(z, 12) as usize)) }
         }).collect();
-        if zones.iter().any(|z| z.n < 64 || z.off + z.n.div_ceil(2) > len) { return None }
+        if zones.iter().any(|z| z.n < 64 || z.off + z.n.div_ceil(2) > len || z.ring.is_some_and(|(a, b)| a >= b || b >= z.n)) { return None }
         let pcm = zones.iter().map(|z| decode(&raw[DATA + z.off..], z.n)).collect();
         Some(Slot { raw, zones, pcm })
     }
 
     /// Its recordings play once (no part repeats while a key is held).
-    pub fn once(&self) -> bool { self.zones.iter().all(|z| !z.looped) }
+    pub fn once(&self) -> bool { self.zones.iter().all(|z| z.ring.is_none()) }
+    /// The key a recording sits on, as "C4".
+    pub fn note(&self, z: usize) -> String {
+        let k = (self.zones[z].root as i32 + 8) / 16;
+        format!("{}{}", ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"][(k % 12) as usize], k / 12 - 1)
+    }
+    /// How a key held for two seconds and let go sounds (as it is, for one that plays once).
+    fn held(&self, z: usize, x: Vec<f32>) -> Vec<f32> {
+        let Some((a, b)) = self.zones[z].ring else { return x };
+        let sr = self.zones[z].rate;
+        let mut y = x[..=b].to_vec();
+        while (y.len() as f32) < sr * 2.4 { y.extend_from_slice(&x[a..=b]) }
+        y.truncate((sr * 2.4) as usize);
+        let (n, f) = (y.len(), sr * 0.4);
+        for (i, v) in y.iter_mut().enumerate() { *v *= ((n - i) as f32 / f).min(1.0) }
+        y
+    }
     fn rate(&self, z: usize) -> f32 { self.zones[z].rate }
 
     /// The slot with the effects in it: the same recordings, lengths and keys.
     pub fn with(&self, fx: &Fx) -> Vec<u8> {
         let mut raw = self.raw.clone();
         for (i, z) in self.zones.iter().enumerate() {
-            let b = encode(&fx.apply(&self.pcm[i], z.rate));
+            let (b, at) = encode_at(&fx.apply_ring(&self.pcm[i], z.rate, z.ring), z.ring.map_or(0, |r| r.0));
             raw[DATA + z.off..DATA + z.off + b.len()].copy_from_slice(&b);
+            if z.ring.is_some() {
+                raw[ZONES + i * ZLEN + 22..ZONES + i * ZLEN + 24].copy_from_slice(&at.0.to_le_bytes());
+                raw[ZONES + i * ZLEN + 24] = at.1;
+            }
             let root = (z.root - fx.v[PITCH] as i16 * 16).clamp(0, 127 * 16);
             raw[ZONES + i * ZLEN + 20..ZONES + i * ZLEN + 22].copy_from_slice(&root.to_le_bytes());
         }
@@ -125,19 +150,19 @@ pub const KNOBS: [(&str, i32, i32, i32, &str); 9] = [
     ("LENGTH", 30, 100, 100, "How much of each song is kept. Shorter leaves room for the echo and the hall to ring"),
 ];
 pub const READY: [(&str, Fx); 7] = [
-    ("Canyon", Fx { v: [55, 260, 25, 0, 0, 10, 0, 0, 55], back: false, taj: false, rack: 0, set: [0; 10] }),
-    ("Cathedral", Fx { v: [0, 220, 75, 0, 0, 15, 0, 0, 60], back: false, taj: false, rack: 0, set: [0; 10] }),
-    ("Taj Mahal", Fx { v: [0, 220, 85, 0, 0, 0, 0, 0, 45], back: false, taj: true, rack: 0, set: [0; 10] }),
-    ("Under water", Fx { v: [15, 300, 35, 70, 0, 72, 0, -3, 85], back: false, taj: false, rack: 0, set: [0; 10] }),
-    ("Old radio", Fx { v: [0, 220, 0, 0, 45, 25, 60, 0, 100], back: false, taj: false, rack: 0, set: [0; 10] }),
-    ("Giant bird", Fx { v: [20, 340, 45, 0, 10, 20, 0, -12, 80], back: false, taj: false, rack: 0, set: [0; 10] }),
-    ("Backwards", Fx { v: [0, 220, 35, 0, 0, 0, 0, 0, 85], back: true, taj: false, rack: 0, set: [0; 10] }),
+    ("Canyon", Fx { v: [55, 260, 25, 0, 0, 10, 0, 0, 55], back: false, taj: false, rack: 0, set: 0 }),
+    ("Cathedral", Fx { v: [0, 220, 75, 0, 0, 15, 0, 0, 60], back: false, taj: false, rack: 0, set: 0 }),
+    ("Taj Mahal", Fx { v: [0, 220, 85, 0, 0, 0, 0, 0, 45], back: false, taj: true, rack: 0, set: 0 }),
+    ("Under water", Fx { v: [15, 300, 35, 70, 0, 72, 0, -3, 85], back: false, taj: false, rack: 0, set: 0 }),
+    ("Old radio", Fx { v: [0, 220, 0, 0, 45, 25, 60, 0, 100], back: false, taj: false, rack: 0, set: 0 }),
+    ("Giant bird", Fx { v: [20, 340, 45, 0, 10, 20, 0, -12, 80], back: false, taj: false, rack: 0, set: 0 }),
+    ("Backwards", Fx { v: [0, 220, 35, 0, 0, 0, 0, 0, 85], back: true, taj: false, rack: 0, set: 0 }),
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Fx { pub v: [i32; 9], pub back: bool, /** ROOM is the Taj Mahal's dome (taj.rs), not the hall */ pub taj: bool,
-    /** a Studio Effect or a guitar (rack.rs), 0 none, and where its sliders stand */ pub rack: u8, pub set: [u32; 10] }
-impl Default for Fx { fn default() -> Self { Fx { v: KNOBS.map(|k| k.3), back: false, taj: false, rack: 0, set: [0; 10] } } }
+    /** the Studio Effects and guitars picked (rack.rs, a bit each), and where their sliders stand */ pub rack: u32, pub set: u32 }
+impl Default for Fx { fn default() -> Self { Fx { v: KNOBS.map(|k| k.3), back: false, taj: false, rack: 0, set: 0 } } }
 
 impl Fx {
     /// Nothing turned that can be heard (ECHO TIME alone does nothing).
@@ -148,18 +173,25 @@ impl Fx {
         f == Fx::default()
     }
 
-    /// A Studio Effect or a guitar (the one picked: off again). Those that ring get room to.
-    pub fn pick(&mut self, kind: u8) {
-        let rings = |k| matches!(k, 2 | 4);
-        let had = rings(self.rack);
-        self.rack = if self.rack == kind { 0 } else { kind };
-        if rings(self.rack) { if self.v[LENGTH] == 100 { self.v[LENGTH] = 60 } }
-        else if had && self.v[LENGTH] == 60 { self.v[LENGTH] = 100 }
-        self.set = crate::rack::stand(self.rack);
+    /// Another ready-made one on top: the most of each knob, the shortest song.
+    pub fn add(&mut self, o: &Fx) {
+        for i in 0..self.v.len() {
+            self.v[i] = match i {
+                LENGTH => self.v[i].min(o.v[i]),
+                TIME => if o.v[ECHO] > 0 { o.v[i] } else { self.v[i] },
+                PITCH => (self.v[i] + o.v[i]).clamp(KNOBS[i].1, KNOBS[i].2),
+                _ => self.v[i].max(o.v[i]),
+            }
+        }
+        self.back |= o.back;
+        self.taj |= o.taj;
     }
 
     /// The recording with the effects, the same length: what rings past its end fades out there.
-    pub fn apply(&self, x: &[f32], sr: f32) -> Vec<f32> {
+    pub fn apply(&self, x: &[f32], sr: f32) -> Vec<f32> { self.apply_ring(x, sr, None) }
+    /// The same for a recording that repeats while its key is held: it's never shortened (its end is the repeat), and
+    /// the repeat's end flows into its start, so no key held clicks.
+    pub fn apply_ring(&self, x: &[f32], sr: f32, ring: Option<(usize, usize)>) -> Vec<f32> {
         if self.v.iter().enumerate().all(|(i, v)| i == TIME || i == PITCH || *v == KNOBS[i].3) && !self.back && self.rack == 0 { return x.to_vec() }
         let n = x.len();
         let k = |i: usize| self.v[i] as f32 / 100.0;
@@ -167,12 +199,12 @@ impl Fx {
         let was = peak(x).max(1e-6);
         let mut y = x.to_vec();
         if self.back { y.reverse() }
-        let keep = (n as f32 * k(LENGTH)) as usize;
+        let keep = if ring.is_some() { n } else { (n as f32 * k(LENGTH)) as usize };
         if keep < n {
             let f = (sr * 0.05) as usize;
             for (i, v) in y.iter_mut().enumerate() { *v *= ((keep as f32 - i as f32) / f as f32).clamp(0.0, 1.0) }
         }
-        if self.rack > 0 { y = crate::rack::run(self.rack, &y, sr) }
+        if self.rack > 0 { y = crate::rack::run_all(self.rack, &y, sr) }
         if k(DRIVE) > 0.0 {
             let g = 1.0 + 14.0 * k(DRIVE) * k(DRIVE);
             for v in &mut y { *v = (*v / was * g).tanh() / g.tanh() * was }
@@ -204,6 +236,18 @@ impl Fx {
         // as loud as it was at its loudest; the end fades out, so it never stops with a click
         let g = was / peak(&y).max(1e-6);
         let f = (sr * 0.09) as usize;
+        if let Some((a, b)) = ring {
+            for v in &mut y { *v *= g }
+            let d = y.clone();
+            let m = ((b - a) / 2).min(a);
+            for i in 0..m { let w = (i + 1) as f32 / m as f32; y[b + 1 - m + i] = d[b + 1 - m + i] * (1.0 - w) + d[a - m + i] * w }
+            let t = n - 1 - b;                                  // (what plays when the key is let go: it starts as the repeat does)
+            let m = t.min((sr * 0.03) as usize);
+            for i in 0..m { let w = i as f32 / m as f32; y[b + 1 + i] = d[a + i] * (1.0 - w) + d[b + 1 + i] * w }
+            let f = t.min((sr * 0.06) as usize).max(1);
+            for i in 0..t.min(f) { y[n - 1 - i] *= i as f32 / f as f32 }
+            return y;
+        }
         for (i, v) in y.iter_mut().enumerate() { *v *= g * ((n - 1 - i) as f32 / f as f32).min(1.0) }
         y
     }
@@ -460,6 +504,9 @@ pub struct Bench {
     /// the knobs as they are in the FM-1's slot now, if known (None: changed in an earlier visit)
     pub saved: Option<Fx>,
     pub broken: bool,
+    /// the "Try one" buttons that are on (a bit each), and whose faders are shown (0: nobody's)
+    pub ready: u8,
+    pub look: u8,
     pub job: Option<Job>,
     pub says: String,
     pub bad: bool,
@@ -474,12 +521,34 @@ impl Bench {
     pub fn open(&mut self, slot: u8) {
         *self = Bench { slot: Some(slot), job: Some(Job::read(slot)), ..Default::default() };
     }
+    /// A Studio Effect or a guitar on or off, whatever else is on. Those that ring get room to.
+    pub fn pick(&mut self, kind: u8) {
+        const RING: u32 = 1 << 2 | 1 << 4;
+        let had = self.fx.rack & RING != 0;
+        self.fx.rack ^= 1 << kind;
+        let on = |k: u8| crate::rack::on(self.fx.rack, k);
+        self.look = if on(kind) { kind } else if on(self.look) { self.look } else { (1..=crate::rack::LAST).rev().find(|k| on(*k)).unwrap_or(0) };
+        if self.fx.rack & RING != 0 { if self.fx.v[LENGTH] == 100 { self.fx.v[LENGTH] = 60 } }
+        else if had && self.ready == 0 && self.fx.v[LENGTH] == 60 { self.fx.v[LENGTH] = 100 }
+        self.fx.set = crate::rack::stand_all(self.fx.rack);
+    }
+    /// A "Try one" button on or off: on, it goes on top of what's there; off, the knobs are made again from those still on.
+    pub fn try_one(&mut self, i: usize) {
+        self.ready ^= 1 << i;
+        if self.ready >> i & 1 == 1 { self.fx.add(&READY[i].1); return }
+        let (rack, set) = (self.fx.rack, self.fx.set);
+        self.fx = Fx { rack, set, ..Fx::default() };
+        for (k, r) in READY.iter().enumerate() { if self.ready >> k & 1 == 1 { self.fx.add(&r.1) } }
+        if rack & (1 << 2 | 1 << 4) != 0 && self.fx.v[LENGTH] == 100 { self.fx.v[LENGTH] = 60 }
+    }
+    pub fn clear(&mut self) { (self.fx, self.ready, self.look) = (Fx::default(), 0, 0) }
     /// The song now: with the effects, or as it was; and its speed.
     pub fn sound(&mut self) -> Option<(&[f32], f32)> {
         let o = self.orig.as_ref()?;
         let key = (self.song, self.fx, self.plain);
         if self.shown.as_ref().is_none_or(|s| (s.0, s.1, s.2) != key) {
-            let x = if self.plain { o.pcm[self.song].clone() } else { self.fx.apply(&o.pcm[self.song], o.rate(self.song)) };
+            let x = if self.plain { o.pcm[self.song].clone() } else { self.fx.apply_ring(&o.pcm[self.song], o.rate(self.song), o.zones[self.song].ring) };
+            let x = o.held(self.song, x);
             self.shown = Some((key.0, key.1, key.2, x));
             let r = o.rate(self.song) * if self.plain { 1.0 } else { 2f32.powf(self.fx.v[PITCH] as f32 / 12.0) };
             if let Some(p) = &self.player { p.swap(self.shown.as_ref().unwrap().3.clone(), r) }
@@ -680,11 +749,53 @@ mod tests {
     /// FM1_SLOT=in.slot FM1_OUT=dir: each ready-made effect as a WAV, to hear and look at.
     #[test]
     fn the_length_goes_back_after_an_effect_that_rings() {
-        let mut f = Fx::default();
-        f.pick(2); assert_eq!(f.v[LENGTH], 60);
-        f.pick(4); assert_eq!(f.v[LENGTH], 60);
-        f.pick(5); assert_eq!(f.v[LENGTH], 100);
-        f.pick(5); assert!(f.none());
+        let mut f = Bench::default();
+        f.pick(2); assert_eq!(f.fx.v[LENGTH], 60);
+        f.pick(5); assert_eq!((f.fx.v[LENGTH], f.look, f.fx.rack), (60, 5, 1 << 2 | 1 << 5));
+        f.pick(2); assert_eq!((f.fx.v[LENGTH], f.look), (100, 5));
+        f.pick(5); assert!(f.fx.none() && f.look == 0);
+    }
+
+    #[test]
+    fn the_ready_ones_add_up_and_come_off() {
+        let mut f = Bench::default();
+        f.pick(11); f.try_one(2); f.try_one(5); f.try_one(6);
+        assert!(f.fx.taj && f.fx.back && f.fx.v[PITCH] == -12 && f.fx.v[ROOM] == 85 && f.fx.v[ECHO] == 20 && f.fx.v[LENGTH] == 45);
+        f.try_one(2); f.try_one(6);
+        assert_eq!(f.fx, Fx { rack: f.fx.rack, set: f.fx.set, ..READY[5].1 });
+        f.try_one(5); f.pick(11);
+        assert!(f.fx.none());
+    }
+
+    /// The real piano and Taj Mahal slots, with every ready-made effect and some of the rack: read again as the FM-1
+    /// does, no held note jumps where it repeats. SLOT_FILES="a.slot b.slot" cargo test --release real_rings -- --ignored
+    #[test]
+    #[ignore]
+    fn real_rings() {
+        for f in std::env::var("SLOT_FILES").unwrap().split_whitespace() {
+            let s = Slot::read(std::fs::read(f).unwrap()).unwrap();
+            // the biggest step across the repeat, against the biggest step inside it
+            let jump = |s: &Slot| (0..s.pcm.len()).map(|i| {
+                let ((a, b), x, z) = (s.zones[i].ring.unwrap(), &s.pcm[i], &s.raw[ZONES + i * ZLEN..]);
+                // the FM-1's way: the decoder goes back to the state kept in the header
+                let (mut p, mut ix) = (i16::from_le_bytes([z[22], z[23]]) as i32, z[24] as i32);
+                let d = &s.raw[DATA + s.zones[i].off..];
+                let again: Vec<f32> = (a..a + 200).map(|k| { turn((d[k / 2] >> (4 * (k & 1)) & 15) as i32, &mut p, &mut ix); p as f32 / 32768.0 }).collect();
+                assert!(again.iter().zip(&x[a..]).all(|(u, v)| (u - v).abs() < 1e-6), "the decoder's place at the repeat");
+                let most = x[a..=b].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0f32, f32::max);
+                (x[a] - x[b]).abs() / most
+            }).fold(0f32, f32::max);
+            println!("{f}: as it is {:.2}", jump(&s));
+            let mut b = Bench::default();
+            for i in 0..READY.len() + 23 {
+                b.clear();
+                if i < READY.len() { b.try_one(i) } else { b.pick((i - READY.len() + 1) as u8) }
+                let t = Slot::read(s.with(&b.fx)).unwrap();
+                let j = jump(&t);
+                println!("  {:12} {j:.2}", if i < READY.len() { READY[i].0 } else { crate::rack::name((i - READY.len() + 1) as u8) });
+                assert!(j < 1.05, "a click where it repeats");
+            }
+        }
     }
 
     #[test]

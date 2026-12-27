@@ -643,8 +643,7 @@ impl crate::App {
         ui.horizontal_wrapped(|ui| {
             for i in 0..4u8 {
                 let u = user.get(i as usize).cloned().unwrap_or_default();
-                let why = if !usb { "Plug the FM-1 in with its cable" } else if u.1 == "AIKGRAND" { "Your piano is locked, so nothing can change it" }
-                    else if i == 3 { "SLOOP can't send this slot back, so it can't be opened here" } else if u.0 == 0 && self.slots.bench.slot != Some(i) { "Nothing recorded here" } else { "" };
+                let why = if !usb { "Plug the FM-1 in with its cable" } else if i == 3 { "SLOOP can't send this slot back, so it can't be opened here" } else if u.0 == 0 && self.slots.bench.slot != Some(i) { "Nothing recorded here" } else { "" };
                 let on = self.slots.bench.slot == Some(i);
                 let t = format!("USR{}  {}", i + 1, if u.0 == 0 { "" } else { &u.1 });
                 let b = egui::Button::new(RichText::new(t).size(16.0).strong().color(if on { Color32::BLACK } else if why.is_empty() { ink() } else { grey() })).min_size(vec2(150.0, 38.0)).corner_radius(9.0);
@@ -668,17 +667,14 @@ impl crate::App {
             ui.add_space(8.0);
         }
         let Some(o) = &self.slots.bench.orig else { return };
-        if !o.once() {
-            ui.label(RichText::new("These recordings repeat while a key is held, so effects need more work here: not yet.").size(16.0).color(amber()));
-            return;
-        }
         let songs = o.pcm.len();
         let birds = o.raw.get(8..14) == Some(b"BIRDS\0");
-        let name = |i: usize| if birds && songs == 8 { BIRDS[i].to_string() } else { format!("Recording {}", i + 1) };
+        let ring = !o.once();
+        let names: Vec<String> = (0..songs).map(|i| if birds && songs == 8 { BIRDS[i].to_string() } else { o.note(i) }).collect();
         ui.horizontal_wrapped(|ui| {
             for i in 0..songs {
                 let on = self.slots.bench.song == i;
-                let b = egui::Button::new(RichText::new(name(i)).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
+                let b = egui::Button::new(RichText::new(&names[i]).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
                 if ui.add(if on { b.fill(gold()) } else { b }).clicked() {
                     self.slots.bench.song = i;
                     if self.slots.bench.player.is_some() { self.slots.bench.play() }
@@ -718,13 +714,13 @@ impl crate::App {
         ui.add_space(12.0);
         let was = self.slots.bench.fx;
         ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Try one").size(15.0).color(grey()));
-            for (n, f) in READY {
-                let on = was == f;
-                let b = egui::Button::new(RichText::new(n).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
-                if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.fx = f }
+            ui.label(RichText::new("Try any, together too").size(15.0).color(grey()));
+            for (i, (n, _)) in READY.iter().enumerate() {
+                let on = self.slots.bench.ready >> i & 1 == 1;
+                let b = egui::Button::new(RichText::new(*n).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
+                if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.try_one(i) }
             }
-            if ui.add_enabled(was != Fx::default(), egui::Button::new(RichText::new("No effects").size(15.0)).min_size(vec2(0.0, 34.0)).corner_radius(9.0)).clicked() { self.slots.bench.fx = Fx::default() }
+            if ui.add_enabled(was != Fx::default(), egui::Button::new(RichText::new("No effects").size(15.0)).min_size(vec2(0.0, 34.0)).corner_radius(9.0)).clicked() { self.slots.bench.clear() }
         });
         use crate::rack;
         for (t, from, to) in [("Studio Effects", 1, rack::STUDIO.len() as u8), ("Guitars", rack::STUDIO.len() as u8 + 1, rack::LAST)] {
@@ -732,18 +728,19 @@ impl crate::App {
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(tr(t)).size(15.0).color(grey()));
                 for k in from..=to {
-                    let on = was.rack == k;
+                    let on = rack::on(was.rack, k);
                     let b = egui::Button::new(RichText::new(rack::name(k)).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
-                    if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.fx.pick(k) }
+                    if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.pick(k) }
                 }
             });
         }
-        if was.rack > 0 {
+        let look = self.slots.bench.look;
+        if look > 0 {
             // its own sliders: the same ones as in Studio Effects
             ui.add_space(10.0);
             ui.horizontal_top(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                for p in rack::params(was.rack) {
+                for p in rack::params(look) {
                     let mut v = p.at.load(std::sync::atomic::Ordering::Relaxed) as f32 / p.scale;
                     if ui.add(crate::proslider::ProSlider::new(&mut v, p.min..=p.max).text(tr(p.name)).suffix(p.unit).max_decimals(if p.scale > 1.0 { 1 } else { 0 }).strip()).changed() {
                         p.at.store((v * p.scale).round() as u32, std::sync::atomic::Ordering::Relaxed);
@@ -751,12 +748,12 @@ impl crate::App {
                 }
                 ui.vertical(|ui| {
                     ui.horizontal(|ui| {
-                        for (n, a, _) in rack::switches(was.rack) {
+                        for (n, a, _) in rack::switches(look) {
                             let on = a.load(std::sync::atomic::Ordering::Relaxed);
                             let b = egui::Button::new(RichText::new(tr(n)).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(44.0, 34.0)).corner_radius(9.0);
                             if ui.add(if on { b.fill(gold()) } else { b }).clicked() { a.store(!on, std::sync::atomic::Ordering::Relaxed) }
                         }
-                        if was.rack == 7 {
+                        if look == 7 {
                             for (m, n) in [(1, "I"), (2, "II"), (3, "I+II")] {
                                 let on = crate::juno::MODE.load(std::sync::atomic::Ordering::Relaxed) == m;
                                 let b = egui::Button::new(RichText::new(n).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(44.0, 34.0)).corner_radius(9.0);
@@ -764,12 +761,22 @@ impl crate::App {
                             }
                         }
                     });
+                    if was.rack.count_ones() > 1 {
+                        // several on: whose faders these are, and a click for another's
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label(RichText::new("Faders of").size(15.0).color(grey()));
+                            for k in (1..=rack::LAST).filter(|k| rack::on(was.rack, *k)) {
+                                let b = egui::Button::new(RichText::new(rack::name(k)).size(14.0).color(if k == look { gold() } else { ink() })).min_size(vec2(0.0, 28.0)).corner_radius(9.0);
+                                if ui.add(if k == look { b.stroke(Stroke::new(1.5_f32, gold())) } else { b }).clicked() { self.slots.bench.look = k }
+                            }
+                        });
+                    }
                     ui.add_space(4.0);
-                    if ui.add(egui::Button::new(RichText::new(tr("Reset")).size(15.0)).min_size(vec2(90.0, 34.0)).corner_radius(9.0)).clicked() { rack::reset(was.rack) }
+                    if ui.add(egui::Button::new(RichText::new(tr("Reset")).size(15.0)).min_size(vec2(90.0, 34.0)).corner_radius(9.0)).clicked() { rack::reset(look) }
                 });
             });
         }
-        if self.slots.bench.fx.rack > 0 { self.slots.bench.fx.set = rack::stand(self.slots.bench.fx.rack) }
+        self.slots.bench.fx.set = rack::stand_all(self.slots.bench.fx.rack);
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             let w = ((ui.available_width() - 150.0) / 9.0 - 8.0).clamp(66.0, 100.0);
@@ -791,6 +798,7 @@ impl crate::App {
             });
         });
         if self.slots.bench.fx != was { self.slots.bench.plain = false }
+        if ring { ui.label(RichText::new("These recordings repeat while a key is held, so LENGTH does nothing here. Play holds the note for two seconds.").size(14.0).color(grey())); }
         ui.add_space(14.0);
         let (fx, saved, broken) = (self.slots.bench.fx, self.slots.bench.saved, self.slots.bench.broken);
         ui.horizontal(|ui| {

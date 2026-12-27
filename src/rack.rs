@@ -91,6 +91,39 @@ pub fn run(kind: u8, x: &[f32], sr: f32) -> Vec<f32> {
     (0..x.len()).map(|i| { let j = 2 * i; let v = 0.25 * at(j.max(1) - 1) + 0.5 * at(j) + 0.25 * at(j + 1); if v.is_finite() { v } else { 0.0 } }).collect()
 }
 
+/// How the Studio Effects follow each other, as on a pedal board: cleaned first, then (the guitars and) the tube, the
+/// movement, the tape and desk, and the big spaces last.
+const ORDER: [u8; 8] = [5, 1, 7, 3, 8, 6, 4, 2];
+
+pub fn on(mask: u32, kind: u8) -> bool { mask >> kind & 1 == 1 }
+
+/// Where the sliders of everything picked stand, in one number: any change of them changes it.
+pub fn stand_all(mask: u32) -> u32 {
+    (1..=LAST).filter(|k| on(mask, *k)).flat_map(|k| std::iter::once(k as u32).chain(stand(k))).fold(if mask == 0 { 0 } else { 0x811c_9dc5 }, |h, v| (h ^ v).wrapping_mul(0x0100_0193))
+}
+
+/// The recording through everything picked: the guitars side by side and mixed (as live), the rest one after another,
+/// each fed as loud as the recording was.
+pub fn run_all(mask: u32, x: &[f32], sr: f32) -> Vec<f32> {
+    let peak = |y: &[f32]| y.iter().fold(0f32, |m, v| m.max(v.abs()));
+    let was = peak(x);
+    let fit = |mut y: Vec<f32>| { let p = peak(&y); if p > 1e-6 { y.iter_mut().for_each(|v| *v *= was / p) } y };
+    let mut y = if on(mask, 9) { fit(run(9, x, sr)) } else { x.to_vec() };
+    let g: Vec<u8> = (10..=LAST).filter(|k| on(mask, *k)).collect();
+    if !g.is_empty() {
+        let each: Vec<Vec<f32>> = std::thread::scope(|s| {
+            let y = &y;
+            let t: Vec<_> = g.iter().map(|&k| s.spawn(move || run(k, y, sr))).collect();
+            t.into_iter().filter_map(|t| t.join().ok()).collect()
+        });
+        let mut sum = vec![0f32; y.len()];
+        for e in each { sum.iter_mut().zip(e).for_each(|(a, b)| *a += b) }
+        y = fit(sum);
+    }
+    for k in ORDER { if on(mask, k) { y = fit(run(k, &y, sr)) } }
+    y
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,5 +141,27 @@ mod tests {
         }
         assert_eq!(params(10).len(), 4);
         assert_eq!(name(LAST), "Pete");
+    }
+
+    #[test]
+    fn any_combination_is_heard_and_stays_whole() {
+        let sr = 22050.0;
+        let x: Vec<f32> = (0..28000).map(|i| { let t = i as f32 / sr; (t * 2.0 * std::f32::consts::TAU).sin().abs() * 0.4 * (t * 1500.0 * std::f32::consts::TAU).sin()
+            + 0.02 * ((i as u32).wrapping_mul(2_654_435_761).wrapping_mul(i as u32 ^ 0x5bd1) as f32 / u32::MAX as f32 - 0.5) }).collect();   // (a little hiss: Sieve's work)
+        let peak = |y: &[f32]| y.iter().fold(0f32, |m, v| m.max(v.abs()));
+        let diff = |a: &[f32], b: &[f32]| a.iter().zip(b).map(|(a, b)| (a - b).abs()).sum::<f32>() / a.len() as f32;
+        // every pair: finite, as loud as before, and not the same as either alone
+        let one: Vec<Vec<f32>> = (1..=LAST).map(|k| run_all(1 << k, &x, sr)).collect();
+        for a in 1..=LAST { for b in a + 1..=LAST {
+            let y = run_all(1 << a | 1 << b, &x, sr);
+            assert!(y.len() == x.len() && y.iter().all(|v| v.is_finite()) && (peak(&y) - peak(&x)).abs() < 0.01, "{} + {}", name(a), name(b));
+            assert!(diff(&y, &one[a as usize - 1]) > 0.001 && diff(&y, &one[b as usize - 1]) > 0.001, "{} + {}: one isn't heard", name(a), name(b));
+        } }
+        let t = std::time::Instant::now();
+        let y = run_all((1 << (LAST + 1)) - 2, &x, sr);
+        println!("ALL TOGETHER in {:.0} ms, peak {:.2}", t.elapsed().as_secs_f32() * 1000.0, peak(&y));
+        assert!(y.iter().all(|v| v.is_finite()) && (peak(&y) - peak(&x)).abs() < 0.01);
+        assert_eq!(stand_all(0), 0);
+        assert_ne!(stand_all(2), stand_all(4));
     }
 }
