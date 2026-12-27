@@ -28,6 +28,9 @@ struct Heard {
     track: Option<u8>,
     /// each track's engine
     engines_on: Vec<u8>,
+    /// each track's level and MUTE, and the tracks soloed (a bit each)
+    mix: Vec<(i32, bool)>,
+    solo: u8,
     /// the picked track's engine and every value of its sound
     engine: u8,
     vals: Vec<i32>,
@@ -93,6 +96,8 @@ fn take(h: &mut Heard, cmd: u8, b: &[u8]) -> Option<()> {
         27 => {
             let t = *b.first()?;
             h.engines_on = b.get(2..)?.chunks_exact(6).take(b[1] as usize).map(|c| c[0]).collect();
+            h.mix = b[2..].chunks_exact(6).take(b[1] as usize).map(|c| (v14(&c[2..]), c[4] != 0)).collect();
+            h.solo = b.get(2 + 6 * b[1] as usize).copied().unwrap_or(0);
             if h.track != Some(t) { h.track = Some(t); h.vals.clear(); h.desc.clear() }
         }
         29 if b.len() >= 3 && Some(b[0]) == h.track => {
@@ -205,6 +210,8 @@ pub struct Slots {
     ab: Option<(bool, crate::slotfx::Quiet, Instant, Duration)>,
     /// knobs set and not confirmed yet: (track, knob) -> value, when last sent, times sent
     unsure: BTreeMap<(u8, u8), (i32, Instant, u32)>,
+    /// tracks asked to rest or play and not confirmed yet: what, when last sent, times sent
+    resting: [Option<(bool, Instant, u32)>; 4],
     pub page: Page,
     asks: VecDeque<Vec<u8>>,
     asked_at: Option<Instant>,
@@ -248,6 +255,12 @@ fn track_slots(h: &Heard) -> [Option<u8>; 3] {
         if let (true, Some(v)) = (sample, h.sure.get(&(t as u8, h.e0 as u8))) { if (8..12).contains(v) { *o = Some(*v as u8 - 8) } }
     }
     o
+}
+
+/// TRACK_MIX: a track heard or resting (its MUTE), its level as it is.
+fn mute(t: u8, level: i32, rest: bool) -> Vec<u8> {
+    let w = (level + 8192).clamp(0, 16383);
+    ask(&[28, t, (w & 127) as u8, (w >> 7) as u8, rest as u8])
 }
 
 /// The messages that make track `t` play slot `i` on the FM-1 and hold three keys, with what each does.
@@ -805,12 +818,54 @@ impl crate::App {
         ctx.request_repaint_after(Duration::from_millis(3));
     }
 
+    /// Which tracks play together: a button each (the FM-1's own MUTE), any two, three or all four.
+    fn together(&mut self, ui: &mut egui::Ui, user: &[(u8, String, u8)], busy: bool) {
+        let Some((mix, solo, plays, names)) = HEARD.lock().unwrap().as_ref().map(|h| (h.mix.clone(), h.solo, track_slots(h), h.engines_on.iter().map(|e| h.engines.get(*e as usize).cloned().unwrap_or_default()).collect::<Vec<_>>())) else { return };
+        if user.is_empty() || mix.len() < 4 || plays.iter().flatten().count() < 2 { return }     // (from two of your slots on)
+        // what was asked for shows at once; asked again until the FM-1 says it's so
+        let mut mix = mix;
+        for t in 0..4u8 {
+            let Some((rest, sent, n)) = self.slots.resting[t as usize] else { continue };
+            if mix[t as usize].1 == rest || n > 8 { self.slots.resting[t as usize] = None; continue }
+            if sent.elapsed() > Duration::from_millis(700) {
+                self.slots.resting[t as usize] = Some((rest, Instant::now(), n + 1));
+                self.slots.asks.push_front(mute(t, mix[t as usize].0, rest));
+            }
+            mix[t as usize].1 = rest;
+        }
+        let on = mix.iter().filter(|m| !m.1).count();
+        let mut set: Vec<(u8, bool)> = vec![];
+        {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            ui.add_space(26.0);
+            ui.label(RichText::new("Who plays together?").size(17.0).strong().color(ink()));
+            for t in 0..4u8 {
+                let heard = !mix[t as usize].1;
+                let what = match plays.get(t as usize).copied().flatten() { Some(i) => user.get(i as usize).map_or(String::new(), |u| u.1.clone()), None if t == 3 => "Drums".into(), None => names.get(t as usize).cloned().unwrap_or_default() };
+                let b = egui::Button::new(RichText::new(format!("{}  {what}", t + 1)).size(16.0).strong().color(if heard { Color32::BLACK } else { grey() })).min_size(vec2(118.0, 34.0)).corner_radius(9.0);
+                let last = heard && on == 1;
+                if ui.add_enabled(!busy && !last, if heard { b.fill(gold()) } else { b }).on_hover_text(if heard { "It plays. Click: it rests (MUTE on the FM-1)" } else { "It rests. Click: it plays again" }).on_disabled_hover_text(if last { "One has to play" } else { "Saving" }).clicked() { set.push((t, heard)) }
+            }
+            if ui.add_enabled(!busy && on < 4, egui::Button::new(RichText::new("All four").size(16.0)).min_size(vec2(84.0, 34.0)).corner_radius(9.0)).clicked() { set.extend((0..4).map(|t| (t, false))) }
+            let says = if solo != 0 { "SOLO is on at the FM-1 (GLO + keys 5 to 8)".to_string() } else { match on { 4 => "All four play".into(), 1 => "One plays".into(), n => format!("{n} play together") } };
+            ui.label(RichText::new(says).size(16.0).color(if on < 4 || solo != 0 { gold_ink() } else { grey() }));
+        }
+        for (t, rest) in set {
+            self.slots.resting[t as usize] = Some((rest, Instant::now(), 1));
+            self.slots.asks.push_front(mute(t, mix[t as usize].0, rest));       // (one a pass: SLOOP loses the others)
+        }
+    }
+
     /// Effects on your own slots: heard at once, saved where they live.
     fn fx_ui(&mut self, ui: &mut egui::Ui, user: &[(u8, String, u8)]) {
         // (its explanation is below, while no slot is open: an open slot needs the room for its knobs)
-        ui.label(RichText::new("Effects on your slots").size(20.0).color(ink()));
         let usb = self.link.is_some();                     // (the cable or the FM-1's own Wi-Fi)
         let busy = self.slots.bench.job.is_some();
+        ui.horizontal(|ui| {                               // (one line, as high with the buttons as without)
+            ui.set_min_height(34.0);
+            ui.label(RichText::new("Effects on your slots").size(20.0).color(ink()));
+            self.together(ui, user, busy);
+        });
         if !usb { self.slots.seen.clear(); self.slots.before = Default::default() }     // (maybe another FM-1 next)
         keep_before(&mut self.slots.seen, &mut self.slots.before, user);
         let mut from = vec![];
@@ -1089,7 +1144,7 @@ impl crate::App {
                 return;
             }
             if ui.add_enabled(!busy && !self.slots.bench.bringing(), egui::Button::new(RichText::new("\u{23FA} Record the FM-1").size(16.0)).min_size(vec2(0.0, 32.0)).corner_radius(9.0))
-                .on_hover_text("All the tracks it plays, together, become one sound for this slot. Effects can go on top, then Save").clicked() { self.slots_stop(); self.slots.bench.rec_start() }
+                .on_hover_text("The tracks that play together become one sound for this slot (choose them above). Effects can go on top, then Save").clicked() { self.slots_stop(); self.slots.bench.rec_start() }
             let mut go = None;
             let big = |t: &str| egui::Button::new(RichText::new(t).size(15.0)).min_size(vec2(230.0, 26.0));
             ui.add_enabled_ui(!busy && !self.slots.bench.bringing(), |ui| {
@@ -1417,6 +1472,20 @@ fn letters(m: &[u8]) -> String { m.iter().map(|&b| if (32..127).contains(&b) { b
 mod tests {
     use super::*;
 
+    #[test]
+    fn who_plays_together() {
+        // TRACK's answer: track 1 picked, four tracks (engine, preset, level, mute, armed), solo
+        let v = |x: i32| [((x + 8192) & 127) as u8, ((x + 8192) >> 7) as u8];
+        let mut b = vec![0, 4];
+        for (e, l, m) in [(4, 100, 0), (4, 90, 1), (2, 80, 0), (0, 78, 1)] { b.extend([e, 7, v(l)[0], v(l)[1], m, 0]) }
+        b.push(0);
+        let mut h = Heard::default();
+        take(&mut h, 27, &b).unwrap();
+        assert_eq!(h.mix, [(100, false), (90, true), (80, false), (78, true)]);
+        assert_eq!((h.engines_on.clone(), h.solo), (vec![4, 4, 2, 0], 0));
+        // resting: only MUTE changes, the level goes back as it was
+        assert_eq!(mute(3, 78, true), [0xF0, 0x7D, b'F', b'L', 28, 3, v(78)[0], v(78)[1], 1, 0xF7]);
+    }
     #[test]
     fn the_builds_add_up() {
         assert_eq!(BUILT.iter().map(|b| b.bytes.0).sum::<u32>(), SOUNDS.0);
