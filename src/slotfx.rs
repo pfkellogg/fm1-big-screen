@@ -72,6 +72,11 @@ struct Zone { off: usize, n: usize, rate: f32, root: i16, ring: Option<(usize, u
 /// A slot read and understood: its bytes, and its recordings as sound.
 pub struct Slot { pub raw: Vec<u8>, zones: Vec<Zone>, pub pcm: Vec<Vec<f32>> }
 
+impl Zone {
+    /// Where it repeats, with these effects: a music style plays once.
+    fn ring(&self, fx: &Fx) -> Option<(usize, usize)> { if fx.beat > 0 { None } else { self.ring } }
+}
+
 impl Slot {
     pub fn read(raw: Vec<u8>) -> Option<Slot> {
         if raw.len() < DATA || &raw[..4] != b"FSMP" || raw[4] != 1 { return None }
@@ -116,15 +121,16 @@ impl Slot {
         for (at, long, key) in T {
             let Some(i) = self.zones.iter().position(|z| (z.keys.0..=z.keys.1).contains(&key)) else { continue };
             let z = &self.zones[i];
-            let x = done[i].get_or_insert_with(|| fx.map_or_else(|| self.pcm[i].clone(), |f| f.apply_ring(&self.pcm[i], z.rate, z.ring)));
+            let x = done[i].get_or_insert_with(|| fx.map_or_else(|| self.pcm[i].clone(), |f| f.apply_ring(&self.pcm[i], z.rate, z.ring(f))));
+            let ring = fx.map_or(z.ring, |f| z.ring(f));
             let up = key as f32 - z.root as f32 / 16.0 + fx.map_or(0, |f| f.v[PITCH]) as f32;
             let step = z.rate / sr * 2f32.powf(up / 12.0);
             let (mut p, from, off) = (0f32, (at * sr) as usize, (long * sr) as usize);
             for k in 0..off + (sr * 0.12) as usize {
-                if let Some((a, b)) = z.ring { while p > b as f32 { p -= (b - a + 1) as f32 } }
+                if let Some((a, b)) = ring { while p > b as f32 { p -= (b - a + 1) as f32 } }
                 let j = p as usize;
                 if j + 1 >= x.len() || from + k >= out.len() { break }
-                let next = match z.ring { Some((a, b)) if j == b => x[a], _ => x[j + 1] };
+                let next = match ring { Some((a, b)) if j == b => x[a], _ => x[j + 1] };
                 let env = if k < off { 1.0 } else { 1.0 - (k - off) as f32 / (sr * 0.12) };
                 out[from + k] += (x[j] + (next - x[j]) * (p - j as f32)) * env;
                 p += step;
@@ -140,9 +146,10 @@ impl Slot {
     pub fn with(&self, fx: &Fx) -> Vec<u8> {
         let mut raw = self.raw.clone();
         for (i, z) in self.zones.iter().enumerate() {
-            let (b, at) = encode_at(&fx.apply_ring(&self.pcm[i], z.rate, z.ring), z.ring.map_or(0, |r| r.0));
+            let (b, at) = encode_at(&fx.apply_ring(&self.pcm[i], z.rate, z.ring(fx)), z.ring(fx).map_or(0, |r| r.0));
             raw[DATA + z.off..DATA + z.off + b.len()].copy_from_slice(&b);
-            if z.ring.is_some() {
+            if fx.beat > 0 { raw[ZONES + i * ZLEN + 27] = 0 }
+            if z.ring(fx).is_some() {
                 raw[ZONES + i * ZLEN + 22..ZONES + i * ZLEN + 24].copy_from_slice(&at.0.to_le_bytes());
                 raw[ZONES + i * ZLEN + 24] = at.1;
             }
@@ -178,20 +185,73 @@ pub const KNOBS: [(&str, i32, i32, i32, &str); 9] = [
     ("PITCH", -12, 12, 0, "Higher or lower, in piano keys: higher is also faster"),
     ("LENGTH", 30, 100, 100, "How much of each song is kept. Shorter leaves room for the echo and the hall to ring"),
 ];
-pub const READY: [(&str, Fx); 7] = [
-    ("Canyon", Fx { v: [55, 260, 25, 0, 0, 10, 0, 0, 55], back: false, taj: false, rack: 0, set: 0 }),
-    ("Cathedral", Fx { v: [0, 220, 75, 0, 0, 15, 0, 0, 60], back: false, taj: false, rack: 0, set: 0 }),
-    ("Taj Mahal", Fx { v: [0, 220, 85, 0, 0, 0, 0, 0, 45], back: false, taj: true, rack: 0, set: 0 }),
-    ("Under water", Fx { v: [15, 300, 35, 70, 0, 72, 0, -3, 85], back: false, taj: false, rack: 0, set: 0 }),
-    ("Old radio", Fx { v: [0, 220, 0, 0, 45, 25, 60, 0, 100], back: false, taj: false, rack: 0, set: 0 }),
-    ("Giant bird", Fx { v: [20, 340, 45, 0, 10, 20, 0, -12, 80], back: false, taj: false, rack: 0, set: 0 }),
-    ("Backwards", Fx { v: [0, 220, 35, 0, 0, 0, 0, 0, 85], back: true, taj: false, rack: 0, set: 0 }),
+/// Where the music styles start in READY.
+pub const MUSIC: usize = 9;
+pub const READY: [(&str, Fx); 26] = [
+    ("Canyon", Fx { v: [55, 260, 25, 0, 0, 10, 0, 0, 55], back: false, taj: false, rack: 0, set: 0, beat: 0 }),
+    ("Cathedral", Fx { v: [0, 220, 75, 0, 0, 15, 0, 0, 60], back: false, taj: false, rack: 0, set: 0, beat: 0 }),
+    ("Taj Mahal", Fx { v: [0, 220, 85, 0, 0, 0, 0, 0, 45], back: false, taj: true, rack: 0, set: 0, beat: 0 }),
+    ("Arena", Fx { v: [38, 390, 60, 0, 0, 14, 0, 0, 55], back: false, taj: false, rack: 0, set: 0, beat: 0 }),
+    ("Small club", Fx { v: [16, 85, 30, 0, 4, 14, 0, 0, 90], back: false, taj: false, rack: 0, set: 0, beat: 0 }),
+    // a field with half a million people: the towers far away answer late, the amplifiers are a little too loud
+    ("Woodstock", Fx { v: [45, 480, 32, 14, 16, 10, 12, 0, 60], back: false, taj: false, rack: 0, set: 0, beat: 0 }),
+    ("Under water", Fx { v: [15, 300, 35, 70, 0, 72, 0, -3, 85], back: false, taj: false, rack: 0, set: 0, beat: 0 }),
+    ("Old radio", Fx { v: [0, 220, 0, 0, 45, 25, 60, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 0 }),
+    ("Backwards", Fx { v: [0, 220, 35, 0, 0, 0, 0, 0, 85], back: true, taj: false, rack: 0, set: 0, beat: 0 }),
+    // the music styles: the sound played in the style's own rhythm (BEATS), from one key
+    ("Reggae", Fx { v: [65, 500, 12, 0, 0, 15, 25, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 13 }),
+    ("Reggaeton", Fx { v: [0, 220, 6, 0, 0, 8, 0, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 6 }),
+    ("Salsa", Fx { v: [0, 220, 10, 0, 0, 0, 10, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 0 }),
+    ("Tango", Fx { v: [0, 220, 25, 0, 0, 10, 0, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 1 }),
+    ("Bolero", Fx { v: [0, 220, 18, 0, 0, 0, 0, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 15 }),
+    ("Waltz", Fx { v: [0, 220, 22, 0, 0, 0, 0, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 5 }),
+    ("Disco", Fx { v: [0, 220, 8, 30, 0, 0, 10, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 3 }),
+    ("Rap", Fx { v: [0, 220, 0, 0, 8, 12, 0, -3, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 2 }),
+    ("R&B", Fx { v: [0, 220, 14, 28, 0, 15, 0, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 10 }),
+    ("Soul", Fx { v: [0, 220, 10, 40, 6, 8, 0, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 16 }),
+    ("Jazz", Fx { v: [0, 220, 18, 0, 0, 10, 0, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 11 }),
+    ("Country", Fx { v: [25, 110, 0, 0, 0, 0, 12, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 4 }),
+    ("Honky-tonk", Fx { v: [0, 220, 8, 60, 0, 0, 18, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 12 }),
+    ("Rockabilly", Fx { v: [40, 120, 0, 0, 0, 0, 10, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 8 }),
+    ("Heavy metal", Fx { v: [0, 220, 10, 0, 50, 25, 12, -5, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 7 }),
+    ("Chamber music", Fx { v: [0, 220, 35, 12, 0, 8, 0, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 9 }),
+    ("Opera", Fx { v: [0, 220, 65, 35, 0, 5, 0, 0, 100], back: false, taj: false, rack: 0, set: 0, beat: 1 << 14 }),
+];
+
+/// A style's rhythm: seconds a step, how long each hit sounds, and its hits (step, loudness, semitones up).
+pub struct Beat { step: f32, chop: f32, /** each hit rings on over the next one (else the next stops it) */ ring: bool, hits: &'static [(u8, f32, i8)] }
+/// Salsa: the son clave, three and two. Tango: the habanera, short and strong. Rap: a stutter, then chops off the beat.
+/// Disco: octaves bouncing in eighths. Country: boom-chicka, the bass going root and fifth. Waltz: three-four, one low and two high.
+/// R&B: laid back, warm sevenths ringing. Jazz: a line that swings, with its blue note. Honky-tonk: a saloon piano, a
+/// little out of tune (its CHORUS), the left hand striding. Reggae: a chop, and a dub echo off the beat (three sixteenths
+/// at 90 BPM). Opera: a voice climbing to its high note. Bolero: the Spanish drum, louder and louder. Soul: a gospel answer.
+/// Rockabilly: a walking bass that swings. Chamber music: broken notes ringing over each other.
+/// Reggaeton: the dembow, boom-ch-boom-chick. Heavy metal: a power chord, then its low string galloping.
+pub const BEATS: [Beat; 17] = [
+    Beat { step: 0.105, chop: 0.24, ring: false, hits: &[(0, 1.0, 0), (3, 0.9, 12), (6, 1.0, 0), (10, 0.9, 12), (12, 1.0, 0)] },
+    Beat { step: 0.13, chop: 0.16, ring: false, hits: &[(0, 1.0, 0), (3, 0.7, 7), (4, 0.85, 0), (6, 0.85, 7), (8, 1.0, 0), (11, 0.7, 7), (12, 0.9, 0)] },
+    Beat { step: 0.085, chop: 0.2, ring: false, hits: &[(0, 1.0, 0), (1, 0.7, 0), (2, 0.85, 0), (6, 1.0, 0), (9, 0.75, 0), (10, 0.9, 0), (14, 1.0, -5), (17, 0.85, 0)] },
+    Beat { step: 0.25, chop: 0.21, ring: false, hits: &[(0, 1.0, 0), (1, 0.75, 12), (2, 1.0, 0), (3, 0.75, 12), (4, 1.0, 0), (5, 0.75, 12), (6, 1.0, 0), (7, 0.75, 12)] },
+    Beat { step: 0.11, chop: 0.17, ring: false, hits: &[(0, 1.0, 0), (2, 0.6, 12), (3, 0.45, 12), (4, 1.0, -5), (6, 0.6, 12), (7, 0.45, 12), (8, 1.0, 0), (10, 0.6, 12), (11, 0.45, 12), (12, 1.0, -5), (14, 0.6, 12), (15, 0.45, 12)] },
+    Beat { step: 0.28, chop: 0.26, ring: false, hits: &[(0, 1.0, 0), (1, 0.6, 12), (2, 0.55, 12), (3, 1.0, -5), (4, 0.6, 12), (5, 0.55, 12)] },
+    Beat { step: 0.115, chop: 0.17, ring: false, hits: &[(0, 1.0, 0), (3, 0.75, 12), (4, 1.0, 0), (6, 0.8, 12), (8, 1.0, -5), (11, 0.75, 12), (12, 1.0, -5), (14, 0.8, 12)] },
+    Beat { step: 0.1, chop: 0.36, ring: false, hits: &[(0, 0.8, 0), (0, 0.7, 7), (4, 0.9, 0), (6, 0.7, 0), (7, 0.7, 0), (8, 0.9, 0), (10, 0.7, 0), (11, 0.7, 0), (12, 0.8, 3), (12, 0.7, 10)] },
+    Beat { step: 0.11, chop: 0.2, ring: false, hits: &[(0, 1.0, 0), (2, 0.5, 12), (3, 0.95, 4), (5, 0.5, 12), (6, 1.0, 7), (8, 0.5, 12), (9, 0.95, 9), (11, 0.5, 12), (12, 1.0, 7), (14, 0.5, 12)] },
+    Beat { step: 0.19, chop: 0.62, ring: true, hits: &[(0, 0.8, 0), (1, 0.55, 7), (2, 0.6, 12), (3, 0.5, 19), (4, 0.6, 12), (5, 0.55, 7), (6, 0.7, 0)] },
+    Beat { step: 0.135, chop: 0.5, ring: true, hits: &[(0, 0.9, 0), (3, 0.55, 7), (4, 0.6, 10), (7, 0.6, 12), (8, 0.8, 0), (10, 0.55, 10)] },
+    Beat { step: 0.105, chop: 0.26, ring: false, hits: &[(0, 1.0, 0), (2, 0.6, 3), (3, 0.9, 5), (5, 0.6, 6), (6, 1.0, 7), (8, 0.6, 10), (9, 0.95, 12), (11, 0.6, 10), (12, 1.0, 7), (14, 0.6, 3)] },
+    Beat { step: 0.115, chop: 0.2, ring: false, hits: &[(0, 1.0, 0), (2, 0.55, 12), (2, 0.5, 16), (4, 1.0, -5), (6, 0.55, 12), (6, 0.5, 16), (7, 0.45, 19), (8, 1.0, 0), (10, 0.55, 12), (10, 0.5, 16), (12, 1.0, -5), (14, 0.55, 12)] },
+    Beat { step: 0.333, chop: 0.2, ring: false, hits: &[(0, 1.0, 0), (0, 0.6, 7), (2, 1.0, 0), (2, 0.6, 7)] },
+    Beat { step: 0.2, chop: 1.1, ring: true, hits: &[(0, 0.6, 0), (2, 0.6, 7), (4, 0.95, 12)] },
+    Beat { step: 0.1, chop: 0.14, ring: false, hits: &[(0, 0.5, 0), (3, 0.4, 0), (4, 0.4, 0), (5, 0.4, 0), (6, 0.65, 0), (9, 0.55, 0), (10, 0.6, 0), (11, 0.65, 0), (12, 0.95, 0), (15, 1.0, 0)] },
+    Beat { step: 0.135, chop: 0.34, ring: false, hits: &[(0, 1.0, 0), (2, 0.75, 4), (3, 0.9, 7), (5, 0.75, 9), (6, 1.0, 12), (9, 0.8, 9), (10, 0.95, 7)] },
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Fx { pub v: [i32; 9], pub back: bool, /** ROOM is the Taj Mahal's dome (taj.rs), not the hall */ pub taj: bool,
-    /** the Studio Effects and guitars picked (rack.rs, a bit each), and where their sliders stand */ pub rack: u32, pub set: u32 }
-impl Default for Fx { fn default() -> Self { Fx { v: KNOBS.map(|k| k.3), back: false, taj: false, rack: 0, set: 0 } } }
+    /** the Studio Effects and guitars picked (rack.rs, a bit each), and where their sliders stand */ pub rack: u32, pub set: u32,
+    /** the music styles picked (BEATS, a bit each) */ pub beat: u32 }
+impl Default for Fx { fn default() -> Self { Fx { v: KNOBS.map(|k| k.3), back: false, taj: false, rack: 0, set: 0, beat: 0 } } }
 
 impl Fx {
     /// Nothing turned that can be heard (ECHO TIME alone does nothing).
@@ -214,6 +274,7 @@ impl Fx {
         }
         self.back |= o.back;
         self.taj |= o.taj;
+        self.beat |= o.beat;
     }
 
     /// The recording with the effects, the same length: what rings past its end fades out there.
@@ -221,13 +282,14 @@ impl Fx {
     /// The same for a recording that repeats while its key is held: it's never shortened (its end is the repeat), and
     /// the repeat's end flows into its start, so no key held clicks.
     pub fn apply_ring(&self, x: &[f32], sr: f32, ring: Option<(usize, usize)>) -> Vec<f32> {
-        if self.v.iter().enumerate().all(|(i, v)| i == TIME || i == PITCH || *v == KNOBS[i].3) && !self.back && self.rack == 0 { return x.to_vec() }
+        if self.v.iter().enumerate().all(|(i, v)| i == TIME || i == PITCH || *v == KNOBS[i].3) && !self.back && self.rack == 0 && self.beat == 0 { return x.to_vec() }
         let n = x.len();
         let k = |i: usize| self.v[i] as f32 / 100.0;
         let peak = |y: &[f32]| y.iter().fold(0f32, |m, v| m.max(v.abs()));
         let was = peak(x).max(1e-6);
         let mut y = x.to_vec();
         if self.back { y.reverse() }
+        if self.beat > 0 { y = self.dance(&y, sr) }
         let keep = if ring.is_some() { n } else { (n as f32 * k(LENGTH)) as usize };
         if keep < n {
             let f = (sr * 0.05) as usize;
@@ -278,6 +340,27 @@ impl Fx {
             return y;
         }
         for (i, v) in y.iter_mut().enumerate() { *v *= g * ((n - 1 - i) as f32 / f as f32).min(1.0) }
+        y
+    }
+}
+
+impl Fx {
+    /// The sound played in each picked style's rhythm: every hit starts it again, and stops the hit before.
+    fn dance(&self, x: &[f32], sr: f32) -> Vec<f32> {
+        let mut y = vec![0f32; x.len()];
+        for b in BEATS.iter().enumerate().filter(|(k, _)| self.beat >> k & 1 == 1).map(|(_, b)| b) {
+            for (h, (step, loud, up)) in b.hits.iter().enumerate() {
+                let a = (*step as f32 * b.step * sr) as usize;
+                let room = if b.ring { f32::MAX } else { b.hits[h..].iter().find(|n| n.0 > *step).map_or(f32::MAX, |n| (n.0 - step) as f32 * b.step) };
+                let (len, rate, f) = ((b.chop.min(room) * sr) as usize, 2f32.powf(*up as f32 / 12.0), sr * 0.015);
+                for i in 0..len {
+                    let (p, o) = (i as f32 * rate, a + i);
+                    let j = p as usize;
+                    if o >= y.len() || j + 1 >= x.len() { break }
+                    y[o] += loud * (x[j] + (x[j + 1] - x[j]) * (p - j as f32)) * ((len - i) as f32 / f).min(1.0) * (i as f32 / (sr * 0.002)).min(1.0);
+                }
+            }
+        }
         y
     }
 }
@@ -590,7 +673,7 @@ pub struct Bench {
     /// A slot that was empty, opened again with our sound in it: a new save keeps that sound as the original.
     was: Option<Slot>,
     /// the "Try one" buttons that are on (a bit each), and whose faders are shown (0: nobody's)
-    pub ready: u8,
+    pub ready: u32,
     pub look: u8,
     /// another sound put here in place of the original (fit.rs), as it was made to fit; and the one in the FM-1's slot
     pub other: Option<Slot>,
@@ -632,6 +715,8 @@ impl Bench {
     /// A "Try one" button on or off: on, it goes on top of what's there; off, the knobs are made again from those still on.
     pub fn try_one(&mut self, i: usize) {
         self.ready ^= 1 << i;
+        // (its rhythm needs a second and a half: fewer keys, each longer, played once)
+        if i >= MUSIC && self.ready >> i & 1 == 1 && self.made.as_ref().is_some_and(|m| m.holds) { self.want.holds = Some(false); self.fit() }
         if self.ready >> i & 1 == 1 { self.fx.add(&READY[i].1); return }
         let (rack, set) = (self.fx.rack, self.fx.set);
         self.fx = Fx { rack, set, ..Fx::default() };
@@ -702,7 +787,7 @@ impl Bench {
                 (o.tune((!self.plain).then_some(&self.fx)), 22_050.0)
             } else {
                 let z = self.song;
-                let x = if self.plain { o.pcm[z].clone() } else { self.fx.apply_ring(&o.pcm[z], o.rate(z), o.zones[z].ring) };
+                let x = if self.plain { o.pcm[z].clone() } else { self.fx.apply_ring(&o.pcm[z], o.rate(z), o.zones[z].ring(&self.fx)) };
                 (o.held(z, x), o.rate(z) * if self.plain { 1.0 } else { 2f32.powf(self.fx.v[PITCH] as f32 / 12.0) })
             };
             if let Some(p) = &self.player { p.swap(x.clone(), r) }
@@ -1021,6 +1106,26 @@ mod tests {
     }
 
     #[test]
+    fn the_styles_keep_their_rhythm() {
+        let sr = 16_000.0;
+        let x: Vec<f32> = (0..27_000).map(|t| (t as f32 * 0.17).sin() * 0.6 * (-(t as f32) / 9000.0).exp()).collect();
+        for (k, b) in BEATS.iter().enumerate() {
+            let fx = Fx { beat: 1 << k, ..Fx::default() };
+            let y = fx.apply(&x, sr);
+            assert_eq!(y.len(), x.len());
+            assert!(!fx.none() && y.iter().all(|v| v.abs() <= 0.62), "{k}");
+            let loud = |t: f32| { let a = (t * sr) as usize; y[a.min(y.len() - 1)..(a + 480).min(y.len())].iter().fold(0f32, |m, v| m.max(v.abs())) };
+            for (step, ..) in b.hits { let t = *step as f32 * b.step; if t < 1.55 { assert!(loud(t + 0.005) > 0.1, "style {k}, step {step}: {}", loud(t + 0.005)) } }
+        }
+        // a waltz: three beats a bar, the first the lowest
+        assert_eq!(BEATS[5].hits.len() % 3, 0);
+        assert!(BEATS[5].hits.chunks(3).all(|b| b[0].2 < b[1].2 && b[0].1 > b[1].1));
+        // clicked off again: nothing left of it
+        let mut b = Bench::default();
+        for i in 0..READY.len() { b.try_one(i); assert!(!b.fx.none(), "{}", READY[i].0); b.try_one(i); assert!(b.fx.none(), "{}", READY[i].0) }
+    }
+
+    #[test]
     fn every_effect_is_heard_fits_and_never_clips() {
         let s = Slot::read(slot()).unwrap();
         assert_eq!(Fx::default().apply(&s.pcm[0], 16000.0), s.pcm[0]);
@@ -1051,11 +1156,11 @@ mod tests {
     #[test]
     fn the_ready_ones_add_up_and_come_off() {
         let mut f = Bench::default();
-        f.pick(11); f.try_one(2); f.try_one(5); f.try_one(6);
-        assert!(f.fx.taj && f.fx.back && f.fx.v[PITCH] == -12 && f.fx.v[ROOM] == 85 && f.fx.v[ECHO] == 20 && f.fx.v[LENGTH] == 45);
-        f.try_one(2); f.try_one(6);
-        assert_eq!(f.fx, Fx { rack: f.fx.rack, set: f.fx.set, ..READY[5].1 });
-        f.try_one(5); f.pick(11);
+        f.pick(11); f.try_one(2); f.try_one(6); f.try_one(8);
+        assert!(f.fx.taj && f.fx.back && f.fx.v[PITCH] == -3 && f.fx.v[ROOM] == 85 && f.fx.v[ECHO] == 15 && f.fx.v[LENGTH] == 45);
+        f.try_one(2); f.try_one(8);
+        assert_eq!(f.fx, Fx { rack: f.fx.rack, set: f.fx.set, ..READY[6].1 });
+        f.try_one(6); f.pick(11);
         assert!(f.fx.none());
     }
 

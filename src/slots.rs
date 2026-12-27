@@ -328,13 +328,13 @@ const USR_LEN: u32 = 0x14000;
 
 /// The FM-1's whole 1 MB, to scale: all dark but the four USR slots. `part`: the slot being saved, and how far;
 /// `from`: where each slot's button is (its sound flies from there); `lit`: just saved, and how long ago (0..1).
-fn memory_map(ui: &mut egui::Ui, user: &[(u8, String, u8)], part: Option<(u8, f32)>, from: &[Pos2], lit: Option<(u8, f32)>) -> Rect {
-    ui.horizontal_wrapped(|ui| {
+fn memory_map(ui: &mut egui::Ui, user: &[(u8, String, u8)], part: Option<(u8, f32)>, from: &[Pos2], lit: Option<(u8, f32)>, small: bool) -> Rect {
+    if !small { ui.horizontal_wrapped(|ui| {
         ui.label(RichText::new("The FM-1's memory: 1 MB.").size(18.0).strong().color(ink()));
         ui.label(RichText::new("Pink is yours.").size(18.0).strong().color(pick((0xc4, 0x0a, 0x64), (0xff, 0x6a, 0xb4))));
         ui.label(RichText::new("Dark is SLOOP and your projects.").size(18.0).color(grey()));
-    });
-    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 8.0, 74.0), Sense::hover());
+    }); }
+    let (r, _) = ui.allocate_exact_size(vec2(ui.available_width() - 8.0, if small { 56.0 } else { 74.0 }), Sense::hover());
     let p = ui.painter();
     let x = |a: u32| r.left() + r.width() * a as f32 / 0x100000 as f32;
     p.rect_filled(r, 8.0, Color32::from_rgb(10, 11, 14));
@@ -923,7 +923,7 @@ impl crate::App {
             }
             let lit = self.slots.just_in.map(|(n, t)| (n, t.elapsed().as_secs_f32() / 3.0)).filter(|l| l.1 < 1.0);
             let listed = if user.is_empty() { &self.slots.seen[..] } else { user };
-            let r = memory_map(ui, listed, part, &from, lit);
+            let r = memory_map(ui, listed, part, &from, lit, self.slots.bench.slot.is_some());
             if began { ui.scroll_to_rect(r.expand2(vec2(0.0, 200.0)), None) }        // (Save is further down: come and see)
         }
         ui.add_space(8.0);
@@ -1038,21 +1038,26 @@ impl crate::App {
         }
         ui.add_space(12.0);
         let was = self.slots.bench.fx;
-        ui.horizontal_wrapped(|ui| {
-            ui.label(RichText::new("Try any, together too").size(15.0).color(grey()));
-            for (i, (n, _)) in READY.iter().enumerate() {
-                let on = self.slots.bench.ready >> i & 1 == 1;
-                let b = egui::Button::new(RichText::new(*n).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
-                if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.try_one(i) }
-            }
-            if ui.add_enabled(was != Fx::default(), egui::Button::new(RichText::new("No effects").size(15.0)).min_size(vec2(0.0, 34.0)).corner_radius(9.0)).clicked() { self.slots.bench.clear() }
-        });
+        for (t, tip, part) in [("Try any, together too", "As many together as you like", 0..crate::slotfx::MUSIC), ("Music", "The sound plays in the style's own rhythm, from one key", crate::slotfx::MUSIC..READY.len())] {
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(t).size(15.0).color(grey())).on_hover_text(tip);
+                if part.start > 0 { ui.spacing_mut().item_spacing.x = 5.0 }        // (seventeen on one line)
+                for i in part.clone() {
+                    let on = self.slots.bench.ready >> i & 1 == 1;
+                    let b = egui::Button::new(RichText::new(READY[i].0).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
+                    if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.try_one(i) }
+                }
+                if part.start == 0 && ui.add_enabled(was != Fx::default(), egui::Button::new(RichText::new("No effects").size(15.0)).min_size(vec2(0.0, 34.0)).corner_radius(9.0)).clicked() { self.slots.bench.clear() }
+            });
+            if part.start == 0 { ui.add_space(6.0) }
+        }
         use crate::rack;
         for (t, from, to) in [("Studio Effects", 1, rack::STUDIO.len() as u8), ("Guitars", rack::STUDIO.len() as u8 + 1, rack::LAST)] {
             ui.add_space(6.0);
             ui.horizontal_wrapped(|ui| {
                 ui.label(RichText::new(tr(t)).size(15.0).color(grey()));
                 for k in from..=to {
+                    if rack::name(k) == "George" { continue }          // (taken out, 2026-12-27; the others keep their numbers)
                     let on = rack::on(was.rack, k);
                     let b = egui::Button::new(RichText::new(rack::name(k)).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
                     if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.pick(k) }
@@ -1155,7 +1160,9 @@ impl crate::App {
                         // (what nearly everyone wants first)
                         if crate::birds::dir().is_some_and(|d| d.join("01.wav").is_file()) && ui.add(big("Eight birds, a key each")).clicked() { ui.close_menu(); go = Some(Some(Source::Birds)) }
                         let sounds = crate::mellotron::installed();
-                        if sounds.iter().any(|s| s == "piano") && ui.add(big(&crate::mellotron::label_of("piano"))).clicked() { ui.close_menu(); go = Some(Some(Source::Sound("piano".into()))) }
+                        for id in ["piano", "sitar"] {
+                            if sounds.iter().any(|s| s == id) && ui.add(big(&crate::mellotron::label_of(id))).clicked() { ui.close_menu(); go = Some(Some(Source::Sound(id.into()))) }
+                        }
                         ui.spacing_mut().item_spacing.y = 2.0;
                         let rich = crate::rich::downloaded();
                         let mut gm = |ui: &mut egui::Ui, l: &str, p: std::ops::Range<usize>, go: &mut Option<Option<Source>>| {
@@ -1165,7 +1172,7 @@ impl crate::App {
                         };
                         ui.add_space(6.0);
                         ui.label(RichText::new("Big Screen's sounds").size(14.0).color(grey()));
-                        for id in sounds.into_iter().filter(|s| s != "piano") {
+                        for id in sounds.into_iter().filter(|s| s != "piano" && s != "sitar") {
                             if ui.add(big(&crate::mellotron::label_of(&id))).clicked() { ui.close_menu(); go = Some(Some(Source::Sound(id))) }
                         }
                         if crate::birds::dir().is_some_and(|d| d.join("01.wav").is_file()) {

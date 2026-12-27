@@ -51,7 +51,7 @@ pub static SLIDERS: [[AtomicU32; 5]; KINDS] = [s5(DEFAULTS[0]), s5(DEFAULTS[1]),
     s5(DEFAULTS[4]), s5(DEFAULTS[5]), s5(DEFAULTS[6]), s5(DEFAULTS[7]), s5(DEFAULTS[8]), s5(DEFAULTS[9]), s5(DEFAULTS[10]), s5(DEFAULTS[11]), s5(DEFAULTS[12]), s5(DEFAULTS[13])];
 /// Each guitar's output trimmed (dB) so all come out about as loud on a real FM-1 lead line (Segovia a little under: its plucks peak high).
 const TRIM_DB: [f32; KINDS] = [-3.1, -2.8, -5.4, 10.4, -0.4, -3.7, 5.1, 2.9, 2.6, -0.3, -4.4, 20.8, -0.7, -4.0];
-pub const NAMES: [&str; KINDS] = ["Jimmy", "Carlos", "Jeff", "George", "Keith", "Page", "Edge", "Buddy", "Chuck", "Eric", "Stevie", "Segovia", "B.B.", "Pete"];
+pub const NAMES: [&str; KINDS] = ["Jimmy", "Carlos", "Jeff", "George", "Keith", "Page", "Edge", "Buddy", "Chuck", "Eric", "Stevie Ray", "Segovia", "B.B.", "Pete"];
 
 fn pc(kind: usize, i: usize) -> f32 { SLIDERS[kind][i].load(Ordering::Relaxed).min(100) as f32 / 100.0 }
 fn level(kind: usize) -> f32 { SLIDERS[kind][4].load(Ordering::Relaxed).min(150) as f32 / 100.0 }
