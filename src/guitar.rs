@@ -562,9 +562,9 @@ impl Guitar {
 
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    static TURN: Mutex<()> = Mutex::new(());
+    pub(crate) static TURN: Mutex<()> = Mutex::new(());
     pub(super) fn turn() -> std::sync::MutexGuard<'static, ()> { TURN.lock().unwrap_or_else(|e| e.into_inner()) }
 
     fn run(kind: usize, hz: f32, amp: f32, secs: f32) -> Vec<(f32, f32)> {

@@ -331,11 +331,11 @@ impl Shimmer {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     const RATE: f32 = 48000.0;
     /// The sliders are shared: one test at a time touches them.
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub(crate) static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     fn run(e: &mut Engine, input: impl Fn(usize) -> f32, n: usize) -> Vec<(f32, f32)> {
         (0..n).map(|i| e.next(input(i))).collect()

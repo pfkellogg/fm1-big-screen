@@ -250,9 +250,9 @@ impl TapeEcho {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    static TURN: Mutex<()> = Mutex::new(());
+    pub(crate) static TURN: Mutex<()> = Mutex::new(());
 
     fn set(speed: u32, swell: u32, wear: u32, heads: [bool; 3]) {
         SPEED.store(speed, Ordering::Relaxed);

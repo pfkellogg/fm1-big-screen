@@ -56,6 +56,22 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.20: the Slot editor, for SLOOP
+
+A **slot** is one of SLOOP's four places for your own recordings (USR1 to USR4). The **Slots** button, under the bug, opens
+the editor. It needs [SLOOP](https://github.com/isod89/sloop-fm1) on the FM-1 and the USB cable.
+
+- **Hear it live, save it where it lives.** Pick a slot, press play, and try effects on it: Canyon, Cathedral, Taj Mahal,
+  all the Studio Effects and the 14 guitars, in any combination, plus nine knobs. You hear them from the computer. **Save**
+  writes the sound into the slot, then reads it back to check it. **Undo** puts the original back: the app keeps a copy.
+- **Put another sound in a slot.** One of the app's sounds, a Rich instrument, a bird or a file of yours, made to fit by itself.
+  You choose how many keys are recorded, and quality or length.
+- **Record the FM-1.** All its tracks together become one sound on one key, with effects if you like.
+- **Taj Mahal** is a live effect too, beside Shimmer.
+- Under the bug: **Slots info** (what's in each slot, with play and pause) and **How the FM-1 works**.
+- Good to know: saving replaces what's in that slot, so make a backup of the FM-1 first. USR4 can't be edited yet. Saving
+  was tested on a Mac with a real FM-1, in USR1; not yet with an FM-1 on Windows or Linux.
+
 ### New in 1.4.13: Abbey and Wright, a slider for the FM-1's own sound, new-look sliders
 
 - **Studio is now Abbey, and Floyd is now Wright** (after Richard Wright). Same sounds, new names, in every language.

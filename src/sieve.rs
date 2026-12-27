@@ -274,10 +274,10 @@ impl Sieve {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::f32::consts::TAU;
-    static TURN: Mutex<()> = Mutex::new(());
+    pub(crate) static TURN: Mutex<()> = Mutex::new(());
 
     fn reset() {
         for (a, x) in sliders().iter().zip(DEFAULTS) {

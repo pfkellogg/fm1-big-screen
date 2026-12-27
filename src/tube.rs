@@ -237,9 +237,9 @@ impl Tube {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    static TURN: Mutex<()> = Mutex::new(());
+    pub(crate) static TURN: Mutex<()> = Mutex::new(());
 
     fn set(v: [u32; 4]) {
         for (a, x) in [&INPUT, &RECOVERY, &WARMTH, &MIX].iter().zip(v) {

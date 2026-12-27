@@ -127,8 +127,16 @@ pub fn run_all(mask: u32, x: &[f32], sr: f32) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// The effects' own tests move the same sliders: one at a time, and every slider back where it starts.
+    fn alone() -> [std::sync::MutexGuard<'static, ()>; 8] {
+        let g = [&leslie::tests::TURN, &sieve::tests::TURN, &tube::tests::TURN, &tapeecho::tests::TURN, &shimmer::tests::ONE, &studio::tests::TURN, &melancholy::tests::TURN, &guitar::tests::TURN].map(|m| m.lock().unwrap_or_else(|e| e.into_inner()));
+        for k in 1..=LAST { reset(k) }
+        g
+    }
+
     #[test]
     fn every_one_changes_the_sound_and_none_breaks_it() {
+        let _g = alone();
         let sr = 22050.0;
         let x: Vec<f32> = (0..28000).map(|i| { let t = i as f32 / sr; (t * 2.0 * std::f32::consts::TAU).sin().abs() * 0.4 * (t * 1500.0 * std::f32::consts::TAU).sin() }).collect();
         for k in 1..=LAST {
@@ -145,6 +153,7 @@ mod tests {
 
     #[test]
     fn any_combination_is_heard_and_stays_whole() {
+        let _g = alone();
         let sr = 22050.0;
         let x: Vec<f32> = (0..28000).map(|i| { let t = i as f32 / sr; (t * 2.0 * std::f32::consts::TAU).sin().abs() * 0.4 * (t * 1500.0 * std::f32::consts::TAU).sin()
             + 0.02 * ((i as u32).wrapping_mul(2_654_435_761).wrapping_mul(i as u32 ^ 0x5bd1) as f32 / u32::MAX as f32 - 0.5) }).collect();   // (a little hiss: Sieve's work)

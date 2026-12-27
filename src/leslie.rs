@@ -313,10 +313,10 @@ impl Leslie {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     /// The tests share the Slow / Fast switch: they take turns.
-    static TURN: Mutex<()> = Mutex::new(());
+    pub(crate) static TURN: Mutex<()> = Mutex::new(());
 
     fn tone(c: &mut Cabinet, hz: f32, secs: f32) -> Vec<(f32, f32)> {
         let n = (c.rate * secs) as usize;
