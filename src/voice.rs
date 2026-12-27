@@ -61,7 +61,13 @@ fn decode(bytes: Vec<u8>) -> Option<(Vec<f32>, u32)> {
 /// Says one line in the narrator's voice on this computer's sound; how long it takes, or None (not here: the caller
 /// uses the computer's own voice). The stream returned plays it: keep it until the next line.
 pub fn say(tour: &str, text: &str) -> Option<(cpal::Stream, Duration)> {
-    let (samples, rate) = load(tour, text)?;
+    play(load(tour, text)?)
+}
+
+/// Plays a clip that comes with the app (Ogg Vorbis): its stream (dropped: it stops) and how long it is.
+pub fn clip(ogg: &[u8]) -> Option<(cpal::Stream, Duration)> { play(decode(ogg.to_vec())?) }
+
+fn play((samples, rate): (Vec<f32>, u32)) -> Option<(cpal::Stream, Duration)> {
     let out = crate::mellotron::output()?;
     let cfg = out.default_output_config().ok()?;
     let (orate, och) = (cfg.sample_rate().0 as f32, cfg.channels() as usize);

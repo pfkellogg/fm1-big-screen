@@ -12,16 +12,16 @@ static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 pub(crate) fn dark() -> bool { DARK.load(std::sync::atomic::Ordering::Relaxed) }
 pub fn is_dark() -> bool { dark() }
 pub fn set_dark(on: bool) { DARK.store(on, std::sync::atomic::Ordering::Relaxed) }
-fn pick(light: (u8, u8, u8), dk: (u8, u8, u8)) -> Color32 { let (r, g, b) = if dark() { dk } else { light }; Color32::from_rgb(r, g, b) }
-fn ink() -> Color32 { pick((22, 24, 28), (236, 238, 242)) }
+pub(crate) fn pick(light: (u8, u8, u8), dk: (u8, u8, u8)) -> Color32 { let (r, g, b) = if dark() { dk } else { light }; Color32::from_rgb(r, g, b) }
+pub(crate) fn ink() -> Color32 { pick((22, 24, 28), (236, 238, 242)) }
 fn paper() -> Color32 { pick((255, 255, 255), (0x16, 0x17, 0x1b)) }   // dark: the Big Screen's panels
-fn amber() -> Color32 { pick((150, 82, 0), (0xf5, 0xd7, 0x6e)) }      // highlights (yellow can't be read on white)
-fn grey() -> Color32 { pick((88, 98, 112), (150, 160, 175)) }
-fn line() -> Color32 { pick((214, 218, 224), (0x36, 0x38, 0x3f)) }
-fn hilite() -> Color32 { pick((255, 238, 168), (0x4a, 0x3c, 0x10)) }    // behind what changed / where it stopped
-fn blue() -> Color32 { pick((25, 90, 180), (110, 170, 255)) }
-fn red() -> Color32 { pick((196, 36, 36), (210, 50, 50)) }
-fn green() -> Color32 { pick((18, 122, 58), (30, 140, 70)) }
+pub(crate) fn amber() -> Color32 { pick((150, 82, 0), (0xf5, 0xd7, 0x6e)) }      // highlights (yellow can't be read on white)
+pub(crate) fn grey() -> Color32 { pick((88, 98, 112), (150, 160, 175)) }
+pub(crate) fn line() -> Color32 { pick((214, 218, 224), (0x36, 0x38, 0x3f)) }
+pub(crate) fn hilite() -> Color32 { pick((255, 238, 168), (0x4a, 0x3c, 0x10)) }    // behind what changed / where it stopped
+pub(crate) fn blue() -> Color32 { pick((25, 90, 180), (110, 170, 255)) }
+pub(crate) fn red() -> Color32 { pick((196, 36, 36), (210, 50, 50)) }
+pub(crate) fn green() -> Color32 { pick((18, 122, 58), (30, 140, 70)) }
 
 /// What the "Add a breakpoint" list offers: the firmware's hello first.
 fn choices() -> Vec<(String, What)> {
@@ -277,6 +277,11 @@ impl crate::App {
         egui::TopBottomPanel::top("dbg_top").show_separator_line(false).frame(panel()).show(ctx, |ui| {
             compact(ui);
             ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| self.debug_pages(ui));
+            if self.slots.page != crate::slots::Page::Messages && stop.is_none() {
+                ui.add_space(2.0);
+                return;                       // (the other pages need the room; a stop shows its buttons on any page)
+            }
             ui.horizontal_wrapped(|ui| {
                 match &stop {
                     Some(s) => {
@@ -330,6 +335,11 @@ impl crate::App {
                 .on_hover_text("Protocol analyzer: bytes each way in the last 2 s, the screen pictures that changed nothing (their checksum the same before and after), and how much of the screen changed for the bytes it took");
             ui.add_space(4.0);
         });
+
+        if self.slots.page != crate::slots::Page::Messages {
+            self.slots_page(ctx);
+            return;
+        }
 
         egui::SidePanel::left("dbg_bps").show_separator_line(false).resizable(true).default_width(340.0).frame(panel()).show(ctx, |ui| {
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {   // (the analyzer can be long)
@@ -589,7 +599,7 @@ impl crate::App {
 
 /// This window's own size of type (the app's is big, for reading the FM-1; this window is for detail). Only these
 /// panels: the FM-1's window keeps its big type.
-fn compact(ui: &mut egui::Ui) {
+pub(crate) fn compact(ui: &mut egui::Ui) {
     use egui::{FontFamily, FontId, TextStyle};
     ui.style_mut().text_styles = [
         (TextStyle::Heading, FontId::new(19.0, FontFamily::Proportional)),
@@ -619,7 +629,7 @@ fn compact(ui: &mut egui::Ui) {
 }
 
 /// Each panel: a card on the gutter, with room inside and around it, rounded, with a soft shadow.
-fn panel() -> egui::Frame {
+pub(crate) fn panel() -> egui::Frame {
     egui::Frame::new().fill(paper()).inner_margin(egui::Margin::symmetric(18, 14)).outer_margin(egui::Margin::same(7))
         .corner_radius(10.0).stroke(egui::Stroke::new(1.0_f32, line()))
         .shadow(egui::epaint::Shadow { offset: [0, 2], blur: 10, spread: 0, color: Color32::from_black_alpha(if dark() { 90 } else { 28 }) })

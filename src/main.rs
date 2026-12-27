@@ -54,6 +54,7 @@ mod rich;
 mod scope;
 mod shuttle;
 mod screen;
+mod slots;
 mod shrubpages;
 mod smooth;
 mod sweeten;
@@ -647,6 +648,8 @@ struct App {
     /// The Lookout turned Lights on (an FM-1 and no MIDI keyboard: its keys light up as they're played); off again when a keyboard comes.
     lights_auto: bool,
     knobs: knobs::Knobs,
+    /// The debugger's Slots info and How the FM-1 works pages (slots.rs).
+    slots: slots::Slots,
     /// The MIDI debugger's window (debugui.rs).
     dbg: debugui::DebugUi,
     /// The bug button: the debugger in this window, in place of the Big Screen (debugui.rs), till "Back".
@@ -1111,6 +1114,7 @@ impl App {
             sounds_open: false,
             pair_text: String::new(),
             pair_said: false,
+            slots: Default::default(),
             sounds_list: Arc::default(),
             sounds_note: Arc::default(),
             sounds_ready: Arc::default(),
@@ -3789,6 +3793,14 @@ impl App {
                 (Some("guitars"), _) => { self.guitars_open = true; self.effects_open = false; }
                 (Some("close"), _) => { self.guitars_open = false; self.effects_open = false; }
                 (Some("debug"), _) => self.start_flip(ctx, true),
+                (Some("messages"), _) => self.slots.page = slots::Page::Messages,
+                (Some("before"), _) => self.slots.press_ab = Some(false),
+                (Some("after"), _) => self.slots.press_ab = Some(true),
+                (Some("slotplay"), Some(i)) if i < 12 => self.slots.press = Some(i),
+                (Some("scroll"), Some(y)) => self.slots.scroll_to = Some(y as f32),
+                (Some("slotknob"), Some(id)) => self.slots.turn = line.split_whitespace().nth(2).and_then(|v| v.parse().ok()).map(|v| (id as u8, v)),
+                (Some("slots"), _) => self.slots.page = slots::Page::Slots,
+                (Some("works"), _) => self.slots.page = slots::Page::Works,
                 (Some("back"), _) => self.start_flip(ctx, false),
                 _ => eprintln!("demo: what's {line:?}?"),
             }
@@ -5259,6 +5271,8 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
         let mut s = shared.lock().unwrap();
         // macOS can deliver several SysEx messages in one buffer: take them one by one.
         for m in screen::messages(buffer) {
+        slots::heard(m);
+        slots::answered(m);
         // the protocol analyzer (debugger on): a picture's checksum before and after, to count those that change nothing
         let pic_sum = (debug::is_on() && debug::classify(debug::Dir::In, m).picture()).then(|| debug::sum(&s.screen.pixels));
         match install::parse(m) {
@@ -5738,6 +5752,7 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.store();
+        self.slots_stop();
         // closing: every key and the sustain pedal let go on the FM-1 first, so nothing is left sounding (the user's ask
         // 2026-12-26, after a note stuck when the app closed under a held key). Spaced out, as a burst over Wi-Fi can be
         // dropped; then a moment for the Wi-Fi bridge to send them before the app is gone
@@ -5772,6 +5787,7 @@ impl eframe::App for App {
             KEYS_AS_NOTES.store(shrub, std::sync::atomic::Ordering::Relaxed);
         }
         self.demo_commands(ctx);
+        self.slots_tick(ctx);
         self.demo_pointer(ctx);
         // (FM1_ANNOUNCE=1: said without Speak's reading of the screen, for filming a demo)
         announce::ON.store(self.speaker.on || std::env::var("FM1_ANNOUNCE").is_ok_and(|v| v == "1"), std::sync::atomic::Ordering::Relaxed);
@@ -5984,7 +6000,11 @@ impl eframe::App for App {
                         let back = back_button(ctx, r);
                         ui.vertical(|ui| {
                             ui.label(egui::RichText::new(tr("Debugger")).size(22.0).strong().color(if debugui::dark() { Color32::from_rgb(236, 238, 242) } else { Color32::from_rgb(22, 24, 28) }));
-                            ui.label(egui::RichText::new(tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log.")).size(14.0).color(Color32::from_gray(130)));
+                            ui.label(egui::RichText::new(match self.slots.page {
+                                slots::Page::Messages => tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log."),
+                                slots::Page::Slots => "The sounds stored in the FM-1, and the knobs that shape them. Works with SLOOP.",
+                                slots::Page::Works => "The FM-1's chip, its memory, what runs when, and how a computer talks to it.",
+                            }).size(14.0).color(Color32::from_gray(130)));
                         });
                         if back || escape {
                             self.start_flip(ctx, false);
