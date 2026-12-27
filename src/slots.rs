@@ -244,6 +244,8 @@ fn font(s: f32) -> FontId { FontId::proportional(s) }
 fn red_ink() -> Color32 { pick((186, 28, 28), (255, 138, 128)) }
 fn green_ink() -> Color32 { pick((14, 108, 50), (112, 222, 148)) }
 
+/// Gold that reads on the page, light or dark.
+fn gold_ink() -> Color32 { pick((138, 92, 0), (0xf2, 0xc0, 0x4c)) }
 fn gold() -> Color32 { Color32::from_rgb(0xf2, 0xc0, 0x4c) }
 
 /// A knob: its ring filled to its value, a small mark where it was, its name over and its value under. Dragged up or
@@ -653,7 +655,19 @@ impl crate::App {
                 ui.add_space(6.0);
             }
         });
-        let Some(slot) = self.slots.bench.slot else { return };
+        ui.add_space(8.0);
+        let Some(slot) = self.slots.bench.slot else {
+            if usb && !user.is_empty() { ui.label(RichText::new("Click the slot you want to work on.").size(22.0).strong().color(ink())); }
+            return
+        };
+        // always in sight: the slot being worked on, what's in it, and whether what's heard is saved
+        ui.horizontal_wrapped(|ui| {
+            let b = &self.slots.bench;
+            let u = user.get(slot as usize).cloned().unwrap_or_default();
+            let named = if u.0 == 0 { tr("empty").to_string() } else { u.1 };
+            ui.label(RichText::new(format!("You are working on slot {}: {named}", slot + 1)).size(24.0).strong().color(gold_ink()));
+            if b.job.is_none() && b.base().is_some() && !b.is_saved() { ui.label(RichText::new("Not saved yet").size(18.0).strong().color(red_ink())); }
+        });
         ui.add_space(6.0);
         if let Some(j) = &self.slots.bench.job {
             let t = if j.writing { format!("Saving in USR{}. Keep the FM-1 connected.", slot + 1) } else { format!("Reading USR{} from the FM-1", slot + 1) };
