@@ -202,7 +202,7 @@ const BIRDS: [&str; 8] = ["Loon", "Kokako", "Cuckoo", "Bellbird", "Wood Thrush",
 pub struct Slots {
     playing: Option<Playing>,
     /// GRAND PNO before (false) or after (true), playing on this computer: its sound, since when, how long
-    ab: Option<(bool, cpal::Stream, Instant, Duration)>,
+    ab: Option<(bool, crate::slotfx::Quiet, Instant, Duration)>,
     /// knobs set and not confirmed yet: (track, knob) -> value, when last sent, times sent
     unsure: BTreeMap<(u8, u8), (i32, Instant, u32)>,
     pub page: Page,
@@ -826,7 +826,7 @@ impl crate::App {
                     s.press_ab = None;
                     s.ab = None;                                    // (the other one stops first)
                     if !mine {
-                        s.ab = crate::voice::clip(if v == 1.0 { AFTER } else { BEFORE }).map(|(st, d)| (v == 1.0, st, Instant::now(), d));
+                        s.ab = crate::voice::clip(if v == 1.0 { AFTER } else { BEFORE }).map(|(st, d)| (v == 1.0, crate::slotfx::Quiet(st), Instant::now(), d));
                         s.goal = v;
                         s.paused = true;
                         stop = true;

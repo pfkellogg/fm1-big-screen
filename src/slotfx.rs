@@ -150,8 +150,11 @@ impl Fx {
 
     /// A Studio Effect or a guitar (the one picked: off again). Those that ring get room to.
     pub fn pick(&mut self, kind: u8) {
+        let rings = |k| matches!(k, 2 | 4);
+        let had = rings(self.rack);
         self.rack = if self.rack == kind { 0 } else { kind };
-        if self.v[LENGTH] == 100 && matches!(self.rack, 2 | 4) { self.v[LENGTH] = 60 }
+        if rings(self.rack) { if self.v[LENGTH] == 100 { self.v[LENGTH] = 60 } }
+        else if had && self.v[LENGTH] == 60 { self.v[LENGTH] = 100 }
         self.set = crate::rack::stand(self.rack);
     }
 
@@ -241,7 +244,12 @@ fn hall(x: &[f32], sr: f32) -> Vec<f32> {
 
 /// What plays: a recording round and round. A turned knob swaps the sound under the player, at the same place.
 struct Tape { now: Arc<Vec<f32>>, old: Arc<Vec<f32>>, mix: f32, step: f32, pos: f32 }
-pub struct Player { tape: Arc<Mutex<Tape>>, _s: cpal::Stream, out: f32 }
+pub struct Player { tape: Arc<Mutex<Tape>>, _s: Quiet, out: f32 }
+
+/// A stream that really stops when it's let go: on a Mac a dropped cpal stream goes on playing when the output isn't
+/// the default one (cpal 0.15 keeps it alive itself).
+pub struct Quiet(pub cpal::Stream);
+impl Drop for Quiet { fn drop(&mut self) { let _ = self.0.pause(); } }
 
 impl Tape {
     fn next(&mut self) -> f32 {
@@ -276,7 +284,7 @@ impl Player {
             _ => return None,
         };
         s.play().ok()?;
-        Some(Player { tape, _s: s, out })
+        Some(Player { tape, _s: Quiet(s), out })
     }
     pub fn swap(&self, x: Vec<f32>, rate: f32) {
         let x = Arc::new(x);
@@ -670,6 +678,15 @@ mod tests {
     }
 
     /// FM1_SLOT=in.slot FM1_OUT=dir: each ready-made effect as a WAV, to hear and look at.
+    #[test]
+    fn the_length_goes_back_after_an_effect_that_rings() {
+        let mut f = Fx::default();
+        f.pick(2); assert_eq!(f.v[LENGTH], 60);
+        f.pick(4); assert_eq!(f.v[LENGTH], 60);
+        f.pick(5); assert_eq!(f.v[LENGTH], 100);
+        f.pick(5); assert!(f.none());
+    }
+
     #[test]
     fn ready_made_effects_to_files() {
         let (Ok(i), Ok(o)) = (std::env::var("FM1_SLOT"), std::env::var("FM1_OUT")) else { return };
