@@ -1,6 +1,7 @@
 //! The debugger's "Slots info" and "How the FM-1 works" pages: SLOOP's sample slots and the knobs that shape the sound
 //! (read from the FM-1 and turned from here, over SLOOP's editor protocol, web/EDITOR_PROTOCOL.md), the live Big
 //! Screen, an animated before / after of the room SLOOP needs for Wi-Fi, and the FM-1's chip, memory, firmware and API.
+use crate::i18n::tr;
 use crate::debug;
 use crate::slotfx::{Done, Fx, Shelf, KNOBS, READY};
 use crate::debugui::{amber, blue, compact, green, grey, hilite, ink, line, panel, pick, red};
@@ -725,6 +726,50 @@ impl crate::App {
             }
             if ui.add_enabled(was != Fx::default(), egui::Button::new(RichText::new("No effects").size(15.0)).min_size(vec2(0.0, 34.0)).corner_radius(9.0)).clicked() { self.slots.bench.fx = Fx::default() }
         });
+        use crate::rack;
+        for (t, from, to) in [("Studio Effects", 1, rack::STUDIO.len() as u8), ("Guitars", rack::STUDIO.len() as u8 + 1, rack::LAST)] {
+            ui.add_space(6.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new(tr(t)).size(15.0).color(grey()));
+                for k in from..=to {
+                    let on = was.rack == k;
+                    let b = egui::Button::new(RichText::new(rack::name(k)).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(0.0, 34.0)).corner_radius(9.0);
+                    if ui.add(if on { b.fill(gold()) } else { b }).clicked() { self.slots.bench.fx.pick(k) }
+                }
+            });
+        }
+        if was.rack > 0 {
+            // its own sliders: the same ones as in Studio Effects
+            ui.add_space(10.0);
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                for p in rack::params(was.rack) {
+                    let mut v = p.at.load(std::sync::atomic::Ordering::Relaxed) as f32 / p.scale;
+                    if ui.add(crate::proslider::ProSlider::new(&mut v, p.min..=p.max).text(tr(p.name)).suffix(p.unit).max_decimals(if p.scale > 1.0 { 1 } else { 0 }).strip()).changed() {
+                        p.at.store((v * p.scale).round() as u32, std::sync::atomic::Ordering::Relaxed);
+                    }
+                }
+                ui.vertical(|ui| {
+                    ui.horizontal(|ui| {
+                        for (n, a, _) in rack::switches(was.rack) {
+                            let on = a.load(std::sync::atomic::Ordering::Relaxed);
+                            let b = egui::Button::new(RichText::new(tr(n)).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(44.0, 34.0)).corner_radius(9.0);
+                            if ui.add(if on { b.fill(gold()) } else { b }).clicked() { a.store(!on, std::sync::atomic::Ordering::Relaxed) }
+                        }
+                        if was.rack == 7 {
+                            for (m, n) in [(1, "I"), (2, "II"), (3, "I+II")] {
+                                let on = crate::juno::MODE.load(std::sync::atomic::Ordering::Relaxed) == m;
+                                let b = egui::Button::new(RichText::new(n).size(15.0).color(if on { Color32::BLACK } else { ink() })).min_size(vec2(44.0, 34.0)).corner_radius(9.0);
+                                if ui.add(if on { b.fill(gold()) } else { b }).clicked() { crate::juno::MODE.store(m, std::sync::atomic::Ordering::Relaxed) }
+                            }
+                        }
+                    });
+                    ui.add_space(4.0);
+                    if ui.add(egui::Button::new(RichText::new(tr("Reset")).size(15.0)).min_size(vec2(90.0, 34.0)).corner_radius(9.0)).clicked() { rack::reset(was.rack) }
+                });
+            });
+        }
+        if self.slots.bench.fx.rack > 0 { self.slots.bench.fx.set = rack::stand(self.slots.bench.fx.rack) }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
             let w = ((ui.available_width() - 150.0) / 9.0 - 8.0).clamp(66.0, 100.0);

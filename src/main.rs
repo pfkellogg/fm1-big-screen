@@ -55,6 +55,7 @@ mod rich;
 mod scope;
 mod shuttle;
 mod screen;
+mod rack;
 mod slotfx;
 mod slots;
 mod shrubpages;
@@ -768,6 +769,10 @@ struct App {
     /// Filming: press / turn lines from FM1_DEMO waiting for the pretend pointer, and the pointer.
     demo_q: std::collections::VecDeque<String>,
     demo_ptr: Option<announce::Pointer>,
+    /// Filming: the pretend mouse that really clicks (demo `click X Y`, `drag X Y DY MS`): raw_input_hook feeds it in.
+    film: std::collections::VecDeque<(Pos2, f32, u64)>,
+    film_now: Option<(Pos2, f32, u64, u8, Instant)>,
+    film_ptr: Option<announce::Pointer>,
     demo_busy: Option<(String, Instant)>,
     /// A pretend press held down: its button and when it went down (let go 120 ms later, as a finger does: SHRUB can
     /// miss a press and release sent together).
@@ -1127,6 +1132,9 @@ impl App {
             settings_open: false,
             demo_q: Default::default(),
             demo_ptr: None,
+            film: Default::default(),
+            film_now: None,
+            film_ptr: None,
             demo_busy: None,
             demo_release: None,
             sounds_open: false,
@@ -3835,13 +3843,22 @@ impl App {
     fn demo_commands(&mut self, ctx: &egui::Context) {
         static FILE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
         let Some(f) = FILE.get_or_init(|| std::env::var_os("FM1_DEMO").map(PathBuf::from)) else { return };
-        ctx.request_repaint_after(Duration::from_millis(100));
+        ctx.request_repaint_after(Duration::from_millis(if self.film_ptr.is_some() { 16 } else { 50 }));
+        if let Some(p) = &self.film_ptr {
+            p.draw(&ctx.layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::new("film pointer"))));
+        }
         let Ok(text) = std::fs::read_to_string(f) else { return };
         let _ = std::fs::remove_file(f);
         for line in text.lines() {
             // press NAME (a button, as knobs::BUTTONS; never SAVE) / turn NAME N (a knob, as knobs::NAMES with no space:
             // KNOB1; N clicks, minus to the left): through the app, so it goes gold and is said (Speak on)
             let words: Vec<&str> = line.split_whitespace().collect();
+            if matches!(words.first(), Some(&"click") | Some(&"drag")) {
+                let n: Vec<f32> = words[1..].iter().filter_map(|w| w.parse().ok()).collect();
+                if n.len() >= 2 { self.film.push_back((egui::pos2(n[0], n[1]), n.get(2).copied().unwrap_or(0.0), n.get(3).copied().unwrap_or(0.0) as u64)) }
+                continue;
+            }
+            if words.first() == Some(&"nopointer") { self.film_ptr = None; continue }
             if matches!(words.first(), Some(&"press") | Some(&"turn") | Some(&"macro")) {
                 self.demo_q.push_back(line.to_string());   // (the pointer goes there first: demo_pointer)
                 continue;
@@ -3882,6 +3899,11 @@ impl App {
                 // (the page's own Save and Undo, for the tests on a real FM-1; what it says goes to the log)
                 (Some("fxsave"), _) => { let fx = self.slots.bench.fx; self.slots.bench.save(fx, slotfx::Shelf::new()) }
                 (Some("fxundo"), _) => self.slots.bench.save(slotfx::Fx::default(), slotfx::Shelf::new()),
+                (Some("fxrack"), Some(i)) if i <= rack::LAST as usize => { self.slots.bench.fx.pick(i as u8); self.slots.bench.plain = false }
+                (Some("fxsong"), Some(i)) if i < 16 => { self.slots.bench.song = i; if self.slots.bench.player.is_some() { self.slots.bench.play() } }
+                (Some("fxplain"), Some(i)) => self.slots.bench.plain = i == 1,
+                // (knob * 1000 + value + 500: the numbers here can't be negative)
+                (Some("fxknob"), Some(i)) if i < 900_000 => { let (k, v) = (i / 1000, i as i32 % 1000 - 500); if k < self.slots.bench.fx.v.len() { self.slots.bench.fx.v[k] = v; self.slots.bench.plain = false } }
                 (Some("fxsays"), _) => { let b = &self.slots.bench; eprintln!("SLOT {:?} busy {} bad {} says {:?} saved-is-plain {:?}", b.slot, b.job.is_some(), b.bad, b.says, b.saved.map(|f| f.none())) }
                 (Some("fxstop"), _) => self.slots.bench.player = None,
                 (Some("fxready"), Some(i)) if i < slotfx::READY.len() => { let r = slotfx::READY[i]; self.slots.bench.fx = r.1 }
@@ -5858,6 +5880,47 @@ fn fit(area: Rect) -> Rect {
 }
 
 impl eframe::App for App {
+    /// Filming only: the pretend mouse's moves and clicks go in as a real mouse's do.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if raw.viewport_id != egui::ViewportId::ROOT { return }      // (the spyglass's window asks too)
+        if self.film_now.is_none() {
+            let Some((to, dy, ms)) = self.film.pop_front() else { return };
+            let ptr = self.film_ptr.get_or_insert_with(|| announce::Pointer::new(to + vec2(-260.0, 220.0)));
+            ptr.go(to);
+            ptr.clicked = None;
+            self.film_now = Some((to, dy, ms, 0, Instant::now()));
+        }
+        let (Some(ptr), Some((to, dy, ms, step, at))) = (self.film_ptr.as_mut(), self.film_now) else { return };
+        let button = |pos: Pos2, pressed: bool| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let next = |n: u8| Some((to, dy, ms, n, Instant::now()));
+        match step {
+            0 => {
+                let there = ptr.step();
+                raw.events.push(egui::Event::PointerMoved(ptr.at));
+                if there { self.film_now = next(1) }
+            }
+            1 if at.elapsed() > Duration::from_millis(250) => {          // (rests on it, then down)
+                raw.events.push(button(to, true));
+                ptr.clicked = Some(Instant::now());
+                self.film_now = next(2);
+            }
+            2 => {
+                let t = if ms == 0 { 1.0 } else { (at.elapsed().as_secs_f32() * 1000.0 / ms as f32).min(1.0) };
+                if ms > 0 {
+                    ptr.at = to + vec2(0.0, dy * t);
+                    raw.events.push(egui::Event::PointerMoved(ptr.at));
+                }
+                if t >= 1.0 && at.elapsed() > Duration::from_millis(90) {
+                    raw.events.push(button(ptr.at, false));
+                    self.film_now = next(3);
+                }
+            }
+            3 if at.elapsed() > Duration::from_millis(150) => self.film_now = None,
+            _ => {}
+        }
+        ctx.request_repaint_after(Duration::from_millis(16));
+    }
+
     /// See-through, for the floating spyglass: this window's panels cover all of it.
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
         [0.0; 4]

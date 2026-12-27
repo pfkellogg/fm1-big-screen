@@ -125,18 +125,19 @@ pub const KNOBS: [(&str, i32, i32, i32, &str); 9] = [
     ("LENGTH", 30, 100, 100, "How much of each song is kept. Shorter leaves room for the echo and the hall to ring"),
 ];
 pub const READY: [(&str, Fx); 7] = [
-    ("Canyon", Fx { v: [55, 260, 25, 0, 0, 10, 0, 0, 55], back: false, taj: false }),
-    ("Cathedral", Fx { v: [0, 220, 75, 0, 0, 15, 0, 0, 60], back: false, taj: false }),
-    ("Taj Mahal", Fx { v: [0, 220, 85, 0, 0, 0, 0, 0, 45], back: false, taj: true }),
-    ("Under water", Fx { v: [15, 300, 35, 70, 0, 72, 0, -3, 85], back: false, taj: false }),
-    ("Old radio", Fx { v: [0, 220, 0, 0, 45, 25, 60, 0, 100], back: false, taj: false }),
-    ("Giant bird", Fx { v: [20, 340, 45, 0, 10, 20, 0, -12, 80], back: false, taj: false }),
-    ("Backwards", Fx { v: [0, 220, 35, 0, 0, 0, 0, 0, 85], back: true, taj: false }),
+    ("Canyon", Fx { v: [55, 260, 25, 0, 0, 10, 0, 0, 55], back: false, taj: false, rack: 0, set: [0; 10] }),
+    ("Cathedral", Fx { v: [0, 220, 75, 0, 0, 15, 0, 0, 60], back: false, taj: false, rack: 0, set: [0; 10] }),
+    ("Taj Mahal", Fx { v: [0, 220, 85, 0, 0, 0, 0, 0, 45], back: false, taj: true, rack: 0, set: [0; 10] }),
+    ("Under water", Fx { v: [15, 300, 35, 70, 0, 72, 0, -3, 85], back: false, taj: false, rack: 0, set: [0; 10] }),
+    ("Old radio", Fx { v: [0, 220, 0, 0, 45, 25, 60, 0, 100], back: false, taj: false, rack: 0, set: [0; 10] }),
+    ("Giant bird", Fx { v: [20, 340, 45, 0, 10, 20, 0, -12, 80], back: false, taj: false, rack: 0, set: [0; 10] }),
+    ("Backwards", Fx { v: [0, 220, 35, 0, 0, 0, 0, 0, 85], back: true, taj: false, rack: 0, set: [0; 10] }),
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Fx { pub v: [i32; 9], pub back: bool, /** ROOM is the Taj Mahal's dome (taj.rs), not the hall */ pub taj: bool }
-impl Default for Fx { fn default() -> Self { Fx { v: KNOBS.map(|k| k.3), back: false, taj: false } } }
+pub struct Fx { pub v: [i32; 9], pub back: bool, /** ROOM is the Taj Mahal's dome (taj.rs), not the hall */ pub taj: bool,
+    /** a Studio Effect or a guitar (rack.rs), 0 none, and where its sliders stand */ pub rack: u8, pub set: [u32; 10] }
+impl Default for Fx { fn default() -> Self { Fx { v: KNOBS.map(|k| k.3), back: false, taj: false, rack: 0, set: [0; 10] } } }
 
 impl Fx {
     /// Nothing turned that can be heard (ECHO TIME alone does nothing).
@@ -147,9 +148,16 @@ impl Fx {
         f == Fx::default()
     }
 
+    /// A Studio Effect or a guitar (the one picked: off again). Those that ring get room to.
+    pub fn pick(&mut self, kind: u8) {
+        self.rack = if self.rack == kind { 0 } else { kind };
+        if self.v[LENGTH] == 100 && matches!(self.rack, 2 | 4) { self.v[LENGTH] = 60 }
+        self.set = crate::rack::stand(self.rack);
+    }
+
     /// The recording with the effects, the same length: what rings past its end fades out there.
     pub fn apply(&self, x: &[f32], sr: f32) -> Vec<f32> {
-        if self.v.iter().enumerate().all(|(i, v)| i == TIME || i == PITCH || *v == KNOBS[i].3) && !self.back { return x.to_vec() }
+        if self.v.iter().enumerate().all(|(i, v)| i == TIME || i == PITCH || *v == KNOBS[i].3) && !self.back && self.rack == 0 { return x.to_vec() }
         let n = x.len();
         let k = |i: usize| self.v[i] as f32 / 100.0;
         let peak = |y: &[f32]| y.iter().fold(0f32, |m, v| m.max(v.abs()));
@@ -161,6 +169,7 @@ impl Fx {
             let f = (sr * 0.05) as usize;
             for (i, v) in y.iter_mut().enumerate() { *v *= ((keep as f32 - i as f32) / f as f32).clamp(0.0, 1.0) }
         }
+        if self.rack > 0 { y = crate::rack::run(self.rack, &y, sr) }
         if k(DRIVE) > 0.0 {
             let g = 1.0 + 14.0 * k(DRIVE) * k(DRIVE);
             for v in &mut y { *v = (*v / was * g).tanh() / g.tanh() * was }
