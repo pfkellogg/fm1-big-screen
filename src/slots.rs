@@ -716,6 +716,28 @@ impl crate::App {
         });
         ui.add_space(20.0);
 
+        head(ui, "A microcontroller, not a phone's chip", "Both have a processor. A microcontroller is a small computer all in one chip, running one program.");
+        egui::Grid::new("mcu").num_columns(3).spacing(vec2(28.0, 10.0)).show(ui, |ui| {
+            for (i, (what, fm1, phone)) in [
+                ("", "The FM-1", "An Android phone"),
+                ("Working memory", "512 KB, inside the chip", "Several GB: thousands of times more"),
+                ("Storage", "1 MB", "Often 128 GB or more"),
+                ("Operating system", "None: SLOOP runs alone", "Android, on top of Linux"),
+                ("Programs", "One", "Many at once"),
+                ("Starting", "Quick: one small program", "Slower: a whole system loads first"),
+            ].into_iter().enumerate() {
+                col(ui, 160.0, RichText::new(what).size(15.0).color(pick((138, 92, 0), (0xf2, 0xd0, 0x6c))));
+                for t in [fm1, phone] {
+                    let t = RichText::new(t).size(15.0).color(ink());
+                    col(ui, 300.0, if i == 0 { t.strong() } else { t });
+                }
+                ui.end_row();
+            }
+        });
+        ui.add_space(8.0);
+        ui.add(egui::Label::new(RichText::new("Why it matters: no other app can interrupt the sound, so it's good for music. But every byte counts, and that's why Wi-Fi is hard to fit. Its best-known relative is the ESP32, another small chip with Wi-Fi inside.").size(15.0).color(ink())).wrap());
+        ui.add_space(18.0);
+
         head(ui, "From a key to your ear", "What happens when you press a key on a SAMPLE sound. The gold dot is the note on its way.");
         let steps = [("Key", "You press it"), ("Processor", "Sees it, picks\nthe slot"), ("Flash", "The recording is\nread from here"), ("Engine", "TUNE, CUT, DRV,\nATK, REL…"), ("Effects", "Chorus, delay,\nreverb in RAM"), ("Converter", "44,100 numbers\na second"), ("Speaker", "You hear it")];
         let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 104.0), Sense::hover());
