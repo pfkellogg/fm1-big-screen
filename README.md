@@ -56,6 +56,24 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.23: music styles, places, and who plays together
+
+All of this is in the **Slot editor** (the **Slots** button, under the bug), for an FM-1 with SLOOP.
+
+- **Seventeen music styles.** One key plays your sound in that style's rhythm: Reggae, Reggaeton, Salsa, Tango, Bolero,
+  Waltz, Disco, Rap, R&B, Soul, Jazz, Country, Honky-tonk, Rockabilly, Heavy metal, Chamber music and Opera.
+- **New places:** Arena, Small club and Woodstock, beside Canyon, Cathedral, Taj Mahal, Under water, Old radio and
+  Backwards. (Giant bird is gone.)
+- **Mix anything.** Places, music, Studio Effects and guitars all work together. Click a button again to turn it off.
+- **Who plays together?** A button for each track: let two, three or all four play. What plays is what **Record the FM-1**
+  puts in a slot.
+- **Before and now** for every slot, and a map of the FM-1's memory with your four slots in pink. A slot fills up while
+  it's being saved.
+- **Play it on the FM-1:** the app sets a track to your slot for you, and says each step.
+- **Sitar** is a quick pick in **Put another sound here**. The guitar Stevie is now **Stevie Ray**.
+- **Undo** remembers an empty slot, too, after you leave it. Save and Undo sit beside the slot's name.
+- Good to know: a music style plays once each time you press a key, so the app keeps fewer, longer recordings for it.
+
 ### New in 1.4.22: empty slots, and eight birds in one
 
 - **Empty slots open too.** Put any sound in one (a file, the AIK Grand Piano, a bird, a Rich instrument), or press
@@ -175,7 +193,7 @@ the editor. It needs [SLOOP](https://github.com/isod89/sloop-fm1) on the FM-1 an
 
 ### New in 1.3.75: 14 Guitars, Sieve, and effects that stop when you switch them off
 
-**Guitars** (**Studio Effects** > **🎸 Guitars**): the FM-1's sound as a lead guitar, in the style of 14 players, each with its own drawn guitar: Jimmy (Jimi Hendrix), Carlos (Carlos Santana), Jeff (Jeff Beck), George (George Harrison), Keith (Keith Richards), Page (Jimmy Page), Edge (U2's The Edge), Buddy (Buddy Holly), Chuck (Chuck Berry), Eric (Eric Clapton), Stevie (Stevie Ray Vaughan), Segovia (Andrés Segovia), B.B. (B.B. King) and Pete (Pete Townshend). We call it a baker's dozen. Pick one, or several at once (B.B. and George together, say); **Pedals** under a guitar opens its sliders. Best with a lead sound, one note at a time. The guitar styles are our own code, inspired by each player; no recordings of the artists are used.
+**Guitars** (**Studio Effects** > **🎸 Guitars**): the FM-1's sound as a lead guitar, in the style of 14 players, each with its own drawn guitar: Jimmy (Jimi Hendrix), Carlos (Carlos Santana), Jeff (Jeff Beck), George (George Harrison), Keith (Keith Richards), Page (Jimmy Page), Edge (U2's The Edge), Buddy (Buddy Holly), Chuck (Chuck Berry), Eric (Eric Clapton), Stevie Ray (Stevie Ray Vaughan), Segovia (Andrés Segovia), B.B. (B.B. King) and Pete (Pete Townshend). We call it a baker's dozen. Pick one, or several at once (B.B. and George together, say); **Pedals** under a guitar opens its sliders. Best with a lead sound, one note at a time. The guitar styles are our own code, inspired by each player; no recordings of the artists are used.
 
 - **FM-1 / Guitar** slider: all guitar (the default), the FM-1 plain, or a blend, on this computer.
 - **Mute FM-1**: the FM-1's own speaker and headphones go quiet (its MASTER to 0), so you hear only the guitars. It needs SLOOP's **USB AUDIO** set to **FULL** (on the FM-1: hold HOME, SELECT to AUDIO, KNOB 2 to FULL), so the sound the guitars play from stays full. If it isn't, the app turns the FM-1 back up and tells you how. Click again, or quit, and MASTER goes back.
