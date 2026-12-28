@@ -114,11 +114,18 @@ pub fn is_fm1(name: &str) -> bool {
     HINTS.iter().any(|h| n.contains(h))
 }
 
+/// How loud the FM-1's USB sound is (peak of the last block, f32 bits), the FM-1 alone: Mute FM-1's safety looks at it.
+pub static FM1_PEAK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
 fn feed<T: Copy>(ring: &Mutex<Ring>, data: &[T], channels: usize, sample: impl Fn(T) -> f32) {
     if let Ok(mut r) = ring.lock() {
+        let mut peak = 0.0f32;
         for frame in data.chunks(channels.max(1)) {
-            r.push(sample(frame[0]));
+            let x = sample(frame[0]);
+            peak = peak.max(x.abs());
+            r.push(x);
         }
+        FM1_PEAK.store(peak.to_bits(), Ordering::Relaxed);
         if !data.is_empty() {
             r.last = Some(Instant::now());
         }

@@ -56,6 +56,19 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.24: Mute FM-1
+
+Recording the FM-1 into Ableton, or listening on your computer? **Mute FM-1**, beside **Settings** at the bottom, silences the FM-1's
+own speaker and headphones. The computer still gets the full sound over USB. Click it again, turn MASTER, or quit the app,
+and the FM-1 is heard again. No guitar or effect has to be on.
+
+| Firmware on the FM-1 | What Mute FM-1 does |
+|---|---|
+| SLOOP 2.8.5 + Big Screen (build of December 26, 2026 or later) | One click, nothing to set |
+| Older SLOOP Big Screen, and other firmware that takes the app's knobs | Turns MASTER to 0. The computer keeps the sound if the firmware can send it at full level (SLOOP: hold HOME, SELECT to AUDIO, KNOB 2 to FULL). If USB goes quiet too, the app turns the FM-1 back up, or tells you what to check |
+| SHRUB | Shows the steps for SHRUB's own setting: press GLO three times, SELECT to PORTS, ALGORITHM to USB LEVEL, any knob to SPK OFF |
+| Others (firmware with fm1-base's mirror, for now) | The button is gray. Plugging something into the headphone jack silences the speaker |
+
 ### New in 1.4.23: music styles, places, and who plays together
 
 All of this is in the **Slot editor** (the **Slots** button, under the bug), for an FM-1 with SLOOP.

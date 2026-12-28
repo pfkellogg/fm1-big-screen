@@ -99,6 +99,30 @@ const BAR_FOR: Duration = Duration::from_secs(4);
 /// How often to say hello (the FM-1 stops sending three seconds after the last one).
 const HELLO_EVERY: Duration = Duration::from_millis(900);
 
+/// How Mute FM-1 silences the FM-1's own speaker and headphones (App::mute_way).
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum MuteWay {
+    /// The firmware's own mute (fm1-base's mirror, version 7).
+    Own,
+    /// MASTER to 0: our Big Screen builds take it (SLOOP's then keeps the USB sound full by itself).
+    Master,
+    /// SHRUB: a setting on the FM-1 (SPK OFF); the app shows the steps.
+    Shrub,
+    None,
+}
+
+/// `mirror`: fm1-base's own screen mirror (its USB sound follows MASTER, so MASTER is no mute); `panel`: it takes our knobs.
+fn mute_way(mirror: bool, shrub: bool, panel: bool) -> MuteWay {
+    match (mirror, shrub, panel) {
+        (_, true, _) => MuteWay::Shrub,
+        (true, ..) => MuteWay::None,
+        (_, _, true) => MuteWay::Master,
+        _ => MuteWay::None,
+    }
+}
+
+const SHRUB_MUTE: &str = "SHRUB: press GLO three times, SELECT to PORTS, ALGORITHM to USB LEVEL, any knob to SPK OFF. Keep MASTER up: it sets the level over USB";
+
 /// Wanted: the FM-1's own sound turned down while the Mellotron plays (the hello thread sends it, and sends it back up
 /// when this goes false or the link is dropped).
 pub(crate) static FM1_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -712,6 +736,10 @@ struct App {
     guitar_tex: Vec<egui::TextureHandle>,
     /// Mute FM-1: MASTER sent to 0 (USB AUDIO = FULL keeps the USB sound full); the MASTER to put back.
     fm1_muted: Option<u16>,
+    /// Mute FM-1 by the firmware's own mute (fm1-base's mirror, op 7).
+    op7_muted: bool,
+    /// Its USB sound was heard since (or as) it was muted.
+    mute_heard: bool,
     /// Seconds played since muting with no USB sound coming in (USB AUDIO still on MASTER: the safety).
     mute_quiet: f32,
     /// Studio Brass's knob window open.
@@ -999,6 +1027,8 @@ impl App {
             guitar_view: None,
             guitar_tex: Vec::new(),
             fm1_muted: None,
+            op7_muted: false,
+            mute_heard: false,
             mute_quiet: 0.0,
             brass_knobs: false,
             leslie_view: false,
@@ -1371,9 +1401,10 @@ impl App {
             *self.keys_out.lock().unwrap() = self.link.as_ref().map(|l| l.out.clone());
             self.keep_keys(ctx);
             self.check_new_firmware();
-            if self.glass_on && self.listener.as_ref().is_none_or(|l| l.dead()) {
+            let listen = self.glass_on || self.fm1_muted.is_some();   // (muted: the safety hears whether USB still sounds)
+            if listen && self.listener.as_ref().is_none_or(|l| l.dead()) {
                 self.listener = scope::open(self.sound_in.clone());
-            } else if !self.glass_on {
+            } else if !listen {
                 self.listener = None;
             }
         }
@@ -1384,6 +1415,10 @@ impl App {
     fn select(&mut self, i: usize) {
         if i >= self.others.len() {
             return;
+        }
+        self.mute_fm1(false);                         // (Mute FM-1 is for the one selected: heard again when let go)
+        if let (true, Some(l)) = (std::mem::take(&mut self.op7_muted), &self.link) {
+            l.fb.mute(false);
         }
         if let Some(link) = &self.link {
             keys::silence(&link.out);                 // no note left hanging on the one let go
@@ -1927,12 +1962,63 @@ impl App {
         }
     }
 
-    /// Mute FM-1 on or off: MASTER to 0, or back to where it was.
+    /// How this FM-1's own speaker and headphones can be silenced from here, its USB sound kept.
+    fn mute_way(&self) -> MuteWay {
+        let Some(link) = &self.link else { return MuteWay::None };
+        if link.fb.can_mute() {
+            return MuteWay::Own;
+        }
+        let s = self.shared.lock().unwrap();
+        let shrub = s.shrub_seen || s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o)));
+        mute_way(link.fb.is_active(), shrub, s.lights.is_some())
+    }
+
+    /// Muted from here now, whichever way.
+    fn is_muted(&self) -> bool {
+        self.fm1_muted.is_some() || self.op7_muted
+    }
+
+    /// Mute, as on a TV remote: the FM-1's own speaker and headphones silent, its USB sound kept. Red while muted.
+    fn mute_button(&mut self, ui: &mut egui::Ui, at: Rect) {
+        let (way, muted) = (self.mute_way(), self.is_muted());
+        let text = egui::RichText::new(if muted { tr("FM-1 muted") } else { tr("Mute FM-1") }).size(18.0);
+        let button = if muted { egui::Button::new(text.strong().color(Color32::WHITE)).fill(Color32::from_rgb(178, 34, 34)) } else { egui::Button::new(text) };
+        let r = ui.add_enabled_ui(muted || way != MuteWay::None, |ui| ui.put(at, button)).inner
+            .on_hover_text(if way == MuteWay::Shrub { tr(SHRUB_MUTE) } else { tr("Silence the FM-1's own speaker and headphones. This computer still gets its sound over USB. Click again to hear the FM-1") })
+            .on_disabled_hover_text(tr("This firmware can't mute its own speaker from here. Plug something into the FM-1's headphone jack instead: that silences the speaker"));
+        if r.clicked() {
+            self.mute_clicked();
+        }
+    }
+
+    /// The Mute FM-1 button: muted, or heard again; or how to do it on the FM-1 itself (SHRUB).
+    fn mute_clicked(&mut self) {
+        if self.fm1_muted.is_some() {
+            return self.mute_fm1(false);
+        }
+        match self.mute_way() {
+            MuteWay::Own => {
+                self.op7_muted = !self.op7_muted;
+                if self.op7_muted {
+                    self.sh_say(tr("FM-1 muted: only this computer plays").into(), "F M 1 muted");
+                } else {
+                    self.sh_say(tr("FM-1's own sound back on").into(), "F M 1 sound back on");
+                }
+            }
+            MuteWay::Master => self.mute_fm1(true),
+            MuteWay::Shrub => self.sh_say(tr(SHRUB_MUTE).into(), "On SHRUB, press G L O three times. Turn SELECT to PORTS. Turn ALGORITHM to USB LEVEL. Turn any knob to speaker off."),
+            MuteWay::None => {}
+        }
+    }
+
+    /// Mute FM-1 on or off by its MASTER: to 0, or back to where it was.
     fn mute_fm1(&mut self, on: bool) {
         if on {
             let was = self.knobs.master.round().clamp(0.0, 1023.0) as u16;
-            self.fm1_muted = Some(if was == 0 { 800 } else { was });
+            self.fm1_muted = Some(if was == 0 { 512 } else { was });
             self.mute_quiet = 0.0;
+            self.mute_heard = f32::from_bits(scope::FM1_PEAK.load(std::sync::atomic::Ordering::Relaxed)) >= 1e-4;
+            self.looked = None;   // (listening starts now)
             self.knobs.set_master(0);
             self.send_knob(&knobs::master(0));
             self.sh_say(tr("FM-1 muted: only this computer plays").into(), "F M 1 muted");
@@ -1943,27 +2029,45 @@ impl App {
         }
     }
 
-    /// Each frame while muted: if keys are played but no sound comes in over USB (USB AUDIO still on MASTER, so
-    /// MASTER at 0 silenced it too), MASTER goes back up and the app says how to set FULL.
+    /// Each frame: mute kept in step with the FM-1. The FM-1 gone, or its real MASTER knob turned: not muted any more.
+    /// And if keys are played but no sound comes in over USB (a firmware whose USB sound follows MASTER, with USB AUDIO
+    /// not on FULL), MASTER goes back up and the app says how to set it. Without having heard the FM-1 over USB at all
+    /// (no permission to listen, say) it can't tell: it stays muted and only says what to check.
     fn mute_safety(&mut self, dt: f32) {
+        if self.link.is_none() {
+            self.fm1_muted = None;   // (plugged in again, it starts with its own sound on)
+            self.op7_muted = false;
+            return;
+        }
+        if let Some(l) = &self.link {
+            l.fb.mute(self.op7_muted);
+        }
         if self.fm1_muted.is_none() {
             return;
         }
-        if self.guitar.is_none() {
-            self.mute_fm1(false);   // (no guitar playing: nothing here to hear, so the FM-1 is heard again)
+        if self.knobs.master > 0.0 {
+            self.fm1_muted = None;   // (MASTER turned, on the FM-1 or on the screen: it has its sound back)
             return;
         }
         let played = keys::PLAYED_AT.lock().map(|v| v.iter().any(|(_, t)| t.elapsed() < Duration::from_millis(400))).unwrap_or(false);
-        let peak = f32::from_bits(guitar::IN_PEAK.load(std::sync::atomic::Ordering::Relaxed));
-        if played && peak < 1e-4 {
-            self.mute_quiet += dt;
-        } else if peak >= 1e-4 {
+        let peak = if self.guitar.is_some() { &guitar::IN_PEAK } else { &scope::FM1_PEAK };
+        let peak = f32::from_bits(peak.load(std::sync::atomic::Ordering::Relaxed));
+        if peak >= 1e-4 {
+            self.mute_heard = true;
             self.mute_quiet = 0.0;
+        } else if played {
+            self.mute_quiet += dt;
         }
         if self.mute_quiet > 1.2 {
-            self.mute_fm1(false);
-            self.sh_say(tr("The FM-1 went silent over USB too: set USB AUDIO to FULL on the FM-1 (hold HOME, SELECT to AUDIO, KNOB 2 to FULL), then Mute FM-1 again").into(),
-                "Set USB audio to full on the F M 1 first");
+            if self.mute_heard || self.guitar.is_some() {
+                self.mute_fm1(false);
+                self.sh_say(tr("The FM-1 went silent over USB too: set USB AUDIO to FULL on the FM-1 (hold HOME, SELECT to AUDIO, KNOB 2 to FULL), then Mute FM-1 again").into(),
+                    "Set USB audio to full on the F M 1 first");
+            } else {
+                self.mute_quiet = f32::MIN;   // (said once)
+                self.sh_say(tr("FM-1 muted. If this computer goes quiet too, set USB AUDIO to FULL on the FM-1 (hold HOME, SELECT to AUDIO, KNOB 2 to FULL)").into(),
+                    "F M 1 muted. If this computer goes quiet too, set USB audio to full on the F M 1");
+            }
         }
     }
 
@@ -2023,7 +2127,7 @@ impl App {
                         }
                         ui.label(tr("Guitar"));
                         ui.add_space(16.0);
-                        if ui.selectable_label(self.fm1_muted.is_some(), if self.fm1_muted.is_some() { tr("FM-1 muted") } else { tr("Mute FM-1") })
+                        if ui.selectable_label(self.is_muted(), if self.is_muted() { tr("FM-1 muted") } else { tr("Mute FM-1") })
                             .on_hover_text(tr("Mute FM-1: the FM-1's own speaker and headphones silent (its MASTER to 0), so you hear only the guitars here. Needs SLOOP's USB AUDIO set to FULL (on the FM-1: hold HOME, SELECT to AUDIO, KNOB 2 to FULL): then the sound the guitars play from stays full. Click again to put MASTER back."))
                             .clicked() {
                             mute_click = true;
@@ -2067,7 +2171,7 @@ impl App {
             self.store();
         }
         if mute_click {
-            self.mute_fm1(self.fm1_muted.is_none());
+            self.mute_clicked();
         }
         if let Some(k) = pedals {
             self.guitar_view = Some(k);
@@ -6268,12 +6372,15 @@ impl eframe::App for App {
             egui::TopBottomPanel::bottom("settings_fold").exact_height(60.0).show_separator_line(false)
                 .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 24, right: 24, top: 8, bottom: 14 }))
                 .show(ctx, |ui| {
-                    ui.vertical_centered(|ui| {
-                        let label = if self.settings_open { tr("Hide settings") } else { tr("Settings") };
-                        if ui.add_sized([200.0, 34.0], egui::Button::new(egui::RichText::new(label).size(18.0))).clicked() {
-                            self.settings_open = !self.settings_open;
-                        }
-                    });
+                    // Settings in the middle, Mute FM-1 beside it (always in plain view)
+                    let at = Rect::from_center_size(egui::pos2(ui.max_rect().center().x, ui.max_rect().top() + 17.0), egui::vec2(200.0, 34.0));
+                    let label = if self.settings_open { tr("Hide settings") } else { tr("Settings") };
+                    if ui.put(at, egui::Button::new(egui::RichText::new(label).size(18.0))).clicked() {
+                        self.settings_open = !self.settings_open;
+                    }
+                    if self.link.is_some() {
+                        self.mute_button(ui, at.translate(egui::vec2(216.0, 0.0)));
+                    }
                 });
         }
         if self.effects_open && !showing_help && self.bar_h > 0.0 {
@@ -6299,6 +6406,19 @@ impl eframe::App for App {
             }
         }
         self.mute_safety(ctx.input(|i| i.stable_dt).min(0.1));
+        #[cfg(debug_assertions)]   // (tests: FM1_MUTE_AT=12,20 presses Mute FM-1 those seconds after the start)
+        if let Ok(at) = std::env::var("FM1_MUTE_AT") {
+            static DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+            static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+            let t = START.get_or_init(Instant::now).elapsed().as_secs_f32();
+            let n = DONE.load(std::sync::atomic::Ordering::Relaxed);
+            if at.split(',').nth(n).and_then(|v| v.parse::<f32>().ok()).is_some_and(|v| t >= v) {
+                DONE.store(n + 1, std::sync::atomic::Ordering::Relaxed);
+                self.mute_clicked();
+                eprintln!("mute pressed: way {:?}, muted {}, MASTER {}", self.mute_way(), self.is_muted(), self.knobs.master);
+            }
+            ctx.request_repaint_after(Duration::from_millis(200));
+        }
         if self.fm1_muted.is_some() {
             ctx.request_repaint_after(Duration::from_millis(100));
         }
@@ -6860,3 +6980,16 @@ const GUITAR_SLIDERS: [[(&str, &str); 4]; guitar::KINDS] = [
     [("Sting", "The stinging bite of each note"), ("Vibrato", "The finger vibrato that grows on held notes"), ("Lucille", "The midrange voice"), ("Room", "A room around the sound")],
     [("Crunch", "The loud stack's crunch"), ("Power", "Big, squeezed chords that ring on"), ("Feedback", "Held notes bloom into feedback"), ("Room", "A room around the sound")],
 ];
+
+#[cfg(test)]
+mod mute_tests {
+    use super::*;
+
+    #[test]
+    fn mute_goes_the_way_the_firmware_allows() {
+        assert_eq!(mute_way(false, false, true), MuteWay::Master, "our Big Screen builds");
+        assert_eq!(mute_way(false, true, true), MuteWay::Shrub);
+        assert_eq!(mute_way(true, false, true), MuteWay::None, "an fm1-base mirror without op 7: MASTER would silence USB too");
+        assert_eq!(mute_way(false, false, false), MuteWay::None);
+    }
+}

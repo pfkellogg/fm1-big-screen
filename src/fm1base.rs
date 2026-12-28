@@ -46,11 +46,15 @@ pub struct State {
     pub dims: std::sync::atomic::AtomicU8,
     /// The brightness last sent (4..16; 0: none since its mirror came on: a restarted FM-1 is full again).
     pub sent_bright: std::sync::atomic::AtomicU8,
+    /// Mute (op 7, version 7): 0 not refused, 2 refused (an older mirror).
+    pub mutes: std::sync::atomic::AtomicU8,
+    /// Mute last sent: 0 none since its mirror came on (it starts unmuted), 1 heard, 2 muted.
+    pub sent_mute: std::sync::atomic::AtomicU8,
 }
 
 impl Default for State {
     fn default() -> Self {
-        State { active: Default::default(), last_seq: std::sync::atomic::AtomicU16::new(256), missed: Default::default(), panel: Default::default(), version: Default::default(), dims: Default::default(), sent_bright: Default::default() }
+        State { active: Default::default(), last_seq: std::sync::atomic::AtomicU16::new(256), missed: Default::default(), panel: Default::default(), version: Default::default(), dims: Default::default(), sent_bright: Default::default(), mutes: Default::default(), sent_mute: Default::default() }
     }
 }
 
@@ -70,6 +74,18 @@ impl State {
         // behind the hello's "the whole screen" could take its place, leaving the picture half drawn)
         if self.can_dim() && self.last_seq.load(Relaxed) < 256 && self.sent_bright.swap(level, Relaxed) != level {
             self.panel.lock().unwrap().bright = Some(level);
+        }
+    }
+    /// Its own output (speaker and headphones) can be muted from here, USB audio kept: a version 7 mirror.
+    pub fn can_mute(&self) -> bool {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.is_active() && self.version.load(Relaxed) >= 7 && self.mutes.load(Relaxed) != 2
+    }
+    /// Mute on or off: sent when it changed, or once its mirror came on again (mirroring off unmutes the FM-1).
+    pub fn mute(&self, on: bool) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if self.can_mute() && self.last_seq.load(Relaxed) < 256 && self.sent_mute.swap(on as u8 + 1, Relaxed) != on as u8 + 1 {
+            self.panel.lock().unwrap().mute = Some(on);
         }
     }
     fn seen(&self, seq: u8) {
@@ -145,6 +161,8 @@ pub struct Remote {
     console: Option<[u8; 10]>,
     /// The screen's brightness to send (op 6: 4..16).
     bright: Option<u8>,
+    /// Mute to send (op 7: 1 on, 0 off).
+    mute: Option<bool>,
 }
 
 impl Remote {
@@ -189,6 +207,8 @@ impl Remote {
             [3, e as u8, n as i8 as u8, 0]
         } else if let Some(v) = self.master.take() {
             [4, (v & 255) as u8, (v >> 8) as u8, 0]
+        } else if let Some(m) = self.mute.take() {
+            [7, m as u8, 0, 0]
         } else if let Some(l) = self.bright.take() {
             [6, l.clamp(4, 16), 0, 0]
         } else {
@@ -211,6 +231,7 @@ pub fn apply(screen: &mut Screen, m: &[u8], st: &State) -> Got {
             }
             if !st.is_active() {
                 st.sent_bright.store(0, Relaxed); // (its mirror again: perhaps a restart, the screen full)
+                st.sent_mute.store(0, Relaxed);   // (and unmuted)
             }
             Got::Hello
         }
@@ -218,6 +239,9 @@ pub fn apply(screen: &mut Screen, m: &[u8], st: &State) -> Got {
         REMOTE => {
             if body.len() >= 3 && body[1] == 6 {
                 st.dims.store(if body[2] == 1 { 1 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
+            }
+            if body.len() >= 3 && body[1] == 7 && body[2] != 1 {
+                st.mutes.store(2, std::sync::atomic::Ordering::Relaxed);
             }
             Got::Answered
         }
@@ -437,5 +461,44 @@ mod bright_op_tests {
         apply(&mut screen, &refused, &st);
         assert_eq!(st.dims.load(Relaxed), 2);
         assert!(!st.can_dim());
+    }
+}
+
+#[cfg(test)]
+mod mute_op_tests {
+    use super::*;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    #[test]
+    fn mute_goes_as_op_7_once_and_again_after_a_restart() {
+        let st = State::default();
+        st.active.store(true, Relaxed);
+        st.version.store(6, Relaxed);
+        assert!(!st.can_mute(), "a version 6 mirror has no op 7");
+        st.version.store(7, Relaxed);
+        st.last_seq.store(0, Relaxed);
+        st.mute(true);
+        let f = st.panel.lock().unwrap().next().expect("sent");
+        let (cmd, body) = parse(&f).unwrap();
+        assert_eq!((cmd, body[1], body[2]), (REMOTE, 7, 1));
+        st.panel.lock().unwrap().answered();
+        st.mute(true);
+        assert!(st.panel.lock().unwrap().next().is_none(), "the same state isn't sent again");
+        st.mute(false);
+        let (_, body) = parse(&st.panel.lock().unwrap().next().expect("unmute sent")).unwrap();
+        assert_eq!((body[1], body[2]), (7, 0));
+        st.panel.lock().unwrap().answered();
+        // its mirror on again (a restart: unmuted): muted again
+        st.mute(true);
+        st.panel.lock().unwrap().answered();
+        st.active.store(false, Relaxed);
+        let mut screen = Screen::default();
+        apply(&mut screen, &crate::install::frame(REQUEST, &[7, 1, 239, 239]), &st);
+        st.active.store(true, Relaxed);
+        st.mute(true);
+        assert!(st.panel.lock().unwrap().next().is_some(), "not muted again after a restart");
+        // refused: no more offers
+        apply(&mut screen, &crate::install::frame(REMOTE, &[0, 7, 0]), &st);
+        assert!(!st.can_mute());
     }
 }
