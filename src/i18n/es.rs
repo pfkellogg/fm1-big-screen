@@ -345,7 +345,7 @@ pub const T: &[(&str, &str)] = &[
     ("Slot editor", "Editor de slots"),
     ("Slots", "Slots"),
     ("Hear it live. Save it where it lives. Works with SLOOP and SHRUB.", "Escúchalo en vivo. Guárdalo donde vive. Funciona con SLOOP y SHRUB."),
-    ("SHRUB: play chords, and keep your sound in a free slot.", "SHRUB: toca acordes y guarda tu sonido en un lugar libre."),
+    ("Slot editor: SHRUB", "Editor de slots: SHRUB"),
     ("Working on it. Please don't touch the FM-1.", "Trabajando. Por favor no toques el FM-1."),
     ("Stopped. Nothing was saved.", "Detenido. No se guardó nada."),
     ("I can't read this SHRUB page, so I stopped. Nothing was saved. Press HOME on the FM-1 and try again.", "No puedo leer esta página de SHRUB, así que me detuve. No se guardó nada. Pulsa HOME en el FM-1 e inténtalo de nuevo."),

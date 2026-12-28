@@ -3303,13 +3303,23 @@ impl App {
             ctx.request_repaint_after(Duration::from_millis(15));
         }
         if let Some((text, at)) = self.sh_toast.clone() {
-            if at.elapsed() < Duration::from_millis(1800) {
+            // (a long text: smaller, on several lines inside the window, and longer to read; it ran off both sides)
+            let n = text.chars().count();
+            let win = ctx.screen_rect().width();
+            let size = if n <= 24 { 52.0_f32 } else if n <= 60 { 38.0 } else { 28.0 }.min(win / 16.0).max(18.0);
+            if at.elapsed() < Duration::from_millis(1800 + 55 * n.saturating_sub(24) as u64) {
                 egui::Area::new(egui::Id::new("shuttle_toast")).order(egui::Order::Foreground).interactable(false)
                     .anchor(Align2::CENTER_TOP, vec2(0.0, 40.0))
                     .show(ctx, |ui| {
                         egui::Frame::new().fill(Color32::from_black_alpha(225)).corner_radius(16.0).inner_margin(egui::Margin::symmetric(26, 14))
                             .stroke(egui::Stroke::new(3.0_f32, Color32::from_rgb(255, 214, 10)))
-                            .show(ui, |ui| ui.add(egui::Label::new(egui::RichText::new(text).size(52.0).strong().color(Color32::from_rgb(255, 214, 10))).wrap_mode(egui::TextWrapMode::Extend)));
+                            .show(ui, |ui| {
+                                let mut job = egui::text::LayoutJob::simple(text, FontId::proportional(size), Color32::from_rgb(255, 214, 10), (win - 140.0).max(200.0));
+                                job.halign = egui::Align::Center;
+                                let g = ui.fonts(|f| f.layout_job(job));
+                                let (r, _) = ui.allocate_exact_size(g.size(), egui::Sense::hover());
+                                ui.painter().galley(egui::pos2(r.center().x, r.top()), g, Color32::from_rgb(255, 214, 10));
+                            });
                     });
                 ctx.request_repaint_after(Duration::from_millis(100));
             } else {
@@ -5616,7 +5626,7 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
             if due && std::env::var("FM1_SHRUB_LOG").is_ok() {
                 eprintln!("shrub: identity {:?} button {:?}", s.identity, shrubpages::button(&s.screen.pixels));
             }
-            if due && !s.shrub_seen && s.firmware.is_none() && shrubpages::button(&s.screen.pixels).is_some() {
+            if due && !s.shrub_seen && s.firmware.is_none() && (shrubpages::button(&s.screen.pixels).is_some() || shrubslots::known(&s.screen.pixels)) {
                 s.shrub_seen = true;
             }
             if due && (s.shrub_seen || s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o)))) {
@@ -6255,6 +6265,8 @@ impl eframe::App for App {
         if smooth_key {
             self.toggle_smooth();
         }
+        #[cfg(debug_assertions)]   // (tests: a gold message shown all the time)
+        if let Ok(t) = std::env::var("FM1_TOAST") { self.sh_toast = Some((t, Instant::now())) }
         self.shuttle_frame(ctx);
         self.spyglass_sources(ctx);
         self.tour_frame(ctx);
@@ -6287,16 +6299,19 @@ impl eframe::App for App {
                         let at = if self.slots.page == slots::Page::Edit { self.slot_at } else { self.bug_at };   // (each page's own icon)
                         let r = at.unwrap_or_else(|| Rect::from_min_size(egui::pos2(ctx.screen_rect().right() - 56.0, ctx.screen_rect().top() + 64.0), vec2(46.0, 46.0)));
                         let back = back_button(ctx, r);
-                        ui.vertical(|ui| {
+                        // (SHRUB's page: one low line, so nothing under it is cut)
+                        let low = self.slots.page == slots::Page::Edit && self.is_shrub();
+                        if low {
+                            ui.add(egui::Label::new(egui::RichText::new(tr("Slot editor: SHRUB")).size(17.0).strong().color(debugui::ink())).truncate());
+                        } else { ui.vertical(|ui| {
                             ui.label(egui::RichText::new(if self.slots.page == slots::Page::Edit { tr("Slot editor") } else { tr("Debugger") }).size(22.0).strong().color(if debugui::dark() { Color32::from_rgb(236, 238, 242) } else { Color32::from_rgb(22, 24, 28) }));
                             ui.label(egui::RichText::new(match self.slots.page {
                                 slots::Page::Messages => tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log."),
                                 slots::Page::Slots => "The sounds stored in the FM-1, and the knobs that shape them. Works with SLOOP.",
-                                slots::Page::Edit if self.is_shrub() => tr("SHRUB: play chords, and keep your sound in a free slot."),
                                 slots::Page::Edit => tr("Hear it live. Save it where it lives. Works with SLOOP and SHRUB."),
                                 slots::Page::Works => "The FM-1's chip, its memory, what runs when, and how a computer talks to it.",
                             }).size(14.0).color(Color32::from_gray(130)));
-                        });
+                        }); }
                         if back || escape {
                             self.start_flip(ctx, false);
                         }
@@ -6412,7 +6427,7 @@ impl eframe::App for App {
         }
         self.mute_safety(ctx.input(|i| i.stable_dt).min(0.1));
         #[cfg(debug_assertions)]
-        if std::env::var("FM1_AS_SHRUB").is_ok() { self.dbg_here = true; self.slots.page = slots::Page::Edit }
+        if std::env::var("FM1_OPEN_SLOTS").is_ok() { self.dbg_here = true; self.slots.page = slots::Page::Edit }
         #[cfg(debug_assertions)]   // (tests: FM1_MUTE_AT=12,20 presses Mute FM-1 those seconds after the start)
         if let Ok(at) = std::env::var("FM1_MUTE_AT") {
             static DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);

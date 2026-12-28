@@ -17,6 +17,9 @@ const GLO: u8 = 7;
 const HOME: u8 = 8;
 const SAVE: u8 = 9;
 const SEQ: u8 = 11;
+/// Knobs, as knobs::NAMES.
+const SELECT: u8 = 0;
+const KNOB_1: u8 = 2;
 
 /// A word on SHRUB's screen: x, y, width, height, and its lit pixels (any colour over 90), row by row, 4 to a hex digit.
 struct T(usize, usize, usize, usize, &'static str);
@@ -79,6 +82,9 @@ fn off(px: &[u16], &T(x0, y0, w, h, hex): &T) -> usize {
 /// The word is there (one pixel in 40 may differ: other words differ by far more).
 fn is(px: &[u16], t: &T) -> bool { off(px, t) <= t.2 * t.3 / 40 }
 
+/// One of SHRUB's pages this file reads: it is SHRUB (shrubpages.rs doesn't know SAVE or SEQ SHORTCUTS).
+pub fn known(px: &[u16]) -> bool { is(px, &SAVE_H) || is(px, &SHORT_H) || is(px, &VOICING) }
+
 /// The save page's slot, 101 to 128 (None: another one, or not read for sure).
 fn slot(px: &[u16]) -> Option<u8> {
     let mut d: Vec<(usize, u8)> = NUMBERS.iter().enumerate().map(|(i, n)| (off(px, &T(58, 27, 19, 13, n)), 101 + i as u8)).collect();
@@ -93,6 +99,15 @@ fn free(px: &[u16]) -> Option<u8> { if is(px, &SAVE_H) && off(px, &INIT) <= 4 { 
 fn voicing(px: &[u16]) -> Option<bool> {
     if !is(px, &VOICING) { return None }
     match (is(px, &V_POLY), is(px, &V_MONO)) { (true, false) => Some(true), (false, true) => Some(false), _ => None }
+}
+
+/// The page dots in the header: the first one's x, and from one to the next.
+const DOT_0: usize = 72;
+const DOT_STEP: usize = 12;
+
+/// The voicing page's dots: which of its pages is open, 0 the first (the yellow dot).
+fn voicing_page(px: &[u16]) -> Option<usize> {
+    (0..7).find(|k| { let [r, g, b] = rgb(px[11 * SIZE + DOT_0 + k * DOT_STEP]); r > 140 && g > 120 && b < 140 })
 }
 
 /// SEQ SHORTCUTS' ENV row: the green cell, and the other one's word.
@@ -110,10 +125,10 @@ fn lane(px: &[u16]) -> Option<bool> {
 pub enum Kind { Sound { poly: bool }, Lane { poly: bool }, Save }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Act { Press(u8, bool), Turn(i32) }
+pub enum Act { Press(u8, bool), Turn(u8, i32) }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum At { Start, Home, Glo(u8), Turned(u8), Lane, Held, Env, SavePage, Search, Settle(u8), Saving(u8), End }
+enum At { Start, Home, Glo(u8), Turned(u8), Lane, Held, Env, SavePage, Search, Settle(u8), Saving(u8), Check(u8), End }
 
 /// The FM-1 sends SHRUB's whole screen in about 4.6 s: a page may take that long to be readable.
 const SLOW: u64 = 7000;
@@ -128,8 +143,11 @@ pub struct Job {
     queue: Vec<(u64, Act)>,
     held: bool,
     before: Vec<bool>,
+    /// The save page's row as it was last, and since when: read only once it holds still.
+    row: (u64, Vec<bool>),
     dir: i32,
     moves: u32,
+    tries: u32,
     /// What it's doing, or how it ended (`done`: Some(true) it worked).
     pub says: String,
     pub done: Option<bool>,
@@ -137,23 +155,34 @@ pub struct Job {
 
 impl Job {
     pub fn new(kind: Kind) -> Job {
-        Job { kind, at: At::Start, since: 0, queue: Vec::new(), held: false, before: Vec::new(), dir: 1, moves: 0, says: tr("Working on it. Please don't touch the FM-1.").into(), done: None }
+        Job { kind, at: At::Start, since: 0, queue: Vec::new(), held: false, before: Vec::new(), row: (0, Vec::new()), dir: 1, moves: 0, tries: 0, says: tr("Working on it. Please don't touch the FM-1.").into(), done: None }
     }
 
     fn go(&mut self, now: u64, at: At) { self.at = at; self.since = now; }
-    fn tap(&mut self, now: u64, id: u8) { self.queue.push((now, Act::Press(id, true))); self.queue.push((now + TAP, Act::Press(id, false))); }
+    fn tap(&mut self, now: u64, id: u8) { self.queue.push((now, Act::Press(id, true))); self.let_go(now + TAP, id); }
+    /// (twice: a release the FM-1 misses would leave the button held)
+    fn let_go(&mut self, at: u64, id: u8) { for k in 0..2 { self.queue.push((at + k * TAP, Act::Press(id, false))) } }
 
     /// The end: SEQ let go if it's held, and the save page left without saving.
     fn end(&mut self, now: u64, ok: bool, says: String) {
         self.queue.retain(|q| matches!(q.1, Act::Press(_, false)));   // (what is down still comes up)
-        if self.held { self.held = false; self.queue.push((now + TAP, Act::Press(SEQ, false))) }
-        if !ok && matches!(self.at, At::SavePage | At::Search | At::Settle(_)) { self.tap(now + 2 * TAP, HOME) }
+        if self.held { self.held = false; self.let_go(now + TAP, SEQ) }
+        if matches!(self.at, At::Check(_)) || !ok && matches!(self.at, At::SavePage | At::Search | At::Settle(_)) { self.tap(now + 3 * TAP, HOME) }
         self.at = At::End;
         self.says = says;
         self.done = Some(ok);
     }
 
-    pub fn stop(&mut self, now: u64) { if self.done.is_none() { self.end(now, false, tr("Stopped. Nothing was saved.").into()) } }
+    /// The page didn't come (the FM-1 misses a press now and then): once more from HOME, four times at most, then the end.
+    /// Never SAVE a second time from here: the page might only be late, and a second SAVE saves.
+    fn again(&mut self, now: u64, says: String) {
+        if self.tries >= 4 { return self.end(now, false, says) }
+        self.tries += 1;
+        if self.held { self.held = false; self.let_go(now, SEQ) }
+        self.go(now + 3 * TAP, At::Start)
+    }
+
+    pub fn stop(&mut self, now: u64) { if self.done.is_none() { match self.at { At::Saving(n) | At::Check(n) => self.unsure(now, n), _ => self.end(now, false, tr("Stopped. Nothing was saved.").into()) } } }
     pub fn over(&self) -> bool { self.done.is_some() && self.queue.is_empty() }
 
     /// The save page's slot and what it replaces, as pixels.
@@ -177,7 +206,7 @@ impl Job {
             At::Home => {
                 if t < 1200 { return }
                 if is(px, &VOICING) || is(px, &SEQ_H) || is(px, &SHORT_H) || is(px, &SAVE_H) {
-                    if t > SLOW { self.end(now, false, lost()) }
+                    if t > SLOW { self.again(now, lost()) }
                     return;
                 }
                 match self.kind {
@@ -191,11 +220,16 @@ impl Job {
                 let Kind::Sound { poly } = self.kind else { return };
                 match voicing(px) {
                     Some(p) if p == poly => self.sound_ok(now, poly, true),
-                    Some(_) => { self.queue.push((now, Act::Turn(if poly { -1 } else { 1 }))); self.go(now, At::Turned(1)) }
-                    None if is(px, &VOICING) => if t > SLOW { self.end(now, false, lost()) },
+                    Some(_) => { self.queue.push((now, Act::Turn(KNOB_1, if poly { -1 } else { 1 }))); self.go(now, At::Turned(1)) }
+                    // VOICING has seven pages and opens the one used last: SELECT back to the first, MONO's
+                    None if is(px, &VOICING) => match voicing_page(px) {
+                        Some(k) if k > 0 && t > 1000 => { self.queue.push((now, Act::Turn(SELECT, -(k as i32)))); self.go(now, At::Glo(n)); self.since = now + 1500 }
+                        _ if t > SLOW => self.again(now, lost()),
+                        _ => {}
+                    },
                     None if t < 5500 => {}
                     None if n < 5 => { self.tap(now, GLO); self.go(now, At::Glo(n + 1)) }
-                    None => self.end(now, false, lost()),
+                    None => self.again(now, lost()),
                 }
             }
             At::Turned(n) => {
@@ -203,10 +237,10 @@ impl Job {
                 if voicing(px) == Some(poly) { return self.sound_ok(now, poly, false) }
                 if t < SLOW { return }
                 if voicing(px).is_some() && n < 3 {
-                    self.queue.push((now, Act::Turn(if poly { -1 } else { 1 })));
+                    self.queue.push((now, Act::Turn(KNOB_1, if poly { -1 } else { 1 })));
                     return self.go(now, At::Turned(n + 1));
                 }
-                self.end(now, false, lost())
+                self.again(now, lost())
             }
             At::Lane => {
                 if is(px, &SEQ_H) && t > 800 {
@@ -214,7 +248,7 @@ impl Job {
                     self.held = true;
                     self.go(now, At::Held)
                 } else if t > SLOW {
-                    self.end(now, false, tr("I need a synth lane. Press SEQ on the FM-1, turn SELECT to a synth lane, and try again.").into())
+                    self.again(now, tr("I need a synth lane. Press SEQ on the FM-1, turn SELECT to a synth lane, and try again.").into())
                 }
             }
             At::Held | At::Env => {
@@ -225,22 +259,24 @@ impl Job {
                         self.end(now, true, says.into())
                     }
                     Some(_) if self.at == At::Held => { self.tap(now, SEL_ENV); self.go(now, At::Env) }
-                    _ if t > SLOW => self.end(now, false, lost()),
+                    _ if t > SLOW => self.again(now, lost()),
                     _ => {}
                 }
             }
             At::SavePage => {
                 if is(px, &SAVE_H) && t > SURE { self.go(now, At::Search) }
-                else if t > SURE + SLOW { self.end(now, false, lost()) }
+                else if t > SURE + SLOW { self.again(now, lost()) }
             }
             At::Search => {
-                if self.moves > 0 && t < SLOW && Self::save_row(px) == self.before { return }   // (the click isn't on the screen yet)
+                let row = Self::save_row(px);
+                if row != self.row.1 { self.row = (now, row); return }
+                if now - self.row.0 < 700 { return }                                             // (half a row, maybe)
+                if self.moves > 0 && t < SLOW && self.row.1 == self.before { return }            // (the click isn't on the screen yet)
                 if !is(px, &SAVE_H) { return if t > SLOW { self.end(now, false, lost()) } }
                 if let Some(n) = free(px) {
                     self.says = tr("Slot {} is free. Saving there…").replace("{}", &n.to_string());
                     return self.go(now, At::Settle(n));
                 }
-                if self.moves > 0 && t < 600 { return }                                            // (half a row, maybe)
                 let n = slot(px);
                 if n == Some(128) { self.dir = -1 }
                 if self.moves > 90 || (n == Some(101) && self.dir < 0) {
@@ -250,7 +286,7 @@ impl Job {
                 self.before = Self::save_row(px);
                 self.moves += 1;
                 // (1 to 100 are SHRUB's own sounds: past them in bigger steps)
-                self.queue.push((now, Act::Turn(if n.is_none() && self.dir > 0 { 8 } else { self.dir })));
+                self.queue.push((now, Act::Turn(KNOB_1, if n.is_none() && self.dir > 0 { 8 } else { self.dir })));
                 self.go(now, At::Search)
             }
             At::Settle(n) => {
@@ -262,12 +298,33 @@ impl Job {
             At::Saving(n) => {
                 if is(px, &SAVED) && !is(px, &SAVE_H) {
                     self.end(now, true, tr("Saved in slot {}. No other sound was replaced.").replace("{}", &n.to_string()))
-                } else if t > SLOW + 2000 {
-                    self.end(now, false, tr("I pressed SAVE for slot {}, but never saw SHRUB say SAVED. Please look at that slot.").replace("{}", &n.to_string()))
+                } else if t > 3000 && !is(px, &SAVE_H) {
+                    // SAVED shows for a moment, often gone before the FM-1 has sent it: the save page opened again (one
+                    // SAVE only opens it) names a saved sound's own slot
+                    self.tap(now, SAVE);
+                    self.go(now, At::Check(n))
+                } else if t > SLOW + 2000 && free(px) == Some(n) && self.moves < 90 {
+                    self.moves += 30;            // (still on the save page, the slot still free: SAVE was missed)
+                    self.go(now, At::Settle(n))
+                } else if t > SLOW + 2000 { self.unsure(now, n) }
+            }
+            At::Check(n) => {
+                if t > SURE && is(px, &SAVE_H) && slot(px) == Some(n) && free(px).is_none() {
+                    self.end(now, true, tr("Saved in slot {}. No other sound was replaced.").replace("{}", &n.to_string()))
+                } else if t > SURE + SLOW && !is(px, &SAVE_H) && self.tries < 5 {
+                    self.tries = 5;              // (that SAVE was missed; at worst it saves this sound on itself)
+                    self.tap(now, SAVE);
+                    self.go(now, At::Check(n))
+                } else if t > SURE + SLOW {
+                    self.unsure(now, n)
                 }
             }
             At::End => {}
         }
+    }
+
+    fn unsure(&mut self, now: u64, n: u8) {
+        self.end(now, false, tr("I pressed SAVE for slot {}, but never saw SHRUB say SAVED. Please look at that slot.").replace("{}", &n.to_string()))
     }
 
     fn sound_ok(&mut self, now: u64, poly: bool, already: bool) {
@@ -300,6 +357,33 @@ impl crate::App {
 
     /// Every frame, on any page: the job goes on to its end (a held SEQ is always let go).
     pub(crate) fn shrub_tick(&mut self, ctx: &egui::Context) {
+        #[cfg(debug_assertions)]   // (tests: a button's name written to the file FM1_SHRUB_RUN names presses it)
+        if let Ok(f) = std::env::var("FM1_SHRUB_RUN") {
+            ctx.request_repaint_after(Duration::from_millis(100));
+            if let Ok(w) = std::fs::read_to_string(&f) {
+                let _ = std::fs::remove_file(&f);
+                match w.trim() {
+                    "chords" => self.shrub_start(Kind::Sound { poly: true }),
+                    "single" => self.shrub_start(Kind::Sound { poly: false }),
+                    "lane-chords" => self.shrub_start(Kind::Lane { poly: true }),
+                    "lane-single" => self.shrub_start(Kind::Lane { poly: false }),
+                    "save" => self.shrub_start(Kind::Save),
+                    "stop" => if let (Some(j), Some(t)) = (&mut self.shrub_slots.job, self.shrub_slots.t0) { j.stop(t.elapsed().as_millis() as u64) },
+                    w => for l in w.lines() {      // (or raw: "press ID 0|1", "turn KNOB N", "note N VELOCITY")
+                        let v: Vec<i32> = l.split(' ').skip(1).filter_map(|x| x.parse().ok()).collect();
+                        if let (Some(link), [a, b]) = (&self.link, v.as_slice()) {
+                            match l.split(' ').next() {
+                                Some("press") => link.press(*a as u8, *b != 0),
+                                Some("turn") => link.send_remote(&knobs::turn(*a as u8, *b), |p| p.turn(*a as u8, *b)),
+                                Some("note") => { let _ = link.out.lock().unwrap().send(&[if *b > 0 { 0x90 } else { 0x80 }, *a as u8, *b as u8]); }
+                                _ => {}
+                            }
+                        }
+                    },
+                }
+                eprintln!("run {}: shrub {}", w.trim(), self.is_shrub());
+            }
+        }
         let Some(t0) = self.shrub_slots.t0 else { return };
         let now = t0.elapsed().as_millis() as u64;
         let Some(job) = self.shrub_slots.job.as_mut().filter(|j| !j.over()) else { return };
@@ -314,14 +398,20 @@ impl crate::App {
         let was = job.done;
         let acts = job.step(now, &self.shared.lock().unwrap().screen.pixels);
         for a in acts {
+            #[cfg(debug_assertions)]
+            eprintln!("{now} {a:?}");
             match a {
                 Act::Press(id, down) => link.press(id, down),
-                Act::Turn(n) => link.send_remote(&knobs::turn(0, n), |p| p.turn(0, n)),
+                Act::Turn(e, n) => link.send_remote(&knobs::turn(e, n), |p| p.turn(e, n)),
             }
         }
         if was.is_none() && job.done.is_some() {
+            #[cfg(debug_assertions)]
+            eprintln!("job {:?} {:?} after {} ms: {}", job.kind, job.done, now, job.says);
             let s = job.says.clone();
-            self.sh_say(s.clone(), &s);
+            if self.dbg_here && self.slots.page == crate::slots::Page::Edit {
+                if self.sh_speak { crate::shuttle::say(&Self::spoken(&s)) }   // (the page shows it already: no gold message over it)
+            } else { self.sh_say(s.clone(), &s) }
         }
     }
 
@@ -339,8 +429,8 @@ impl crate::App {
                     let w = (ui.available_width() - 12.0).min(520.0);
                     let mut start = None;
                     let mut row = |ui: &mut egui::Ui, title: &str, help: &str, buttons: &[(&'static str, Kind)]| {
-                        ui.label(RichText::new(title).size(26.0).strong().color(ink()));
-                        ui.add(egui::Label::new(RichText::new(help).size(18.0).color(ink())).wrap());
+                        ui.label(RichText::new(title).size(21.0).strong().color(ink()));
+                        ui.add(egui::Label::new(RichText::new(help).size(17.0).color(ink())).wrap());
                         ui.add_space(4.0);
                         ui.horizontal(|ui| {
                             let each = (w - 8.0 * (buttons.len() as f32 - 1.0)) / buttons.len() as f32;
@@ -385,30 +475,37 @@ mod tests {
     }
 
     /// A SHRUB made of the recorded words; each picture reaches the app `lag` ms late.
-    struct Fake { page: &'static str, glo: usize, order: [&'static str; 3], poly: bool, lane: bool, slot: u8, taken: Vec<u8>, saved: Vec<u8>, seq_down: bool, toast: bool, lag: u64, shots: Vec<(u64, Vec<u16>)> }
+    struct Fake { sub: usize, miss: usize, presses: usize, page: &'static str, glo: usize, order: [&'static str; 3], poly: bool, lane: bool, slot: u8, taken: Vec<u8>, saved: Vec<u8>, seq_down: bool, toast: bool, quick: bool, lag: u64, shots: Vec<(u64, Vec<u16>)> }
 
     impl Fake {
-        fn new() -> Fake { Fake { page: "home", glo: 0, order: ["main", "voicing", "global"], poly: false, lane: false, slot: 101, taken: vec![], saved: vec![], seq_down: false, toast: false, lag: 1500, shots: vec![] } }
+        fn new() -> Fake { Fake { sub: 0, miss: 0, presses: 0, page: "home", glo: 0, order: ["main", "voicing", "global"], poly: false, lane: false, slot: 101, taken: vec![], saved: vec![], seq_down: false, toast: false, quick: false, lag: 1500, shots: vec![] } }
         fn act(&mut self, a: Act) {
+            // (every `miss`th press never arrives, as on the real FM-1)
+            if matches!(a, Act::Press(_, true)) { self.presses += 1; if self.miss > 0 && self.presses % self.miss == 0 { return } }
             match a {
                 Act::Press(HOME, true) => { self.page = "home"; self.toast = false }
                 Act::Press(GLO, true) => { if self.order.contains(&self.page) { self.glo = (self.glo + 1) % 3 } self.page = self.order[self.glo] }
-                Act::Press(SAVE, true) if self.page == "save" => { self.saved.push(self.slot); self.page = "home"; self.toast = true }
+                Act::Press(SAVE, true) if self.page == "save" => { self.saved.push(self.slot); if !self.taken.contains(&self.slot) { self.taken.push(self.slot) } else { panic!("saved over {}", self.slot) } self.page = "home"; self.toast = !self.quick }
                 Act::Press(SAVE, true) => self.page = "save",
                 Act::Press(SEQ, true) if self.page == "seq" => { self.seq_down = true; self.page = "short" }
                 Act::Press(SEQ, true) => self.page = "seq",
                 Act::Press(SEQ, false) if self.seq_down => { self.seq_down = false; self.page = "seq" }
                 Act::Press(SEL_ENV, true) => { assert_eq!(self.page, "short"); self.lane = !self.lane }
-                Act::Turn(n) if self.page == "voicing" => self.poly = n < 0,
-                Act::Turn(n) if self.page == "save" => self.slot = (self.slot as i32 + n).clamp(1, 128) as u8,
-                Act::Turn(_) => panic!("a knob turned on {}", self.page),
+                Act::Turn(KNOB_1, n) if self.page == "voicing" && self.sub == 0 => self.poly = n < 0,
+                Act::Turn(SELECT, n) if self.page == "voicing" => self.sub = (self.sub as i32 + n).clamp(0, 6) as usize,
+                Act::Turn(KNOB_1, n) if self.page == "save" => self.slot = (self.slot as i32 + n).clamp(1, 128) as u8,
+                Act::Turn(..) => panic!("a knob turned on {}", self.page),
                 Act::Press(..) => {}
             }
         }
         fn draw(&self) -> Vec<u16> {
             let mut p = vec![0u16; SIZE * SIZE];
             match self.page {
-                "voicing" => { put(&mut p, &VOICING); put(&mut p, if self.poly { &V_POLY } else { &V_MONO }) }
+                "voicing" => {
+                    put(&mut p, &VOICING);
+                    p[11 * SIZE + DOT_0 + self.sub * DOT_STEP] = 0xfee0;
+                    if self.sub == 0 { put(&mut p, if self.poly { &V_POLY } else { &V_MONO }) }
+                }
                 "seq" => put(&mut p, &SEQ_H),
                 "short" => {
                     put(&mut p, &SHORT_H);
@@ -469,10 +566,36 @@ mod tests {
     fn saves_only_in_a_free_slot() {
         for lag in [100, 1500, 4600] {
             for (slot, taken, want) in [(101, vec![], Some(101)), (101, vec![101, 102], Some(103)), (65, vec![], Some(105)), (127, vec![125, 126, 127, 128], Some(124)), (1, (101..=128).collect(), None)] {
-                let mut f = Fake { slot, taken: taken.clone(), lag, ..Fake::new() };
+                for quick in [false, true] {
+                let mut f = Fake { slot, taken: taken.clone(), quick, lag, ..Fake::new() };
                 let j = f.run(Kind::Save);
                 assert_eq!(f.saved, want.into_iter().collect::<Vec<u8>>(), "from {slot}, taken {taken:?}, lag {lag}: {}", j.says);
-                assert_eq!(j.done, Some(want.is_some()));
+                assert_eq!(j.done, Some(want.is_some()), "{}", j.says);
+                assert_eq!(f.page, "home");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn voicing_left_on_another_page_and_presses_missed() {
+        for sub in 0..7 {
+            for lag in [100, 4600] {
+                let mut f = Fake { sub, lag, ..Fake::new() };
+                assert_eq!(f.run(Kind::Sound { poly: true }).done, Some(true), "page {sub}");
+                assert!(f.poly && f.sub == 0);
+            }
+        }
+        // some jobs may give up, but none may save over a sound, or say it's done when it isn't
+        for miss in 2..9 {
+            for lag in [100, 1500, 4600] {
+                let mut f = Fake { miss, lag, sub: 3, taken: vec![101, 102], quick: miss % 2 == 0, ..Fake::new() };
+                if f.run(Kind::Sound { poly: true }).done == Some(true) { assert!(f.poly) }
+                if f.run(Kind::Lane { poly: true }).done == Some(true) { assert!(f.lane) }
+                f.slot = 101;
+                let j = f.run(Kind::Save);
+                assert!(f.saved.iter().all(|n| *n == 103), "miss {miss}, lag {lag}: saved {:?}", f.saved);
+                assert!(f.saved.len() <= 1 && (j.done != Some(true) || f.saved.len() == 1), "miss {miss}, lag {lag}: {}", j.says);
             }
         }
     }
@@ -483,7 +606,7 @@ mod tests {
             let mut j = Job::new(kind);
             let black = vec![0u16; SIZE * SIZE];
             let mut turned = false;
-            for now in (0..100_000).step_by(50) { for a in j.step(now, &black) { turned |= matches!(a, Act::Turn(_)) } }
+            for now in (0..100_000).step_by(50) { for a in j.step(now, &black) { turned |= matches!(a, Act::Turn(..)) } }
             assert_eq!(j.done, Some(false));
             assert!(!turned);
         }
@@ -530,7 +653,7 @@ mod tests {
                 let (_, j, t0) = job.as_mut().unwrap();
                 for a in j.step(t0.elapsed().as_millis() as u64, &px) {
                     println!("{path} {:?} {a:?}", j.at);
-                    body += &match a { Act::Press(id, d) => format!("P {id} {}\n", d as u8), Act::Turn(n) => format!("T {n}\n") };
+                    body += &match a { Act::Press(id, d) => format!("P {id} {}\n", d as u8), Act::Turn(e, n) => format!("T {e} {n}\n") };
                 }
                 if j.over() { println!("{path} {:?} {}", j.done, j.says); body += &format!("END {:?} {}\n", j.done, j.says) }
             }
