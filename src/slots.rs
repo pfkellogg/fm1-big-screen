@@ -600,6 +600,7 @@ impl crate::App {
     }
 
     pub(crate) fn slots_tick(&mut self, ctx: &egui::Context) {
+        self.shrub_tick(ctx);
         self.slot_show_tick(ctx);
         self.fx_tick(ctx);
         self.slots_check();
@@ -625,6 +626,7 @@ impl crate::App {
     }
 
     pub(crate) fn slots_page(&mut self, ctx: &egui::Context) {
+        if self.slots.page == Page::Edit && self.is_shrub() { return self.shrub_page(ctx) }   // (SHRUB: shrubslots.rs; SLOOP's questions are not sent to it)
         self.slots_ask();
         ctx.request_repaint_after(Duration::from_millis(33));
         egui::CentralPanel::default().frame(panel()).show(ctx, |ui| {
@@ -647,7 +649,7 @@ impl crate::App {
     }
 
     /// The FM-1's screen, live, this big.
-    fn slots_screen(&self, ui: &mut egui::Ui, side: f32) {
+    pub(crate) fn slots_screen(&self, ui: &mut egui::Ui, side: f32) {
         let (r, _) = ui.allocate_exact_size(vec2(side, side), Sense::hover());
         let p = ui.painter();
         p.rect_filled(r, 12.0, Color32::BLACK);

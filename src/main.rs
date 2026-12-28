@@ -60,6 +60,7 @@ mod rack;
 mod slotfx;
 mod slots;
 mod shrubpages;
+mod shrubslots;
 mod smooth;
 mod sweeten;
 mod voicefx;
@@ -680,6 +681,8 @@ struct App {
     knobs: knobs::Knobs,
     /// The debugger's Slots info and How the FM-1 works pages (slots.rs).
     slots: slots::Slots,
+    /// The slot editor on SHRUB (shrubslots.rs).
+    shrub_slots: shrubslots::ShrubSlots,
     /// The MIDI debugger's window (debugui.rs).
     dbg: debugui::DebugUi,
     /// The bug button: the debugger in this window, in place of the Big Screen (debugui.rs), till "Back".
@@ -959,6 +962,7 @@ impl App {
             screen_at: None,
             bug_at: None,
             slot_at: None,
+            shrub_slots: Default::default(),
             last_move: Instant::now(),
             install: None,
             confirming: false,
@@ -6288,7 +6292,8 @@ impl eframe::App for App {
                             ui.label(egui::RichText::new(match self.slots.page {
                                 slots::Page::Messages => tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log."),
                                 slots::Page::Slots => "The sounds stored in the FM-1, and the knobs that shape them. Works with SLOOP.",
-                                slots::Page::Edit => tr("Hear it live. Save it where it lives. Works with SLOOP."),
+                                slots::Page::Edit if self.is_shrub() => tr("SHRUB: play chords, and keep your sound in a free slot."),
+                                slots::Page::Edit => tr("Hear it live. Save it where it lives. Works with SLOOP and SHRUB."),
                                 slots::Page::Works => "The FM-1's chip, its memory, what runs when, and how a computer talks to it.",
                             }).size(14.0).color(Color32::from_gray(130)));
                         });
@@ -6406,6 +6411,8 @@ impl eframe::App for App {
             }
         }
         self.mute_safety(ctx.input(|i| i.stable_dt).min(0.1));
+        #[cfg(debug_assertions)]
+        if std::env::var("FM1_AS_SHRUB").is_ok() { self.dbg_here = true; self.slots.page = slots::Page::Edit }
         #[cfg(debug_assertions)]   // (tests: FM1_MUTE_AT=12,20 presses Mute FM-1 those seconds after the start)
         if let Ok(at) = std::env::var("FM1_MUTE_AT") {
             static DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
