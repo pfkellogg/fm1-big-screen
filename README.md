@@ -56,6 +56,14 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.29: two keyboards of the same model
+
+Two Keystation 49s, say: each one plays, with its own panel, **#1** and **#2**. (Before, the app took them for one.)
+
+- **The spyglass says who is playing, live:** "Keystation 49 MK3 #1", "#2", or "#1 + #2" when both play.
+- **Each its own sound:** press 1, 2, 3 or Dr on a keyboard's panel to pick the FM-1 track it plays.
+- On a Mac, macOS sometimes lists only one of the two. The app notices, and asks macOS to look again.
+
 ### New in 1.4.27: the Music Spectrum Display
 
 Click the **Spectrum** icon (coloured bars, top left) to see the FM-1's sound move: low notes on the left, high notes on the right,
