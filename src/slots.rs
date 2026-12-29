@@ -42,6 +42,24 @@ struct Heard {
 
 static HEARD: Mutex<Option<Heard>> = Mutex::new(None);
 
+/// Which slot page fits the firmware on the FM-1.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum For { NoFm1, Asking, Sloop, Shrub, Other(String) }
+
+/// `says`: the firmware's own answer (only SLOOP's family answers); `shrub`: seen on its screen, or its identity;
+/// `waited`: long enough for an answer; `name`: what to call it when it doesn't say.
+/// Only a firmware that says SLOOP gets SLOOP's page: its slots are written to flash, at SLOOP's own places.
+fn fits(connected: bool, says: Option<&str>, shrub: bool, waited: bool, name: &str) -> For {
+    match says {
+        _ if !connected => For::NoFm1,
+        Some(s) if s.to_uppercase().contains("SLOOP") => For::Sloop,
+        Some(_) => For::Other(name.to_string()),
+        None if shrub => For::Shrub,
+        None if waited => For::Other(name.to_string()),
+        None => For::Asking,
+    }
+}
+
 fn v14(b: &[u8]) -> i32 { (b[0] as i32 | (b[1] as i32) << 7) - 8192 }
 
 fn text(b: &[u8], i: &mut usize) -> Option<String> {
@@ -205,6 +223,8 @@ const BIRDS: [&str; 8] = ["Loon", "Kokako", "Cuckoo", "Bellbird", "Wood Thrush",
 
 #[derive(Default)]
 pub struct Slots {
+    /// When this FM-1 was connected (slots_for: how long to wait for its answer).
+    since: Option<Instant>,
     playing: Option<Playing>,
     /// GRAND PNO before (false) or after (true), playing on this computer: its sound, since when, how long
     ab: Option<(bool, crate::slotfx::Quiet, Instant, Duration)>,
@@ -625,8 +645,61 @@ impl crate::App {
         if n > 0 { self.slots_send(&[0x90 | track, n, 92]) }
     }
 
+    /// An FM-1 was just connected, maybe with another firmware under the same USB name: nothing kept from before.
+    pub(crate) fn slots_forget(&mut self) {
+        *HEARD.lock().unwrap() = None;
+        self.slots.since = Some(Instant::now());
+    }
+
+    pub(crate) fn slots_for(&self) -> For {
+        let shrub = self.is_shrub();
+        let s = self.shared.lock().unwrap();
+        let says = s.firmware.as_deref();
+        let name = match says {
+            Some(i) => crate::screen::firmware_name(i, s.identity.as_deref()),
+            None => crate::screen::community(None, s.identity.as_deref(), &self.port).map_or(self.port.clone(), |c| c.name.to_string()),
+        };
+        #[cfg(debug_assertions)]   // (tests: the page seen with another firmware plugged in)
+        if std::env::var("FM1_AS_SHRUB").is_ok() { return For::Shrub }
+        #[cfg(debug_assertions)]
+        if let Ok(f) = std::env::var("FM1_AS_OTHER") { return fits(true, Some(&f), false, true, &f) }
+        fits(self.link.is_some(), says, shrub, self.slots.since.is_none_or(|t| t.elapsed() > Duration::from_secs(5)), &name)
+    }
+
+    /// The slot page when it can't edit this FM-1: why, in big words.
+    fn no_slots_page(&mut self, ctx: &egui::Context, big: String, more: &str) {
+        ctx.request_repaint_after(Duration::from_millis(200));
+        egui::CentralPanel::default().frame(panel()).show(ctx, |ui| {
+            let side = (ui.available_height() - 24.0).min(ui.available_width() * 0.5).max(200.0);
+            ui.horizontal_top(|ui| {
+                self.slots_screen(ui, side);
+                ui.add_space(18.0);
+                ui.vertical(|ui| {
+                    ui.add(egui::Label::new(RichText::new(big).size(28.0).strong().color(amber())).wrap());
+                    ui.add_space(12.0);
+                    ui.add(egui::Label::new(RichText::new(more).size(20.0).color(ink())).wrap());
+                });
+            });
+        });
+    }
+
     pub(crate) fn slots_page(&mut self, ctx: &egui::Context) {
-        if self.slots.page == Page::Edit && self.is_shrub() { return self.shrub_page(ctx) }   // (SHRUB: shrubslots.rs; SLOOP's questions are not sent to it)
+        if self.slots.page == Page::Edit {
+            match self.slots_for() {
+                For::Shrub => return self.shrub_page(ctx),       // (shrubslots.rs; SLOOP's questions are not sent to it)
+                For::Sloop | For::NoFm1 => {}
+                For::Asking => {
+                    self.slots_ask();
+                    return self.no_slots_page(ctx, tr("Looking at which firmware is on the FM-1…").into(), "");
+                }
+                For::Other(name) => {
+                    let silent = self.shared.lock().unwrap().firmware.is_none();
+                    if silent { self.slots_ask() }               // (a late answer still opens SLOOP's page)
+                    let more = if silent { tr("The slot editor works with SLOOP and SHRUB. If SHRUB is on this FM-1, turn the big screen on and press HOME on the FM-1.") } else { tr("The slot editor works with SLOOP and SHRUB, not with this firmware. Nothing on your FM-1 was changed.") };
+                    return self.no_slots_page(ctx, tr("No slot editor for {}").replace("{}", &name), more);
+                }
+            }
+        }
         self.slots_ask();
         ctx.request_repaint_after(Duration::from_millis(33));
         egui::CentralPanel::default().frame(panel()).show(ctx, |ui| {
@@ -1480,6 +1553,20 @@ fn letters(m: &[u8]) -> String { m.iter().map(|&b| if (32..127).contains(&b) { b
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_firmware_gets_its_own_slot_page() {
+        let f = |says, shrub, waited| fits(true, says, shrub, waited, "X");
+        assert_eq!(fits(false, Some("FELUCCA SLOOP 2.8.5"), true, true, "X"), For::NoFm1);
+        assert_eq!(f(Some("FELUCCA SLOOP 2.8.5"), false, false), For::Sloop);
+        assert_eq!(f(Some("FELUCCA SLOOP 3.4.5"), true, true), For::Sloop);          // (what it says wins over its screen)
+        assert_eq!(f(None, true, false), For::Shrub);
+        assert_eq!(f(Some("FELUCCA v2.1.1"), false, true), For::Other("X".into()));   // (Felucca, Skiff: the same USB name as SLOOP)
+        assert_eq!(f(Some("FELUCCA v2.1.1"), true, true), For::Other("X".into()));
+        assert_eq!(f(None, false, false), For::Asking);
+        assert_eq!(f(None, false, true), For::Other("X".into()));
+    }
+
 
     #[test]
     fn who_plays_together() {

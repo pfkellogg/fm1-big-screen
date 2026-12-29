@@ -383,7 +383,7 @@ impl crate::App {
         #[cfg(debug_assertions)]   // (tests: the page seen with another firmware plugged in)
         if std::env::var("FM1_AS_SHRUB").is_ok() { return true }
         let s = self.shared.lock().unwrap();
-        s.shrub_seen || s.identity.as_deref().is_some_and(|id| crate::OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o)))
+        s.firmware.is_none() && (s.shrub_seen || s.identity.as_deref().is_some_and(|id| crate::OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o))))    // (SHRUB never says what it is: one that does isn't SHRUB)
     }
 
     fn shrub_start(&mut self, kind: Kind) {

@@ -1386,6 +1386,7 @@ impl App {
                         s.firmware = None;
                         s.sound = None;
                     }
+                    self.slots_forget();
                     self.firmware_checked = false;
                     self.link = open(&port, self.shared.clone(), self.played.clone(), ctx.clone(), true);
                     self.port = port;
@@ -6300,11 +6301,11 @@ impl eframe::App for App {
                         let r = at.unwrap_or_else(|| Rect::from_min_size(egui::pos2(ctx.screen_rect().right() - 56.0, ctx.screen_rect().top() + 64.0), vec2(46.0, 46.0)));
                         let back = back_button(ctx, r);
                         // (SHRUB's page: one low line, so nothing under it is cut)
-                        let low = self.slots.page == slots::Page::Edit && self.is_shrub();
+                        let low = self.slots.page == slots::Page::Edit && self.slots_for() == slots::For::Shrub;
                         if low {
                             ui.add(egui::Label::new(egui::RichText::new(tr("Slot editor: SHRUB")).size(17.0).strong().color(debugui::ink())).truncate());
                         } else { ui.vertical(|ui| {
-                            ui.label(egui::RichText::new(if self.slots.page == slots::Page::Edit { tr("Slot editor") } else { tr("Debugger") }).size(22.0).strong().color(if debugui::dark() { Color32::from_rgb(236, 238, 242) } else { Color32::from_rgb(22, 24, 28) }));
+                            ui.label(egui::RichText::new(if self.slots.page != slots::Page::Edit { tr("Debugger").to_string() } else if self.slots_for() == slots::For::Sloop { format!("{}: SLOOP", tr("Slot editor")) } else { tr("Slot editor").to_string() }).size(22.0).strong().color(if debugui::dark() { Color32::from_rgb(236, 238, 242) } else { Color32::from_rgb(22, 24, 28) }));
                             ui.label(egui::RichText::new(match self.slots.page {
                                 slots::Page::Messages => tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log."),
                                 slots::Page::Slots => "The sounds stored in the FM-1, and the knobs that shape them. Works with SLOOP.",

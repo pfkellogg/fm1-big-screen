@@ -612,4 +612,8 @@ pub const T: &[(&str, &str)] = &[
     ("AirDrop is on: Wi-Fi notes can drop", "AirDrop está activo: se pierden notas por Wi-Fi"),
     ("Turn it off", "Apagarlo"),
     ("Your Mac's AirDrop and Handoff radio keeps pulling its Wi-Fi off the FM-1's channel, so notes get lost or stick. Turn it off opens Terminal: type your Mac password there. It comes back when the Mac restarts or AirDrop is used.", "La radio de AirDrop y Handoff de tu Mac saca una y otra vez su Wi-Fi del canal del FM-1, y las notas se pierden o se quedan pegadas. Apagarlo abre Terminal: escribe allí la contraseña de tu Mac. Vuelve cuando el Mac se reinicia o se usa AirDrop."),
+    ("Looking at which firmware is on the FM-1…", "Mirando qué firmware tiene el FM-1…"),
+    ("No slot editor for {}", "No hay editor de slots para {}"),
+    ("The slot editor works with SLOOP and SHRUB, not with this firmware. Nothing on your FM-1 was changed.", "El editor de slots funciona con SLOOP y SHRUB, no con este firmware. No se cambió nada en tu FM-1."),
+    ("The slot editor works with SLOOP and SHRUB. If SHRUB is on this FM-1, turn the big screen on and press HOME on the FM-1.", "El editor de slots funciona con SLOOP y SHRUB. Si este FM-1 tiene SHRUB, enciende la pantalla grande y pulsa HOME en el FM-1."),
 ];
