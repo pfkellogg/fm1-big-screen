@@ -6122,6 +6122,7 @@ impl eframe::App for App {
         }
         self.had_link = self.link.is_some();
         lookout::FM1_HERE.store(self.link.is_some(), std::sync::atomic::Ordering::Relaxed);
+        *lookout::FM1_NAME.lock().unwrap() = if self.link.is_some() { self.port.clone() } else { String::new() };
         // a keyboard's knob or slider moved, or another keyboard played: saved (at most every 3 s), so it's as left at the next start
         let last = keys::LAST_PLAYED.lock().unwrap().clone();
         if last != self.last_saved_played {

@@ -78,11 +78,40 @@ pub fn keyboard_line() -> String {
 }
 pub static KEYBOARD: Mutex<String> = Mutex::new(String::new());
 
-/// The spyglass's header on two lines: the keyboard, then the synth ("♪ AIK Grand Piano · Adaptive").
+/// The linked FM-1's name on USB ("HALF-DUSK FM-1"), set every frame: the header's second line when its firmware doesn't
+/// say which sound plays.
+pub static FM1_NAME: Mutex<String> = Mutex::new(String::new());
+
+/// The spyglass's header on two lines: the keyboard, then the synth ("♪ AIK Grand Piano · Adaptive"), or the firmware
+/// ("♪ FM-1 · HALF-DUSK") when its sound isn't known. The keyboard shows even when neither is.
 pub fn header(synth: Option<String>) -> Option<String> {
-    let synth = synth?;
-    let kb = keyboard_line();
-    Some(if kb.is_empty() { format!("\u{266a}  {synth}") } else { format!("{kb}\n\u{266a}  {synth}") })
+    header_of(&keyboard_line(), synth.or_else(|| firmware_line(&FM1_NAME.lock().unwrap())))
+}
+fn header_of(kb: &str, synth: Option<String>) -> Option<String> {
+    match (kb.is_empty(), synth) {
+        (true, None) => None,
+        (false, None) => Some(kb.to_string()),
+        (true, Some(s)) => Some(format!("\u{266a}  {s}")),
+        (false, Some(s)) => Some(format!("{kb}\n\u{266a}  {s}")),
+    }
+}
+/// "HALF-DUSK FM-1" -> "FM-1 · HALF-DUSK"; nothing for a name that says nothing ("Felucca": many firmwares).
+fn firmware_line(port: &str) -> Option<String> {
+    let n = port.replace("FM-1", " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    let low = n.to_lowercase();
+    (!n.is_empty() && !low.contains("felucca") && !low.contains("sinco")).then(|| format!("FM-1 \u{00B7} {n}"))
+}
+#[cfg(test)]
+mod header_tests {
+    #[test]
+    fn the_keyboard_shows_without_a_sound_name() {
+        use super::{firmware_line, header_of};
+        assert_eq!(header_of("Keystation 49 MK3 #2", None).as_deref(), Some("Keystation 49 MK3 #2"));
+        assert_eq!(header_of("K", firmware_line("HALF-DUSK FM-1")).as_deref(), Some("K\n\u{266a}  FM-1 \u{00B7} HALF-DUSK"));
+        assert_eq!(header_of("", None), None);
+        assert_eq!(firmware_line("Felucca"), None);
+        assert_eq!(firmware_line("FM-1"), None);
+    }
 }
 
 /// For the spyglass: "AIK Piano · Rick's flavor" while the AIK Piano is what plays (no FM-1, no synth found, no Mellotron).

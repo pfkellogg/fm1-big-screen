@@ -134,7 +134,7 @@ impl Glass {
                 j
             };
             // Inside the glass: its bottom just above the note's name, as big as the glass is wide where it sits.
-            let (inner, bottom) = (d * 0.45, -d * 0.18);
+            let (inner, bottom) = (d * 0.45, -d * 0.215);
             let mut size = (d * 0.085).max(12.0);
             for _ in 0..40 {
                 let gs = p.fonts(|f| f.layout_job(job(size, SOUND))).size();
@@ -181,7 +181,9 @@ impl Glass {
         let size = if matches!(self.shown, Some(Shown::Chord { .. })) { d * 0.10 } else { d * 0.115 };
         if !name.is_empty() {
             let g = fit(name, size, d * 0.72);
-            p.galley(c + vec2(0.0, -d * 0.13) - g.size() / 2.0, g, TEXT);
+            // (clear of the staff's top line and a high note's ledger lines; higher still with no sound's name over it)
+            let up = if sound.is_some() { 0.163 } else { 0.18 };
+            p.galley(c + vec2(0.0, -d * up) - g.size() / 2.0, g, TEXT);
         }
         let w = d * if hearing { 0.42 } else { 0.45 };
         let staff_x = if hearing { -d * 0.165 } else { 0.0 };
