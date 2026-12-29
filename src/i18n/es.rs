@@ -616,4 +616,12 @@ pub const T: &[(&str, &str)] = &[
     ("No slot editor for {}", "No hay editor de slots para {}"),
     ("The slot editor works with SLOOP and SHRUB, not with this firmware. Nothing on your FM-1 was changed.", "El editor de slots funciona con SLOOP y SHRUB, no con este firmware. No se cambió nada en tu FM-1."),
     ("The slot editor works with SLOOP and SHRUB. If SHRUB is on this FM-1, turn the big screen on and press HOME on the FM-1.", "El editor de slots funciona con SLOOP y SHRUB. Si este FM-1 tiene SHRUB, enciende la pantalla grande y pulsa HOME en el FM-1."),
+    ("Spectrum", "Espectro"),
+    ("Hide the music spectrum", "Ocultar el espectro musical"),
+    ("Music spectrum: the FM-1's sound as moving bars, low notes on the left, high notes on the right. Click the bars to make them big", "Espectro musical: el sonido del FM-1 en barras que se mueven, notas graves a la izquierda y agudas a la derecha. Haz clic en las barras para verlas en grande"),
+    ("Low notes", "Notas graves"),
+    ("Middle", "Medias"),
+    ("High notes", "Notas agudas"),
+    ("No sound comes from the FM-1 over USB", "No llega sonido del FM-1 por USB"),
+    ("Plug in the FM-1 with its USB cable to see its sound", "Conecta el FM-1 con su cable USB para ver su sonido"),
 ];

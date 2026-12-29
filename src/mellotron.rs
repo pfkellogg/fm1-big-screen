@@ -981,6 +981,13 @@ pub fn label() -> Option<String> {
     Some(names.join(" + "))   // (who plays it is the spyglass's first line: lookout::keyboard_line)
 }
 
+/// For the spectrum: its last `n` samples and their rate, while it plays.
+pub fn recent(n: usize) -> Option<(Vec<f32>, f32)> {
+    let e = current().lock().unwrap().clone()?;
+    let en = e.lock().unwrap();
+    en.ring.listening().then(|| en.ring.recent(n))
+}
+
 /// For the spyglass: the Mellotron's real sound while it plays.
 pub fn wave(hz: Option<f64>) -> Option<Vec<f32>> {
     let e = current().lock().unwrap().clone()?;

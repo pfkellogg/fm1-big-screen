@@ -432,5 +432,13 @@
   "Slot editor": "Slot-Editor",
   "Slots": "Slots",
   "Hear it live. Save it where it lives. Works with SLOOP.": "Live hören. Dort speichern, wo er lebt. Funktioniert mit SLOOP.",
-  "The slot editor: change a sound in the FM-1, hear it live, save it where it lives. Back with Esc": "Der Slot-Editor: einen Klang im FM-1 ändern, live hören und dort speichern, wo er lebt. Zurück mit Esc"
+  "The slot editor: change a sound in the FM-1, hear it live, save it where it lives. Back with Esc": "Der Slot-Editor: einen Klang im FM-1 ändern, live hören und dort speichern, wo er lebt. Zurück mit Esc",
+  "Spectrum": "Spektrum",
+  "Hide the music spectrum": "Musikspektrum ausblenden",
+  "Music spectrum: the FM-1's sound as moving bars, low notes on the left, high notes on the right. Click the bars to make them big": "Musikspektrum: der Klang des FM-1 als bewegte Balken, tiefe Töne links, hohe Töne rechts. Klick auf die Balken, um sie groß zu sehen",
+  "Low notes": "Tiefe Töne",
+  "Middle": "Mitte",
+  "High notes": "Hohe Töne",
+  "No sound comes from the FM-1 over USB": "Vom FM-1 kommt kein Ton über USB",
+  "Plug in the FM-1 with its USB cable to see its sound": "Schließ das FM-1 mit seinem USB-Kabel an, um seinen Klang zu sehen"
 }

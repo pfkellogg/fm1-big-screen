@@ -432,5 +432,13 @@
   "Slot editor": "スロットエディター",
   "Slots": "スロット",
   "Hear it live. Save it where it lives. Works with SLOOP.": "その場で聴いて、元の場所に保存。SLOOPで使えます。",
-  "The slot editor: change a sound in the FM-1, hear it live, save it where it lives. Back with Esc": "スロットエディター：FM-1の音を変えて、その場で聴き、元の場所に保存します。Escで戻る"
+  "The slot editor: change a sound in the FM-1, hear it live, save it where it lives. Back with Esc": "スロットエディター：FM-1の音を変えて、その場で聴き、元の場所に保存します。Escで戻る",
+  "Spectrum": "スペクトル",
+  "Hide the music spectrum": "音楽スペクトルを隠す",
+  "Music spectrum: the FM-1's sound as moving bars, low notes on the left, high notes on the right. Click the bars to make them big": "音楽スペクトル：FM-1 の音を動くバーで表示します。左が低い音、右が高い音です。バーをクリックすると大きくなります",
+  "Low notes": "低い音",
+  "Middle": "中くらい",
+  "High notes": "高い音",
+  "No sound comes from the FM-1 over USB": "FM-1 から USB で音が届いていません",
+  "Plug in the FM-1 with its USB cable to see its sound": "FM-1 を USB ケーブルでつなぐと、その音が見えます"
 }

@@ -86,6 +86,18 @@ This is new. It was tested on one real FM-1 with SHRUB V2.73, and on V2.78 in a 
 
 Also: long gold messages now wrap, so they are no longer cut off at the sides.
 
+### New: the Music Spectrum Display
+
+Click the **Spectrum** icon (coloured bars, top left) to see the FM-1's sound move: low notes on the left, high notes on the right,
+each bar as tall as it's loud. White marks show the highest point of the last moments.
+
+- The bars take the piano's place, so the FM-1's screen stays just as big. In the simple view they go at its two sides.
+- **Click the bars** to fill the window; click again, or press Esc, to make them small.
+- **Click the icon again** to put the piano back.
+
+It shows the FM-1's own sound from its USB cable, with any firmware that sends its sound over USB. With the FM-1 over Bluetooth or
+Wi-Fi alone there's no sound to show, and it says so.
+
 ### New in 1.4.24: Mute FM-1
 
 Recording the FM-1 into Ableton, or listening on your computer? **Mute FM-1**, beside **Settings** at the bottom, silences the FM-1's

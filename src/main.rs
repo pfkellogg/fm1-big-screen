@@ -53,6 +53,7 @@ mod mellotron;
 mod pitch;
 mod rich;
 mod scope;
+mod spectrum;
 mod shuttle;
 mod screen;
 mod fit;
@@ -826,6 +827,9 @@ struct App {
     glass_float: bool,
     /// The figure button: the FM-1's screen alone, big (simple), or the whole app (full), as on the wooden Big Screen
     simple_view: bool,
+    /// The Music Spectrum Display (spectrum.rs): off, in the keys' room, or the whole window.
+    spectrum: spectrum::Show,
+    spectrum_bars: spectrum::Spectrum,
     float: Arc<Mutex<Float>>,
     /// The size and place its window opens with.
     float_open: (f32, Option<Pos2>),
@@ -1190,6 +1194,8 @@ impl App {
             },
             glass_float: saved["spyglass_float"].as_bool().unwrap_or(false),
             simple_view: saved["simple_view"].as_bool().unwrap_or(false),
+            spectrum: spectrum::Show::from_key(saved["spectrum"].as_u64().unwrap_or(0)),
+            spectrum_bars: Default::default(),
             float: Arc::new(Mutex::new(Float { glass: glass::Glass::default(), size: float_size, at: float_at, close: false, dirty: false })),
             // FM1_GLASS_AT=x,y: the floating spyglass there (filming)
             float_open: (float_size, std::env::var("FM1_GLASS_AT").ok().and_then(|v| { let (x, y) = v.split_once(',')?; Some(egui::pos2(x.trim().parse().ok()?, y.trim().parse().ok()?)) }).or(float_at)),
@@ -1298,6 +1304,7 @@ impl App {
         s["guitar_mix"] = json!(guitar::MIX.load(std::sync::atomic::Ordering::Relaxed));
         s["guitar_sliders"] = json!(guitar::SLIDERS.iter().map(|row| row.iter().map(|a| a.load(std::sync::atomic::Ordering::Relaxed)).collect::<Vec<u32>>()).collect::<Vec<_>>());
         s["debugger_light"] = json!(!debugui::is_dark());
+        s["spectrum"] = json!(self.spectrum.key());
         if let Some(at) = self.main_at {
             s["window_x"] = json!(at.x);
             s["window_y"] = json!(at.y);
@@ -1406,7 +1413,7 @@ impl App {
             *self.keys_out.lock().unwrap() = self.link.as_ref().map(|l| l.out.clone());
             self.keep_keys(ctx);
             self.check_new_firmware();
-            let listen = self.glass_on || self.fm1_muted.is_some();   // (muted: the safety hears whether USB still sounds)
+            let listen = self.glass_on || self.fm1_muted.is_some() || self.spectrum != spectrum::Show::Off;   // (muted: the safety hears whether USB still sounds)
             if listen && self.listener.as_ref().is_none_or(|l| l.dead()) {
                 self.listener = scope::open(self.sound_in.clone());
             } else if !listen {
@@ -6006,6 +6013,8 @@ impl eframe::App for App {
     /// Filming only: the pretend mouse's moves and clicks go in as a real mouse's do.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         if raw.viewport_id != egui::ViewportId::ROOT { return }      // (the spyglass's window asks too)
+        #[cfg(debug_assertions)]
+        Self::test_clicks(ctx, raw);
         if self.film_now.is_none() {
             let Some((to, dy, ms)) = self.film.pop_front() else { return };
             let ptr = self.film_ptr.get_or_insert_with(|| announce::Pointer::new(to + vec2(-260.0, 220.0)));
@@ -6255,6 +6264,10 @@ impl eframe::App for App {
         if self.last_move.elapsed() < BAR_FOR && ctx.memory(|m| m.any_popup_open()) {
             self.last_move = Instant::now();
         }
+        let escape = if escape && self.spectrum == spectrum::Show::Big && !self.dbg_here {
+            self.spectrum_click(ctx);   // (Esc: the big spectrum small again)
+            false
+        } else { escape };
         if full_key || (escape && self.full_screen) {
             self.full_screen = !self.full_screen && !escape;
             ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.full_screen));
@@ -6427,6 +6440,15 @@ impl eframe::App for App {
             }
         }
         self.mute_safety(ctx.input(|i| i.stable_dt).min(0.1));
+        #[cfg(debug_assertions)]   // (tests: FM1_SPECTRUM=1 small, 2 big; FM1_FAKE_SOUND=1 a chord to look at, made here and never played)
+        {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            if let Ok(v) = std::env::var("FM1_SPECTRUM") { ONCE.call_once(|| { self.spectrum = spectrum::Show::from_key(v.parse().unwrap_or(1)); self.simple_view = std::env::var("FM1_SIMPLE").is_ok(); }) }
+            if std::env::var("FM1_FAKE_SOUND").is_ok() {
+                let x: Vec<f32> = (0..8192).map(|i| { let t = i as f32 / 48000.0; [65.4f32, 130.8, 164.8, 196.0, 261.6].iter().flat_map(|f| (1..14).map(move |h| (f * h as f32, h as f32))).map(|(f, h)| 0.1 / h.powf(1.3) * (std::f32::consts::TAU * f * t).sin()).sum() }).collect();
+                self.sound_in.lock().unwrap().take(&x, 48000.0, true);
+            }
+        }
         #[cfg(debug_assertions)]
         if std::env::var("FM1_OPEN_SLOTS").is_ok() { self.dbg_here = true; self.slots.page = slots::Page::Edit }
         #[cfg(debug_assertions)]   // (tests: FM1_MUTE_AT=12,20 presses Mute FM-1 those seconds after the start)
@@ -6503,7 +6525,14 @@ impl eframe::App for App {
                     }
                 })); }
         }
-        if self.lights_on && !showing_help && !stale && !simple {
+        if !showing_help { self.spectrum_frame(ctx) }
+        if self.lights_on && !showing_help && !stale && !simple && self.spectrum == spectrum::Show::Strip {
+            // the spectrum in the keys' room: the same height, so the FM-1's screen keeps its size
+            let hit = egui::TopBottomPanel::bottom("lights").exact_height(if fm1_sides { 132.0 } else { 150.0 }).show_separator_line(false)
+                .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 12, right: 12, top: 6, bottom: 6 }))
+                .show(ctx, |ui| self.spectrum_ui(ui, &[ui.max_rect()])).inner;
+            if hit { self.spectrum_click(ctx) }
+        } else if self.lights_on && !showing_help && !stale && !simple {
             let played = self.played.lock().unwrap().keys_down();
             let links: Vec<&Link> = { let mut v: Vec<&Link> = self.link.iter().collect(); if self.locked { v.extend(self.others.iter().filter_map(|u| u.link.as_ref())); } v };
             let held = &mut self.panel_held;
@@ -6671,6 +6700,15 @@ impl eframe::App for App {
             self.bug_at = Some(Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 64.0), vec2(46.0, 46.0)));   // (as bug_button)
             self.slot_at = Some(Rect::from_min_size(egui::pos2(area.right() - 56.0, area.top() + 118.0), vec2(46.0, 46.0)));
             if !showing_help {   // (always there, so the simple view never leaves you without the bar)
+                if simple && self.spectrum == spectrum::Show::Strip && self.spectrum_room(area) {
+                    if let Some(rooms) = Self::spectrum_sides(area) {
+                        if self.spectrum_ui(ui, &rooms) { self.spectrum_click(ctx) }
+                    }
+                }
+                if spectrum::button(ui, area, self.spectrum_shown(area)) {
+                    self.spectrum = if self.spectrum_shown(area) { spectrum::Show::Off } else if self.spectrum_room(area) { spectrum::Show::Strip } else { spectrum::Show::Big };
+                    self.store();
+                }
                 if figure_button(ui, area, self.simple_view) {
                     self.simple_view = !self.simple_view;
                     self.store();
@@ -6680,6 +6718,22 @@ impl eframe::App for App {
                 }
             }
         });
+        if self.spectrum == spectrum::Show::Big && !showing_help {
+            // the whole window; its icon stays where it was, so the same click takes it away
+            let w = ctx.screen_rect();
+            let (hit, off) = egui::Area::new(egui::Id::new("spectrum_big")).order(egui::Order::Tooltip).fixed_pos(w.min).show(ctx, |ui| {
+                ui.painter().rect_filled(w, 0.0, LID_BG);
+                let area = self.bug_at.map_or(w, |b| w.with_min_y(b.top() - 64.0));
+                let hit = self.spectrum_ui(ui, &[Rect::from_min_max(egui::pos2(area.left() + 76.0, area.top() + 10.0), area.max - vec2(14.0, 14.0))]);
+                (hit, spectrum::button(ui, area, true))
+            }).inner;
+            if off {
+                self.spectrum = spectrum::Show::Off;
+                self.store();
+            } else if hit {
+                self.spectrum_click(ctx);
+            }
+        }
         // The Lookout's flash: something new was plugged in (4 s, over everything)
         if let Some(f) = self.lookout.current() {
             let r = ctx.screen_rect();
@@ -6699,6 +6753,86 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// (tests: FM1_CLICKS="6:38,38;9:700,800" clicks there those seconds after the start, without the real mouse)
+    #[cfg(debug_assertions)]
+    fn test_clicks(ctx: &egui::Context, raw: &mut egui::RawInput) {
+        static DONE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        let Ok(list) = std::env::var("FM1_CLICKS") else { return };
+        let t = START.get_or_init(Instant::now).elapsed().as_secs_f32();
+        let n = DONE.load(std::sync::atomic::Ordering::Relaxed);   // (three frames for each: there, down, up)
+        if let Some((at, x, y)) = list.split(';').nth(n / 3).and_then(|c| { let (at, xy) = c.split_once(':')?; let (x, y) = xy.split_once(',')?; Some((at.parse::<f32>().ok()?, x.parse().ok()?, y.parse().ok()?)) }) {
+            if t >= at {
+                let pos = egui::pos2(x, y);
+                raw.events.push(match n % 3 {
+                    0 => egui::Event::PointerMoved(pos),
+                    k => egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: k == 1, modifiers: Default::default() },
+                });
+                DONE.store(n + 1, std::sync::atomic::Ordering::Relaxed);
+            }
+            ctx.request_repaint_after(Duration::from_millis(30));
+        }
+    }
+
+    /// The simple view's free sides, for the spectrum: under its icon at the left, beside the other icons at the right.
+    fn spectrum_sides(area: Rect) -> Option<[Rect; 2]> {
+        let screen = fit(area.with_max_y(area.max.y - 28.0).with_min_y(area.min.y + 6.0));   // (as the simple view draws it)
+        let l = Rect::from_min_max(egui::pos2(area.left() + 10.0, area.top() + 78.0), egui::pos2(screen.left() - 12.0, area.bottom() - 28.0));
+        let r = Rect::from_min_max(egui::pos2(screen.right() + 12.0, area.top() + 78.0), egui::pos2(area.right() - 66.0, area.bottom() - 28.0));
+        (l.width() >= 130.0 && r.width() >= 110.0 && l.height() >= 150.0).then_some([l, r])
+    }
+
+    /// Whether the small spectrum has somewhere to go without making the FM-1's screen smaller.
+    fn spectrum_room(&self, area: Rect) -> bool {
+        if self.simple_view { self.others.is_empty() && !(self.glass_on && !self.glass_float) && Self::spectrum_sides(area).is_some() } else { self.lights_on && !self.stale() }
+    }
+
+    fn spectrum_shown(&self, area: Rect) -> bool {
+        self.spectrum == spectrum::Show::Big || (self.spectrum == spectrum::Show::Strip && self.spectrum_room(area))
+    }
+
+    /// The spectrum clicked: small to big, big to small (or away, with no room for the small one).
+    fn spectrum_click(&mut self, ctx: &egui::Context) {
+        let area = ctx.screen_rect();
+        self.spectrum = match self.spectrum {
+            spectrum::Show::Strip => spectrum::Show::Big,
+            _ if self.spectrum_room(area) => spectrum::Show::Strip,
+            _ => spectrum::Show::Off,
+        };
+        self.store();
+    }
+
+    /// Whether this app hears the FM-1 (or plays a sound of its own) now.
+    fn spectrum_heard(&self) -> bool {
+        let fm1 = !FM1_DOWN.load(std::sync::atomic::Ordering::Relaxed) && self.sound_in.lock().unwrap().listening();
+        fm1 || mellotron::recent(1).is_some()
+    }
+
+    /// Each frame while it's shown: the newest sound into the bars (the FM-1's, and the Mellotron's while it plays).
+    fn spectrum_frame(&mut self, ctx: &egui::Context) {
+        if self.spectrum == spectrum::Show::Off {
+            return;
+        }
+        let dt = ctx.input(|i| i.stable_dt).min(0.1);
+        let mut db = { let r = self.sound_in.lock().unwrap(); if r.listening() { let (x, rate) = r.recent(8192); spectrum::levels(&x, rate) } else { spectrum::levels(&[], 0.0) } };
+        if let Some((x, rate)) = mellotron::recent(8192) {
+            for (a, b) in db.iter_mut().zip(spectrum::levels(&x, rate)) { *a = a.max(b) }
+        }
+        self.spectrum_bars.step(&db, dt);
+        ctx.request_repaint_after(Duration::from_millis(33));
+    }
+
+    /// Draws it in `rooms`; true when clicked.
+    fn spectrum_ui(&self, ui: &mut egui::Ui, rooms: &[Rect]) -> bool {
+        let mut hit = false;
+        for (i, r) in rooms.iter().enumerate() {
+            let resp = ui.interact(*r, ui.id().with(("spectrum", i)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            hit |= resp.clicked();
+        }
+        self.spectrum_bars.draw(ui.painter(), rooms, self.spectrum_heard(), self.link.is_some());
+        hit
+    }
+
     /// No FM-1 (the Lookout): what's playing, the way to plug one in, and, with no MIDI keyboard, one on the screen.
     fn lookout_screen(&mut self, ui: &mut egui::Ui, area: Rect) {
         let keyboard = self.keys.is_none();
