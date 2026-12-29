@@ -73,7 +73,8 @@ pub fn adaptive(notes: &[u8]) -> Vec<f64> {
 /// The keyboard playing (the spyglass's first line): its name, "FM-1's own keys", or "Keyboard on the screen"; set by the
 /// app every frame.
 pub fn keyboard_line() -> String {
-    KEYBOARD.lock().unwrap().clone()
+    // who plays right now, worked out here (not by the main window: macOS stops redrawing it while it's hidden)
+    crate::keys::playing_line().unwrap_or_else(|| KEYBOARD.lock().unwrap().clone())
 }
 pub static KEYBOARD: Mutex<String> = Mutex::new(String::new());
 

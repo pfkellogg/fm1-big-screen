@@ -425,7 +425,7 @@ pub fn ui(ui: &mut egui::Ui, left: Rect, right: Rect) -> Vec<Ask> {
             let strip_h = if tight { 0.0 } else { strip_h };
             let strip = Rect::from_min_max(egui::pos2(a.left(), a.bottom() - strip_h), a.max);
             let p = ui.painter().clone();
-            brass_name(&p, a.center_top(), &k.name, a.width());
+            brass_name(&p, a.center_top(), &crate::keys::shown(&k.port, &crate::keys::plugged_in()).replace("Minilab3", "MiniLab 3"), a.width());
             let gap = if tight { 0.0 } else { 8.0 };
             let tracks = Rect::from_min_max(egui::pos2(a.left(), strip.top() - gap - TRACK_H), egui::pos2(a.right(), strip.top() - gap));
             let body = Rect::from_min_max(a.min + vec2(0.0, 34.0), egui::pos2(a.right(), tracks.top() - 6.0));
@@ -449,7 +449,7 @@ pub fn ui(ui: &mut egui::Ui, left: Rect, right: Rect) -> Vec<Ask> {
     if left.width() >= ROOM && left.height() >= 20.0 + 34.0 + TRACK_H {     // (else the track buttons would cover the FM-1's own)
         let a = left.shrink2(vec2(10.0, 10.0));
         let p = ui.painter().clone();
-        brass_name(&p, a.center_top(), &k.name, a.width());
+        brass_name(&p, a.center_top(), &crate::keys::shown(&k.port, &crate::keys::plugged_in()).replace("Minilab3", "MiniLab 3"), a.width());
         let tracks = Rect::from_min_max(egui::pos2(a.left(), a.bottom() - TRACK_H), a.max);
         let a = Rect::from_min_max(a.min + vec2(0.0, 34.0), egui::pos2(a.right(), tracks.top() - 6.0));
         match k.layout {

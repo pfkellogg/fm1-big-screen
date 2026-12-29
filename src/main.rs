@@ -5526,6 +5526,7 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
         // its own (its spyglass in Side by side); the app's too while it's the FM-1 picked
         let before = own_in.lock().unwrap().note_ons;
         own_parser.feed(buffer, &mut own_in.lock().unwrap());
+        keys::hand(keys::FM1_KEYS, buffer);
         if own_in.lock().unwrap().note_ons != before {
             ctx.request_repaint();
         }
@@ -6167,7 +6168,7 @@ impl eframe::App for App {
             }
         }
         // the spyglass's first line: the keyboard playing
-        let short = |k: &str| k.split(" (").next().unwrap_or(k).replace(" MIDI", "");
+        let short = |k: &str| keys::shown(k, &here);
         *lookout::KEYBOARD.lock().unwrap() = match (&pair, &playing) {
             (Some((l, r)), _) => format!("{} + {}", short(l), short(r)),   // both being played
             (None, Some(k)) => short(k),
@@ -6941,6 +6942,7 @@ impl App {
         lookout::others(m, fm1.is_some());
         crate::mellotron::feed_keys("Screen", m);
         crate::sampler::feed(m);
+        keys::hand(keys::SCREEN_KEYS, m);
         self.vk_parser.feed(m, &mut self.played.lock().unwrap());
     }
 

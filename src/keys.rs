@@ -311,7 +311,8 @@ pub fn others(names: &[String], main: Option<&str>) -> Vec<String> {
     // (a keyboard with several ports counts once; a second one of the same model, "#2", is another keyboard)
     let device = |n: &str| {
         let twin = n.split(' ').find(|w| w.len() > 1 && w.starts_with('#') && w[1..].bytes().all(|b| b.is_ascii_digit())).unwrap_or("");
-        n.split([' ', '(']).next().unwrap_or(n).to_lowercase() + twin
+        // ("Keystation 49 MK3 (USB MIDI)": all before the port, so a Keystation 61 beside it plays too; "Minilab3 DIN THRU": its first word)
+        n.split_once(" (").map_or_else(|| n.split(' ').next().unwrap_or(n).to_lowercase() + twin, |(d, _)| d.to_lowercase())
     };
     let mut seen: Vec<String> = main.map(|m| vec![device(m)]).unwrap_or_default();
     let mut out = Vec::new();
@@ -351,6 +352,100 @@ pub static LAST_PLAYED: Mutex<Option<String>> = Mutex::new(None);
 /// When a note was last played on each keyboard (its port): both panels show while two were played lately.
 pub static PLAYED_AT: Mutex<Vec<(String, std::time::Instant)>> = Mutex::new(Vec::new());
 
+/// What each keyboard is doing now, for the spyglass's first line: its notes held and when it was last touched.
+struct Hand {
+    port: String,
+    parser: Parser,
+    played: Played,
+    at: std::time::Instant,
+}
+static HANDS: Mutex<Vec<Hand>> = Mutex::new(Vec::new());
+/// Not ports: the FM-1's own keys and the keyboard on the screen (translated when shown).
+pub const FM1_KEYS: &str = "FM-1's own keys";
+pub const SCREEN_KEYS: &str = "Keyboard on the screen";
+/// A keyboard let go counts as playing this long (staccato, a change of chord), then only the others do.
+const LINGER: std::time::Duration = std::time::Duration::from_millis(1200);
+
+/// Notes played on `port`: the spyglass's first line follows them. True: a key went down or up.
+pub fn hand(port: &str, bytes: &[u8]) -> bool {
+    let mut hands = HANDS.lock().unwrap();
+    let i = hands.iter().position(|h| h.port == port).unwrap_or_else(|| {
+        hands.push(Hand { port: port.to_string(), parser: Parser::default(), played: Played::default(), at: std::time::Instant::now() - LINGER });
+        hands.len() - 1
+    });
+    let h = &mut hands[i];
+    let before = (h.played.note_ons, h.played.down);
+    h.parser.feed(bytes, &mut h.played);
+    let moved = before != (h.played.note_ons, h.played.down);
+    if moved {
+        h.at = std::time::Instant::now();
+    }
+    moved
+}
+
+/// A keyboard unplugged or closed: it isn't playing any more.
+pub fn hand_gone(port: &str) {
+    HANDS.lock().unwrap().retain(|h| h.port != port);
+}
+
+/// The ones being played now, first plugged first. The FM-1's own notes count only while no keyboard plays (it can send
+/// back the notes it gets).
+fn hands_on() -> Vec<String> {
+    let hands = HANDS.lock().unwrap();
+    let mut on: Vec<String> = hands.iter().filter(|h| h.played.down.contains(&true) || h.at.elapsed() < LINGER).map(|h| h.port.clone()).collect();
+    if on.iter().any(|p| p != FM1_KEYS) {
+        on.retain(|p| p != FM1_KEYS);
+    }
+    on.sort_by_key(|p| (p.contains(" #"), p.clone())); // ("… MK3 (" before "… MK3 #2 (")
+    on
+}
+
+/// The keyboard or keyboards being played right now ("Keystation 49 MK3 #2", "Keystation 49 MK3 #1 + #2"); nobody
+/// playing: the last ones that did. None until a key is played.
+pub fn playing_line() -> Option<String> {
+    static LAST: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let here = plugged_in();
+    let fm1 = crate::lookout::FM1_HERE.load(std::sync::atomic::Ordering::Relaxed);
+    let there = |p: &String| if p == FM1_KEYS { fm1 } else { p == SCREEN_KEYS || here.contains(p) }; // (unplugged with a key down)
+    let on: Vec<String> = hands_on().into_iter().filter(|p| there(p)).collect();
+    let mut last = LAST.lock().unwrap();
+    if !on.is_empty() {
+        *last = on;
+    }
+    last.retain(there);
+    (!last.is_empty()).then(|| join(&last, &here))
+}
+
+/// A keyboard's name as shown: without its port; "#1" too while there is a "#2" of the same model.
+pub fn shown(port: &str, here: &[String]) -> String {
+    for own in [FM1_KEYS, SCREEN_KEYS] {
+        if port == own {
+            return crate::i18n::tr(own).to_string();
+        }
+    }
+    let name = |p: &str| p.split(" (").next().unwrap_or(p).replace(" MIDI", "");
+    let n = name(port);
+    if here.iter().any(|h| name(h).strip_prefix(n.as_str()).is_some_and(|r| r.starts_with(" #"))) { format!("{n} #1") } else { n }
+}
+
+/// Their names together; of one model, the name once: "Keystation 49 MK3 #1 + #2".
+fn join(ports: &[String], here: &[String]) -> String {
+    let mut out = String::new();
+    let mut model = String::new();
+    for n in ports.iter().map(|p| shown(p, here)) {
+        let (m, k) = n.rsplit_once(" #").unwrap_or((&n, ""));
+        if out.is_empty() {
+            out = n.clone();
+        } else if !k.is_empty() && m == model {
+            out += &format!(" + #{k}");
+        } else {
+            out += &format!(" + {n}");
+        }
+        model = m.to_string();
+    }
+    out
+}
+
 /// A note-on (velocity above 0) in these bytes (running status followed).
 fn has_note_on(m: &[u8]) -> bool {
     let (mut status, mut i) = (0u8, 0usize);
@@ -376,6 +471,7 @@ impl Keys {
     /// `out`: where the notes go, the FM-1's link while there is one (None: the spyglass still shows them).
     /// `main`: the keyboard the panel shows first; the panel then follows the one last played (LAST_PLAYED).
     pub fn open(name: &str, out: Arc<Mutex<Option<Arc<Mutex<crate::wifi::Out>>>>>, played: Arc<Mutex<Played>>, channel: u8, ctx: eframe::egui::Context, main: bool) -> Option<Keys> {
+        hand_gone(name); // (opened afresh: nothing held)
         let mut input = MidiInput::new(APP_NAME).ok()?;
         input.ignore(Ignore::None); // clock goes through too
         let port = ports(&input).into_iter().find(|(n, _)| n == name)?.1;
@@ -393,6 +489,9 @@ impl Keys {
                 &port,
                 "FM-1 Big Screen keys",
                 move |_, bytes, _| {
+                    if hand(&port_name, bytes) {
+                        ctx.request_repaint_after(LINGER + std::time::Duration::from_millis(50)); // (the spyglass's first line, once it's let go)
+                    }
                     if has_note_on(bytes) {
                         {
                             let mut at = PLAYED_AT.lock().unwrap();
@@ -564,6 +663,32 @@ mod tests {
 #[cfg(test)]
 mod others_tests {
     use super::others;
+    #[test]
+    fn the_first_line_says_who_plays() {
+        let s = |l: &[&str]| l.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let (a, b, m) = ("Keystation 49 MK3 (USB MIDI)", "Keystation 49 MK3 #2 (USB MIDI)", "Minilab3 MIDI");
+        let here = s(&[a, b, m]);
+        assert_eq!(super::join(&s(&[a]), &here), "Keystation 49 MK3 #1");
+        assert_eq!(super::join(&s(&[b]), &here), "Keystation 49 MK3 #2");
+        assert_eq!(super::join(&s(&[b, a]), &here), "Keystation 49 MK3 #2 + #1");
+        assert_eq!(super::join(&s(&[a, m]), &here), "Keystation 49 MK3 #1 + Minilab3");
+        assert_eq!(super::join(&s(&[a]), &s(&[a, m])), "Keystation 49 MK3"); // no twin: no number
+        // who has keys down: one, both, then the other one alone once the first was let go a while ago
+        assert!(super::hand(b, &[0x90, 60, 90]));
+        assert_eq!(super::hands_on(), [b]);
+        super::hand(a, &[0x90, 40, 90]);
+        assert_eq!(super::hands_on().len(), 2);
+        assert!(super::hand(b, &[0x80, 60, 0]));
+        assert!(!super::hand(b, &[0xb0, 1, 5])); // (a slider is not playing)
+        std::thread::sleep(super::LINGER);
+        assert_eq!(super::hands_on(), [a]);
+        super::hand(super::FM1_KEYS, &[0x90, 40, 90]); // the FM-1 sending the note back
+        assert_eq!(super::hands_on(), [a]);
+        super::hand_gone(a);
+        assert_eq!(super::hands_on(), [super::FM1_KEYS]);
+        super::hand_gone(super::FM1_KEYS);
+    }
+
     #[test]
     fn two_of_one_model() {
         let p = |l: &[(&str, &str)]| l.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
