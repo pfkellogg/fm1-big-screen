@@ -56,6 +56,24 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.25: chords on SHRUB, in four clicks
+
+Many SHRUB sounds play one note at a time. That is only a setting. With SHRUB on the FM-1, the **Slots** button (under the bug)
+now opens a page for it:
+
+- **Chords / Single notes** for the sound, and **Lane: chords / Lane: single notes** for the sequence lane.
+- **Save in a free slot** saves the sound and its lanes in a slot from 101 to 128 that SHRUB itself shows as free (REPLACES INIT).
+  It never saves over another sound.
+
+The app presses the FM-1's buttons for you and reads its screen to check each step, so don't touch the FM-1 while it works.
+It isn't faster than quick hands: about 10 to 20 seconds for a chord button, about a minute or more for a save. If a step can't be
+checked, it stops and says so.
+
+This is new. It was tested on one real FM-1 with SHRUB V2.73, and on V2.78 in a browser. If it gives up on yours, please
+[tell me](https://github.com/pfkellogg/fm1-big-screen/issues).
+
+Also: long gold messages now wrap, so they are no longer cut off at the sides.
+
 ### New in 1.4.24: Mute FM-1
 
 Recording the FM-1 into Ableton, or listening on your computer? **Mute FM-1**, beside **Settings** at the bottom, silences the FM-1's
