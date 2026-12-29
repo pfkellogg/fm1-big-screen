@@ -56,6 +56,18 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.27: the Music Spectrum Display
+
+Click the **Spectrum** icon (coloured bars, top left) to see the FM-1's sound move: low notes on the left, high notes on the right,
+each bar as tall as it's loud. White marks show the highest point of the last moments.
+
+- The bars take the piano's place, so the FM-1's screen stays just as big. In the simple view they go at its two sides.
+- **Click the bars** to fill the window; click again, or press Esc, to make them small.
+- **Click the icon again** to put the piano back.
+
+It shows the FM-1's own sound from its USB cable, with any firmware that sends its sound over USB. With the FM-1 over Bluetooth or
+Wi-Fi alone there's no sound to show, and it says so.
+
 ### New in 1.4.26: one Slots button, the right page for your firmware
 
 The app looks at which firmware is on the FM-1, and **Slots** opens the page made for it. The title says which one.
@@ -85,18 +97,6 @@ This is new. It was tested on one real FM-1 with SHRUB V2.73, and on V2.78 in a 
 [tell me](https://github.com/pfkellogg/fm1-big-screen/issues).
 
 Also: long gold messages now wrap, so they are no longer cut off at the sides.
-
-### New: the Music Spectrum Display
-
-Click the **Spectrum** icon (coloured bars, top left) to see the FM-1's sound move: low notes on the left, high notes on the right,
-each bar as tall as it's loud. White marks show the highest point of the last moments.
-
-- The bars take the piano's place, so the FM-1's screen stays just as big. In the simple view they go at its two sides.
-- **Click the bars** to fill the window; click again, or press Esc, to make them small.
-- **Click the icon again** to put the piano back.
-
-It shows the FM-1's own sound from its USB cable, with any firmware that sends its sound over USB. With the FM-1 over Bluetooth or
-Wi-Fi alone there's no sound to show, and it says so.
 
 ### New in 1.4.24: Mute FM-1
 
