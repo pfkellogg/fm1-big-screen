@@ -56,6 +56,14 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.30: Slots on HALF-DUSK, and a clearer spyglass
+
+- **Slots on HALF-DUSK** (David Aparicio's firmware, 2.19 or later): click **Slots** to see its eight pieces. Keep a piece on
+  your computer, as many as you like, and put a kept one into any of the eight. The app reads it back to check it, and **Undo**
+  brings back what was there.
+- **The spyglass always says who is playing**, on any firmware, even when the app doesn't know the sound's name.
+- **The note's name sits higher**, clear of the staff and of high notes.
+
 ### New in 1.4.29: two keyboards of the same model
 
 Two Keystation 49s, say: each one plays, with its own panel, **#1** and **#2**. (Before, the app took them for one.)
