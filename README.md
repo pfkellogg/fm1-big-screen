@@ -56,6 +56,18 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.26: one Slots button, the right page for your firmware
+
+The app looks at which firmware is on the FM-1, and **Slots** opens the page made for it. The title says which one.
+
+| Firmware on the FM-1 | What a slot holds | What the page does |
+|---|---|---|
+| SLOOP | A recorded sound, in USR1 to USR4 | Effects, places, music styles, record the FM-1, Before and Now, save in a slot |
+| SHRUB | A synth sound with its sequence lanes, 101 to 128 | Chords or single notes for the sound and for a lane, save in a free slot |
+| Any other | | Says there is no slot editor for it. Nothing on the FM-1 is changed |
+
+Put another firmware on the FM-1, and the page changes with it.
+
 ### New in 1.4.25: chords on SHRUB, in four clicks
 
 Many SHRUB sounds play one note at a time. That is only a setting. With SHRUB on the FM-1, the **Slots** button (under the bug)
