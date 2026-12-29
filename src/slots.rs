@@ -44,7 +44,7 @@ static HEARD: Mutex<Option<Heard>> = Mutex::new(None);
 
 /// Which slot page fits the firmware on the FM-1.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum For { NoFm1, Asking, Sloop, Shrub, Other(String) }
+pub(crate) enum For { NoFm1, Asking, Sloop, Shrub, Dusk, Other(String) }
 
 /// `says`: the firmware's own answer (only SLOOP's family answers); `shrub`: seen on its screen, or its identity;
 /// `waited`: long enough for an answer; `name`: what to call it when it doesn't say.
@@ -663,6 +663,7 @@ impl crate::App {
         if std::env::var("FM1_AS_SHRUB").is_ok() { return For::Shrub }
         #[cfg(debug_assertions)]
         if let Ok(f) = std::env::var("FM1_AS_OTHER") { return fits(true, Some(&f), false, true, &f) }
+        if self.is_dusk() { return For::Dusk }
         fits(self.link.is_some(), says, shrub, self.slots.since.is_none_or(|t| t.elapsed() > Duration::from_secs(5)), &name)
     }
 
@@ -687,6 +688,7 @@ impl crate::App {
         if self.slots.page == Page::Edit {
             match self.slots_for() {
                 For::Shrub => return self.shrub_page(ctx),       // (shrubslots.rs; SLOOP's questions are not sent to it)
+                For::Dusk => return self.dusk_page(ctx),         // (duskslots.rs)
                 For::Sloop | For::NoFm1 => {}
                 For::Asking => {
                     self.slots_ask();

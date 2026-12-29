@@ -61,6 +61,7 @@ mod rack;
 mod slotfx;
 mod slots;
 mod shrubpages;
+mod duskslots;
 mod shrubslots;
 mod smooth;
 mod sweeten;
@@ -684,6 +685,7 @@ struct App {
     slots: slots::Slots,
     /// The slot editor on SHRUB (shrubslots.rs).
     shrub_slots: shrubslots::ShrubSlots,
+    dusk_slots: duskslots::DuskSlots,
     /// The MIDI debugger's window (debugui.rs).
     dbg: debugui::DebugUi,
     /// The bug button: the debugger in this window, in place of the Big Screen (debugui.rs), till "Back".
@@ -967,6 +969,7 @@ impl App {
             bug_at: None,
             slot_at: None,
             shrub_slots: Default::default(),
+            dusk_slots: Default::default(),
             last_move: Instant::now(),
             install: None,
             confirming: false,
@@ -5539,6 +5542,7 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
         slots::heard(m);
         slotfx::heard(m);
         slots::answered(m);
+        duskslots::heard(m);
         // the protocol analyzer (debugger on): a picture's checksum before and after, to count those that change nothing
         let pic_sum = (debug::is_on() && debug::classify(debug::Dir::In, m).picture()).then(|| debug::sum(&s.screen.pixels));
         match install::parse(m) {
@@ -6317,15 +6321,15 @@ impl eframe::App for App {
                         let r = at.unwrap_or_else(|| Rect::from_min_size(egui::pos2(ctx.screen_rect().right() - 56.0, ctx.screen_rect().top() + 64.0), vec2(46.0, 46.0)));
                         let back = back_button(ctx, r);
                         // (SHRUB's page: one low line, so nothing under it is cut)
-                        let low = self.slots.page == slots::Page::Edit && self.slots_for() == slots::For::Shrub;
+                        let low = self.slots.page == slots::Page::Edit && matches!(self.slots_for(), slots::For::Shrub | slots::For::Dusk);
                         if low {
-                            ui.add(egui::Label::new(egui::RichText::new(tr("Slot editor: SHRUB")).size(17.0).strong().color(debugui::ink())).truncate());
+                            ui.add(egui::Label::new(egui::RichText::new(if self.is_dusk() { tr("Slot editor: HALF-DUSK") } else { tr("Slot editor: SHRUB") }).size(17.0).strong().color(debugui::ink())).truncate());
                         } else { ui.vertical(|ui| {
                             ui.label(egui::RichText::new(if self.slots.page != slots::Page::Edit { tr("Debugger").to_string() } else if self.slots_for() == slots::For::Sloop { format!("{}: SLOOP", tr("Slot editor")) } else { tr("Slot editor").to_string() }).size(22.0).strong().color(if debugui::dark() { Color32::from_rgb(236, 238, 242) } else { Color32::from_rgb(22, 24, 28) }));
                             ui.label(egui::RichText::new(match self.slots.page {
                                 slots::Page::Messages => tr("Every message to and from the FM-1. Macros are traced: each step shows as \"macro …\" in the log."),
                                 slots::Page::Slots => "The sounds stored in the FM-1, and the knobs that shape them. Works with SLOOP.",
-                                slots::Page::Edit => tr("Hear it live. Save it where it lives. Works with SLOOP and SHRUB."),
+                                slots::Page::Edit => tr("Hear it live. Save it where it lives. Works with SLOOP, SHRUB and HALF-DUSK."),
                                 slots::Page::Works => "The FM-1's chip, its memory, what runs when, and how a computer talks to it.",
                             }).size(14.0).color(Color32::from_gray(130)));
                         }); }

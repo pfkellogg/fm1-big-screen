@@ -86,7 +86,7 @@ pub fn draw(p: &Painter, rect: Rect, notes: &[u8], bg: Color32, fg: Color32) {
     notes.sort();
     let (mut top, mut bottom) = (-6.5f32, STAFF_GAP + 6.5);
     for &n in &notes {
-        top = top.min(staff_y(n) - 1.0);
+        top = top.min(staff_y(n) - 2.4);          // (a high note keeps clear of the name above)
         bottom = bottom.max(staff_y(n) + 1.0);
     }
     let sp = (rect.height() / (bottom - top)).min(rect.width() / STAFF_WIDTH);
