@@ -36,7 +36,7 @@ impl Listen {
             }
             let Ok(mut input) = MidiInput::new(APP_NAME) else { continue };
             input.ignore(Ignore::All);
-            let Some(port) = input.ports().into_iter().find(|p| input.port_name(p).is_ok_and(|n| n == name)) else { continue };
+            let Some((_, port)) = crate::keys::ports(&input).into_iter().find(|(n, _)| *n == name) else { continue };
             let (played, ctx) = (played.clone(), ctx.clone());
             let mut parser = Parser::default();
             if let Ok(c) = input.connect(&port, "FM-1 Big Screen spyglass", move |_, bytes, _| {

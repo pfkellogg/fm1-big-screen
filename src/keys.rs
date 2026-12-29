@@ -236,13 +236,49 @@ impl Shift {
     }
 }
 
+/// The MIDI inputs with a name each of their own. Two keyboards of one model have the same port names: the second one's
+/// get "#2" ("Keystation 49 MK3 #2 (USB MIDI)"), so each is opened, shown and remembered by itself. A port keeps its
+/// name while the app runs, also when the other one is unplugged.
+pub fn ports(input: &MidiInput) -> Vec<(String, midir::MidiInputPort)> {
+    static GIVEN: Mutex<Vec<(String, String, usize)>> = Mutex::new(Vec::new());
+    let mut list: Vec<(String, String, midir::MidiInputPort)> = Vec::new();
+    for p in input.ports() {
+        let (Ok(n), id) = (input.port_name(&p), p.id()) else { continue };
+        if !list.iter().any(|(i, ..)| *i == id) {
+            list.push((id, n, p));
+        }
+    }
+    let twin = |n: &str| list.iter().filter(|(_, m, _)| m == n).count() > 1;
+    let list: Vec<_> = list.iter().filter(|(id, n, _)| !twin(n) || !crate::usbname::ghost(id)).cloned().collect();
+    let seen: Vec<(String, String)> = list.iter().map(|(id, n, _)| (id.clone(), n.clone())).collect();
+    let names = number(&mut GIVEN.lock().unwrap(), &seen);
+    names.into_iter().zip(list).map(|(n, (_, _, p))| (n, p)).collect()
+}
+
+/// Each port's own name, from (id, name); `given`: the numbers given so far (id, name, 1..).
+fn number(given: &mut Vec<(String, String, usize)>, ports: &[(String, String)]) -> Vec<String> {
+    ports.iter().map(|(id, name)| {
+        // (a number belongs to the ports here now: one that left gets its own back unless another took it)
+        let taken: Vec<usize> = given.iter().filter(|(i, n, _)| n == name && i != id && ports.iter().any(|(j, m)| j == i && m == n)).map(|g| g.2).collect();
+        let had = given.iter().find(|(i, n, _)| i == id && n == name).map(|g| g.2).filter(|k| !taken.contains(k));
+        let k = had.unwrap_or_else(|| (1..).find(|k| !taken.contains(k)).unwrap());
+        given.retain(|(i, _, _)| i != id);
+        given.push((id.clone(), name.clone(), k));
+        match (k, name.split_once(" (")) {
+            (1, _) => name.clone(),
+            (k, Some((device, port))) => format!("{device} #{k} ({port}"),
+            (k, None) => format!("{name} #{k}"),
+        }
+    }).collect()
+}
+
 /// Ports that can play the FM-1: everything but the FM-1 itself.
 pub fn sources() -> Vec<String> {
     let Ok(input) = MidiInput::new(APP_NAME) else { return vec![] };
     let mut names: Vec<String> = Vec::new();
-    for n in input.ports().iter().filter_map(|p| input.port_name(p).ok()).filter(|n| !is_fm1(n)) {
+    for (n, _) in ports(&input).into_iter().filter(|(n, _)| !is_fm1(n)) {
         if !names.contains(&n) {
-            names.push(n);   // (a device listed twice by the system, as after a replug: once)
+            names.push(n);
         }
     }
     names
@@ -272,7 +308,11 @@ pub fn keyboard_first(names: &[String]) -> Option<String> {
 /// The other keyboards plugged in besides `main` (one port each: a keyboard's first, by keyboard_first's liking), to
 /// play the FM-1 too. Only ports that look like keyboards (not an audio interface's MIDI port, not a DAW port).
 pub fn others(names: &[String], main: Option<&str>) -> Vec<String> {
-    let device = |n: &str| n.split([' ', '(']).next().unwrap_or(n).to_lowercase();
+    // (a keyboard with several ports counts once; a second one of the same model, "#2", is another keyboard)
+    let device = |n: &str| {
+        let twin = n.split(' ').find(|w| w.len() > 1 && w.starts_with('#') && w[1..].bytes().all(|b| b.is_ascii_digit())).unwrap_or("");
+        n.split([' ', '(']).next().unwrap_or(n).to_lowercase() + twin
+    };
     let mut seen: Vec<String> = main.map(|m| vec![device(m)]).unwrap_or_default();
     let mut out = Vec::new();
     let mut rest: Vec<String> = names.iter().filter(|n| plugged(n)).cloned().collect();
@@ -338,7 +378,7 @@ impl Keys {
     pub fn open(name: &str, out: Arc<Mutex<Option<Arc<Mutex<crate::wifi::Out>>>>>, played: Arc<Mutex<Played>>, channel: u8, ctx: eframe::egui::Context, main: bool) -> Option<Keys> {
         let mut input = MidiInput::new(APP_NAME).ok()?;
         input.ignore(Ignore::None); // clock goes through too
-        let port = input.ports().into_iter().find(|p| input.port_name(p).is_ok_and(|n| n == name))?;
+        let port = ports(&input).into_iter().find(|(n, _)| n == name)?.1;
         if main {
             crate::controls::opened(name);
         }
@@ -404,7 +444,7 @@ impl Keys {
             .ok()?;
         let transport = crate::controls::transport_of(name, &sources()).and_then(|t| {
             let input = MidiInput::new(APP_NAME).ok()?;
-            let port = input.ports().into_iter().find(|p| input.port_name(p).is_ok_and(|n| n == t))?;
+            let port = ports(&input).into_iter().find(|(n, _)| *n == t)?.1;
             input.connect(&port, "FM-1 Big Screen transport", move |_, bytes, _| {
                 if crate::controls::feed_port(&port_t, bytes, true) {
                     show.request_repaint();
@@ -524,6 +564,24 @@ mod tests {
 #[cfg(test)]
 mod others_tests {
     use super::others;
+    #[test]
+    fn two_of_one_model() {
+        let p = |l: &[(&str, &str)]| l.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect::<Vec<_>>();
+        let (a, at) = (("a", "Keystation 49 MK3 (USB MIDI)"), ("at", "Keystation 49 MK3 (Transport)"));
+        let (b, bt) = (("b", a.1), ("bt", at.1));
+        let mut g = Vec::new();
+        assert_eq!(super::number(&mut g, &p(&[a, at])), [a.1, at.1]); // one alone: its name as it is
+        let two = super::number(&mut g, &p(&[b, bt, a, at]));          // a second one, listed first: the first keeps its name
+        assert_eq!(two, ["Keystation 49 MK3 #2 (USB MIDI)", "Keystation 49 MK3 #2 (Transport)", a.1, at.1]);
+        assert_eq!(others(&two, Some(a.1)), [two[0].clone()]);         // both play
+        assert_eq!(others(&two, Some(&two[0])), [a.1.to_string()]);
+        assert_eq!(crate::controls::transport_of(a.1, &two).as_deref(), Some(at.1)); // each its own buttons
+        assert_eq!(crate::controls::transport_of(&two[0], &two).as_deref(), Some(two[1].as_str()));
+        assert_eq!(super::number(&mut g, &p(&[b, bt])), two[..2]);     // the first unplugged: the second is still #2
+        assert_eq!(super::number(&mut g, &p(&[a, at, b, bt])), [a.1, at.1, two[0].as_str(), two[1].as_str()]);
+        assert_eq!(super::number(&mut g, &p(&[("m", "Minilab3 MIDI"), ("n", "Minilab3 MIDI")])), ["Minilab3 MIDI", "Minilab3 MIDI #2"]);
+    }
+
     #[test]
     fn both_keyboards() {
         let n: Vec<String> = ["IAC Driver Bus 1", "AIR 192 6", "Minilab3 MIDI", "Minilab3 DIN THRU", "Minilab3 MCU/HUI", "Minilab3 ALV",

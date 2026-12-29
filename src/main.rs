@@ -6146,6 +6146,7 @@ impl eframe::App for App {
         let here = keys::plugged_in();
         let mut both: Vec<&str> = open.iter().copied().filter(|n| here.iter().any(|h| h == n)).collect();
         both.dedup();
+        both.sort_by_key(|n| !keys::plugged(n));   // (real keyboards before the IAC bus: two of them take both sides)
         let _ = &recent;
         let pair: Option<(String, String)> = (both.len() >= 2).then(|| (both[0].to_string(), both[1].to_string()));
         match &pair {
@@ -6166,7 +6167,7 @@ impl eframe::App for App {
             }
         }
         // the spyglass's first line: the keyboard playing
-        let short = |k: &str| k.split(" (").next().unwrap_or(k).trim_end_matches(" MIDI").to_string();
+        let short = |k: &str| k.split(" (").next().unwrap_or(k).replace(" MIDI", "");
         *lookout::KEYBOARD.lock().unwrap() = match (&pair, &playing) {
             (Some((l, r)), _) => format!("{} + {}", short(l), short(r)),   // both being played
             (None, Some(k)) => short(k),

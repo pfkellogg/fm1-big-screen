@@ -87,7 +87,7 @@ pub fn is_minilab(port: &str) -> bool {
 /// A Keystation's second port, the one its transport buttons use.
 pub fn transport_of(port: &str, all: &[String]) -> Option<String> {
     let base = port.split(" (").next()?;
-    (layout_of(port) == Layout::Keystation).then(|| all.iter().find(|n| n.starts_with(base) && n.to_lowercase().contains("transport")).cloned()).flatten()
+    (layout_of(port) == Layout::Keystation).then(|| all.iter().find(|n| n.split(" (").next() == Some(base) && n.to_lowercase().contains("transport")).cloned()).flatten()
 }
 
 pub fn layout_of(port: &str) -> Layout {
@@ -209,7 +209,7 @@ impl Controls {
         // (a MiniLab's normal program, until a knob, a slider or a change of program says it's in the other)
         let mode = (layout == Layout::MiniLab).then_some("Arturia");
         let cc = SAVED.lock().unwrap().get(port).cloned().unwrap_or_default();   // (its knobs and sliders as last left)
-        Controls { layout, mode, cc, port: port.to_string(), name: port.split(" (").next().unwrap_or(port).trim_end_matches(" MIDI").replace("Minilab3", "MiniLab 3"), ..Default::default() }
+        Controls { layout, mode, cc, port: port.to_string(), name: port.split(" (").next().unwrap_or(port).replace(" MIDI", "").replace("Minilab3", "MiniLab 3"), ..Default::default() }
     }
 
     fn say(&mut self, head: String, value: String) {

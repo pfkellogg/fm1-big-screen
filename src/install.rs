@@ -352,8 +352,27 @@ fn serve(link: &mut Link, image: &[u8], finish: u32, idle: Duration, progress: &
 /// When the FM-1 doesn't come back on USB in time: an update can always be finished.
 const LOST: &str = "the computer lost the FM-1 partway through. Nothing is broken: the FM-1 keeps waiting for the rest of the update";
 
+/// A firmware is being installed now (nothing else may touch the Mac's MIDI meanwhile).
+static BUSY: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+pub fn busy() -> bool {
+    BUSY.load(std::sync::atomic::Ordering::Relaxed) > 0
+}
+struct Busy;
+impl Busy {
+    fn new() -> Busy {
+        BUSY.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        Busy
+    }
+}
+impl Drop for Busy {
+    fn drop(&mut self) {
+        BUSY.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// The whole install, on its own thread; `progress` says how it's going.
 pub fn install(progress: Arc<Mutex<Progress>>) {
+    let _busy = Busy::new();
     let set = |step: &str| {
         let mut p = progress.lock().unwrap();
         p.step = step.into();

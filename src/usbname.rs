@@ -82,7 +82,58 @@ pub fn watch_unplugged(is_fm1: fn(&str) -> bool) {
             before = now;
         }
     });
+    let _ = std::thread::Builder::new().name("twin keyboards".into()).spawn(move || {
+        let (mut last, mut looks, mut asked): (Vec<u32>, u32, Vec<u32>) = Default::default();
+        loop {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let devices: Vec<_> = midi_ports_named("name").into_iter().filter(|(n, _)| !is_fm1(n)).collect();
+            let missing = if devices.is_empty() { Vec::new() } else { missing_twins(&devices, &usb_products()) };
+            looks = if !missing.is_empty() && missing == last { looks + 1 } else { 0 };
+            if missing.is_empty() {
+                asked.clear();
+            }
+            // three looks in a row, and once only for the same ones; never while a firmware is being installed
+            if looks >= 2 && missing != asked && !crate::install::busy() && !midi_ports().iter().any(|(n, _)| n.to_lowercase().contains("update")) {
+                let r = unsafe { coremidi_sys::MIDIRestart() };
+                eprintln!("a second keyboard of the same model is on USB but not in macOS's MIDI list: asked it to look again ({r})");
+                asked = missing.clone();
+            }
+            last = missing;
+        }
+    });
 }
+
+/// USB devices with the product name of a MIDI keyboard macOS lists, but not listed themselves: with two of one model
+/// (they have no serial number) macOS sometimes takes only one (seen 2026-12-29, two Keystation 49 MK3). Their locations.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn missing_twins(devices: &[(String, u32)], usb: &[(u32, String)]) -> Vec<u32> {
+    let mut v: Vec<u32> = usb.iter().filter(|(l, n)| devices.iter().any(|(d, _)| d == n) && !devices.iter().any(|(_, d)| d == l)).map(|u| u.0).collect();
+    v.sort();
+    v
+}
+
+/// A MIDI input (its unique id) macOS still lists though its USB device is gone. The USB bus is read at most every 2 s.
+#[cfg(target_os = "macos")]
+pub fn ghost(id: &str) -> bool {
+    use coremidi_sys::*;
+    static BUS: std::sync::Mutex<Option<(std::time::Instant, Vec<(u32, String)>)>> = std::sync::Mutex::new(None);
+    let Ok(id) = id.parse::<i32>() else { return false };
+    let loc = unsafe {
+        (0..MIDIGetNumberOfSources()).map(|i| MIDIGetSource(i)).find(|&s| int(s, "uniqueID") == Some(id)).and_then(|s| int(s, "USBLocationID"))
+    };
+    let Some(loc) = loc else { return false };
+    let mut bus = BUS.lock().unwrap();
+    if bus.as_ref().is_none_or(|(t, _)| t.elapsed().as_secs() >= 2) {
+        *bus = Some((std::time::Instant::now(), usb_products()));
+    }
+    let usb = &bus.as_ref().unwrap().1;
+    !usb.is_empty() && !usb.iter().any(|(l, _)| *l == loc as u32)
+}
+#[cfg(not(target_os = "macos"))]
+pub fn ghost(_id: &str) -> bool {
+    false
+}
+
 #[cfg(not(target_os = "macos"))]
 pub fn watch_unplugged(_is_fm1: fn(&str) -> bool) {}
 
@@ -105,6 +156,12 @@ fn cable_out(ports: &[(String, u32)], usb: &[(u32, String)]) -> Vec<String> {
 /// The USB MIDI destinations CoreMIDI lists as here: (the name apps see, USB location).
 #[cfg(target_os = "macos")]
 fn midi_ports() -> Vec<(String, u32)> {
+    midi_ports_named("displayName")
+}
+
+/// The same, by the port's "displayName" or its device's "name".
+#[cfg(target_os = "macos")]
+fn midi_ports_named(key: &str) -> Vec<(String, u32)> {
     use coremidi_sys::*;
     let mut v = Vec::new();
     unsafe {
@@ -117,7 +174,7 @@ fn midi_ports() -> Vec<(String, u32)> {
             for e in 0..MIDIDeviceGetNumberOfEntities(d) {
                 let en = MIDIDeviceGetEntity(d, e);
                 for k in 0..MIDIEntityGetNumberOfDestinations(en) {
-                    if let Some(n) = string(MIDIEntityGetDestination(en, k), "displayName") {
+                    if let Some(n) = string(if key == "name" { d } else { MIDIEntityGetDestination(en, k) }, key) {
                         v.push((n, loc as u32));
                     }
                 }
@@ -188,6 +245,15 @@ unsafe fn set(o: coremidi_sys::MIDIObjectRef, key: &str, value: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_keyboard_macos_left_out_is_seen() {
+        let k = "Keystation 49 MK3".to_string();
+        let bus = vec![(0x02230000, k.clone()), (0x02243000, k.clone()), (0x02240000, "USB2.0 Hub".to_string())];
+        assert_eq!(missing_twins(&[(k.clone(), 0x02230000)], &bus), [0x02243000]);
+        assert!(missing_twins(&[(k.clone(), 0x02230000), (k.clone(), 0x02243000)], &bus).is_empty());
+        assert!(missing_twins(&[(k, 0x02230000)], &bus[..1]).is_empty());
+    }
 
     #[test]
     fn a_cable_out_is_seen_though_midi_lists_it() {
