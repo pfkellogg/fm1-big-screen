@@ -166,21 +166,32 @@ impl ShrubKnobs {
     fn home_like(&self, px: &[u16]) -> bool { px.len() >= SIZE * SIZE && slot(px).is_some() }
 }
 
+/// The colour of knob `n`'s ring: its most colourful pixel, inside the blue ring SHRUB puts round a knob that something
+/// else moves too (an LFO, an envelope). A knob at its lowest has no ring to see: then as the other knobs'.
+fn ring_colour(px: &[u16], n: usize) -> Color32 {
+    let of = |n: usize| {
+        let (cx, cy) = (30 + 60 * n as i32, 180i32);
+        let (mut most, mut col) = (60, None);
+        for y in cy - 22..=cy + 18 {
+            for x in cx - 22..=cx + 22 {
+                if (400..=484).contains(&((x - cx).pow(2) + (y - cy).pow(2))) {
+                    let [a, b, d] = rgb(px[y as usize * SIZE + x as usize]);
+                    let s = a.max(b).max(d) - a.min(b).min(d);
+                    if s > most && !(d > 200 && a < 90) { (most, col) = (s, Some(Color32::from_rgb(a, b, d))) }
+                }
+            }
+        }
+        col
+    };
+    of(n).or_else(|| (0..4).find_map(of)).unwrap_or(Color32::from_rgb(0xd0, 0x58, 0x80))
+}
+
 /// Knob `n` at `v`, as SHRUB draws it, over the picture at `r`.
 fn knob(p: &egui::Painter, px: &[u16], r: Rect, n: usize, v: u8) {
     let u = r.width() / SIZE as f32;
     let (cx, cy) = (30 + 60 * n as i32, 180i32);
     let c = r.min + vec2(cx as f32, cy as f32) * u;
-    let (mut most, mut col) = (60, Color32::from_rgb(0x33, 0xcc, 0xff));   // the ring's own colour: its most colourful pixel
-    for y in cy - 24..=cy + 18 {
-        for x in (cx - 24).max(0)..=(cx + 24).min(SIZE as i32 - 1) {
-            if (361..=576).contains(&((x - cx).pow(2) + (y - cy).pow(2))) {
-                let [a, b, d] = rgb(px[y as usize * SIZE + x as usize]);
-                let s = a.max(b).max(d) - a.min(b).min(d);
-                if s > most { (most, col) = (s, Color32::from_rgb(a, b, d)) }
-            }
-        }
-    }
+    let col = ring_colour(px, n);
     let sweep = 135f32.to_radians();
     let at = -sweep + v as f32 / 127.0 * 2.0 * sweep;
     let on = |a: f32, rad: f32| -> Pos2 { c + vec2(a.sin(), -a.cos()) * rad * u };
@@ -219,6 +230,19 @@ mod tests {
         }
         println!("{seen} pages");
         assert!(seen > 0 && wrong.is_empty(), "{wrong:?}");
+    }
+
+    /// HOME's rings are pink, a knob at its lowest (B POS) too.
+    #[test]
+    fn rings_keep_their_colour() {
+        let Ok(dir) = std::env::var("FM1_SHRUB_PAGES") else { return };
+        let px: Vec<u16> = std::fs::read(format!("{dir}/HOME.rgba")).unwrap().chunks(4)
+            .map(|c| (c[0] as u16 >> 3) << 11 | (c[1] as u16 >> 2) << 5 | c[2] as u16 >> 3).collect();
+        for n in 0..4 {
+            let c = ring_colour(&px, n);
+            println!("{n} {c:?}");
+            assert!(c.r() > c.g() && c.r() > c.b(), "{n}: {c:?}");
+        }
     }
 
     #[test]
