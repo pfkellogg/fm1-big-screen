@@ -60,6 +60,7 @@ mod fit;
 mod rack;
 mod slotfx;
 mod slots;
+mod shrubknobs;
 mod shrubpages;
 mod duskslots;
 mod shrubslots;
@@ -703,6 +704,8 @@ struct App {
     /// The Lookout turned Lights on (an FM-1 and no MIDI keyboard: its keys light up as they're played); off again when a keyboard comes.
     lights_auto: bool,
     knobs: knobs::Knobs,
+    /// SHRUB's big knobs turned from here, drawn at once (shrubknobs.rs).
+    shrub_knobs: shrubknobs::ShrubKnobs,
     /// The debugger's Slots info and How the FM-1 works pages (slots.rs).
     slots: slots::Slots,
     /// The slot editor on SHRUB (shrubslots.rs).
@@ -1027,6 +1030,7 @@ impl App {
             lights_on: saved["lights"].as_bool().unwrap_or(false),
             lights_auto: { lookout::TUNING.store(saved["flavor"].as_u64().unwrap_or(0).min(lookout::TUNINGS.len() as u64 - 1) as u8, std::sync::atomic::Ordering::Relaxed); controls::remember(&saved["keyboard_controls"]); if let Some(o) = saved["kb_channel"].as_object() { let mut m = keys::KB_CHANNEL.lock().unwrap(); for (k, v) in o { if let Some(c) = v.as_u64() { m.insert(k.clone(), if c == keys::APP_SOUND as u64 { keys::APP_SOUND } else { c.min(16) as u8 }); } } } *keys::LAST_PLAYED.lock().unwrap() = saved["last_played"].as_str().map(String::from); lookout::A4.store(saved["a4"].as_u64().unwrap_or(440).clamp(400, 480) as u16, std::sync::atomic::Ordering::Relaxed); false },
             knobs: knobs::Knobs::default(),
+            shrub_knobs: Default::default(),
             dbg: debugui::DebugUi::default(),
             dbg_here: false,
             flip: None,
@@ -1499,6 +1503,28 @@ impl App {
                 Some(6) => panel.master(m[5] as u16 | (m[6] as u16) << 7),
                 _ => {}
             });
+        }
+    }
+
+    /// SHRUB's picture, when SHRUB (or a firmware that doesn't say what it is) is on the one FM-1 the knobs go to.
+    fn shrub_picture(&self) -> Option<Vec<u16>> {
+        if self.targets().len() != 1 { return None }
+        let s = self.shared.lock().unwrap();
+        (s.shrub_seen || s.firmware.is_none()).then(|| s.screen.pixels.to_vec())
+    }
+
+    /// The same, but a turn of KNOB 1 to 4 on a SHRUB page we know goes as the knob's own CC, and shows at once.
+    fn turn_knob(&mut self, m: &[u8]) {
+        let cc = (m.get(4) == Some(&4)).then(|| self.shrub_picture()).flatten().and_then(|px| self.shrub_knobs.instead(&px, m));
+        match cc {
+            Some(cc) => {
+                for l in self.targets() {
+                    if debug::check(&l.name, debug::Dir::Out, &cc, "app window", false) {
+                        let _ = l.out.lock().unwrap().send(&cc);
+                    }
+                }
+            }
+            None => self.send_knob(m),
         }
     }
 
@@ -3208,7 +3234,7 @@ impl App {
         }
         let i = self.sh_knob;
         let m = self.knobs.nudge(i, clicks);
-        self.send_knob(&m);
+        self.turn_knob(&m);
         let (k, n, at) = self.sh_turned;
         let n = if k == i && at.elapsed() < Duration::from_millis(1500) { n + clicks } else { clicks };
         self.sh_turned = (i, n, Instant::now());
@@ -5884,15 +5910,8 @@ impl App {
         // breathing room (the user's ask): away from the screen and the window's edges
         let (left, right) = (left.shrink2(vec2(18.0, 0.0)), right.shrink2(vec2(18.0, 0.0)));
         let links: Vec<&Link> = { let mut v: Vec<&Link> = self.link.iter().collect(); if self.locked { v.extend(self.others.iter().filter_map(|u| u.link.as_ref())); } v };
-        let send = &mut |m: &[u8]| {
-            for l in &links {
-                l.send_remote(m, |panel| match m.get(4) {
-                    Some(4) => panel.turn(m[5], if m[6] >= 64 { m[6] as i32 - 128 } else { m[6] as i32 }),
-                    Some(6) => panel.master(m[5] as u16 | (m[6] as u16) << 7),
-                    _ => {}
-                });
-            }
-        };
+        let mut turned: Vec<Vec<u8>> = vec![];
+        let send = &mut |m: &[u8]| turned.push(m.to_vec());
         // left: two knobs a row, a label under each
         let lw = left.width().min(320.0);
         let cell = (lw / 2.0).min(130.0);
@@ -5920,6 +5939,9 @@ impl App {
                     lk.send_remote(&knobs::press(id, down), |p| p.press(id, down));
                 }
             }, knobs::Part::Buttons(oct, grid));
+        }
+        for m in &turned {
+            self.turn_knob(m);
         }
         let foot = |r: Rect| r.with_max_y(r.max.y - 14.0);   // (clear of the keys' bed)
         (foot(left.with_min_y(oct.bottom() + 36.0)), foot(right.with_min_y(grid.bottom() + 36.0)))
@@ -6728,8 +6750,9 @@ impl eframe::App for App {
                         let mut out: Vec<Vec<u8>> = vec![];
                         knobs::drawn_knobs_at(ui, &mut self.knobs, &px, scr(area), &mut |m| out.push(m.to_vec()));
                         for m in &out {
-                            self.send_knob(m);
+                            self.turn_knob(m);
                         }
+                        self.shrub_knobs.draw(ui, &px, scr(area));
                     }
                 } else if !in_here {
                     p.text(area.center() - vec2(0.0, 50.0), Align2::CENTER_CENTER, tr("The mirror is hidden"), FontId::proportional(24.0), Color32::GRAY);
