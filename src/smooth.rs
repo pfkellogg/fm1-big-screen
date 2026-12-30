@@ -130,9 +130,131 @@ pub fn smooth(src: &[Color32], size: usize) -> Vec<Color32> {
         .collect()
 }
 
+/// The smooth picture kept from one look at the FM-1's screen to the next, so only what changed is worked out again:
+/// a few rows, most of the time (the whole of it each time kept the app's one drawing thread busy a third of the time,
+/// and keys and knobs waited for it). The same pixels as `smooth`, exactly.
+pub struct Smoother {
+    size: usize,
+    src: Vec<Color32>,
+    taps: Vec<Vec<(usize, f32)>>,
+    wide: Vec<[f32; 3]>,      // `src` enlarged across: size rows of big columns
+    big: Vec<[f32; 3]>,       // and down
+    soft: Vec<[f32; 3]>,      // `big` blurred across
+    kernel: Vec<f32>,
+}
+
+impl Smoother {
+    pub fn new(size: usize) -> Self {
+        let big = size * SCALE;
+        let reach = (SHARPEN_RADIUS * 3.0).ceil() as isize;
+        let mut kernel: Vec<f32> = (-reach..=reach).map(|i| (-(i * i) as f32 / (2.0 * SHARPEN_RADIUS * SHARPEN_RADIUS)).exp()).collect();
+        let sum: f32 = kernel.iter().sum();
+        kernel.iter_mut().for_each(|w| *w /= sum);
+        Smoother { size, src: vec![], taps: taps(size, SCALE), wide: vec![[0.0; 3]; size * big], big: vec![[0.0; 3]; big * big], soft: vec![[0.0; 3]; big * big], kernel }
+    }
+
+    /// The rows of the smooth picture that `src` changes: the first of them, and their pixels. None: nothing changed.
+    pub fn next(&mut self, src: &[Color32]) -> Option<(usize, Vec<Color32>)> {
+        let (n, side) = (self.size, self.size * SCALE);
+        let differs = |y: usize| self.src.is_empty() || self.src[y * n..(y + 1) * n] != src[y * n..(y + 1) * n];
+        let changed: Vec<bool> = (0..n).map(differs).collect();
+        let (a, b) = (changed.iter().position(|&c| c)?, changed.iter().rposition(|&c| c)?);
+        self.src = src.to_vec();
+        for y in (a..=b).filter(|&y| changed[y]) {
+            let row = &src[y * n..(y + 1) * n];
+            for (x, tx) in self.taps.iter().enumerate() {
+                let mut v = [0f32; 3];
+                for &(i, w) in tx {
+                    let c = row[i];
+                    v[0] += w * c.r() as f32;
+                    v[1] += w * c.g() as f32;
+                    v[2] += w * c.b() as f32;
+                }
+                self.wide[y * side + x] = v;
+            }
+        }
+        let clamp = |i: isize| i.clamp(0, side as isize - 1) as usize;
+        let reach = self.kernel.len() / 2;
+        // the enlarged rows that take from a changed one, then the blur's reach past them
+        let (first, last) = (a.saturating_sub(4) * SCALE, ((b + 5) * SCALE).min(side));
+        for y in first..last {
+            if !self.taps[y].iter().any(|&(i, _)| changed[i]) {
+                continue;
+            }
+            for x in 0..side {
+                let mut v = [0f32; 3];
+                for &(i, w) in &self.taps[y] {
+                    let a = self.wide[i * side + x];
+                    v[0] += w * a[0];
+                    v[1] += w * a[1];
+                    v[2] += w * a[2];
+                }
+                self.big[y * side + x] = v;
+            }
+            for x in 0..side {
+                let mut v = [0f32; 3];
+                for (j, &w) in self.kernel.iter().enumerate() {
+                    let p = self.big[y * side + clamp(x as isize + j as isize - reach as isize)];
+                    v[0] += w * p[0];
+                    v[1] += w * p[1];
+                    v[2] += w * p[2];
+                }
+                self.soft[y * side + x] = v;
+            }
+        }
+        let (first, last) = (first.saturating_sub(reach), (last + reach).min(side));
+        let mut out = Vec::with_capacity((last - first) * side);
+        for y in first..last {
+            for x in 0..side {
+                let mut v = [0f32; 3];
+                for (j, &w) in self.kernel.iter().enumerate() {
+                    let p = self.soft[clamp(y as isize + j as isize - reach as isize) * side + x];
+                    v[0] += w * p[0];
+                    v[1] += w * p[1];
+                    v[2] += w * p[2];
+                }
+                let e = self.big[y * side + x];
+                let v = |k: usize| (e[k] + SHARPEN_AMOUNT * (e[k] - v[k])).round().clamp(0.0, 255.0) as u8;
+                out.push(Color32::from_rgb(v(0), v(1), v(2)));
+            }
+        }
+        Some((first, out))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Bit for bit what `smooth` makes, whatever rows change; and how long both take.
+    #[test]
+    fn only_what_changed_is_the_same_picture() {
+        let n = 240;
+        let mut seed = 7u32;
+        let mut rnd = move || { seed = seed.wrapping_mul(1664525).wrapping_add(1013904223); seed >> 8 };
+        let mut src: Vec<Color32> = (0..n * n).map(|_| Color32::from_rgb(rnd() as u8, rnd() as u8, rnd() as u8)).collect();
+        let mut s = Smoother::new(n);
+        let mut shown = vec![Color32::BLACK; n * n * SCALE * SCALE];
+        let (mut all, mut part) = (0.0, 0.0);
+        let steps = [(0, 240), (0, 1), (239, 240), (100, 108), (3, 4), (150, 239), (17, 19), (60, 75)];
+        for (step, (a, b)) in steps.into_iter().enumerate() {
+            for y in a..b {
+                for x in 0..n { src[y * n + x] = Color32::from_rgb(rnd() as u8, rnd() as u8, rnd() as u8); }
+            }
+            if step == 6 { src[200 * n + 5] = Color32::RED; }   // (and one far away)
+            let t = std::time::Instant::now();
+            let (y, rows) = s.next(&src).expect("changed");
+            let took = t.elapsed().as_secs_f64() * 1000.0;
+            shown[y * n * SCALE..y * n * SCALE + rows.len()].copy_from_slice(&rows);
+            let t = std::time::Instant::now();
+            let whole = smooth(&src, n);
+            all += t.elapsed().as_secs_f64() * 1000.0;
+            if (a, b) == (60, 75) { part = took; }
+            assert!(shown == whole, "rows {a}..{b}");
+        }
+        println!("smooth: whole picture {:.1} ms, 15 changed rows {part:.1} ms", all / steps.len() as f64);
+        assert!(s.next(&src).is_none());
+    }
 
     const W: Color32 = Color32::WHITE;
     const K: Color32 = Color32::BLACK;

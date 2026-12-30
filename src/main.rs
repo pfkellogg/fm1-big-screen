@@ -3559,12 +3559,31 @@ impl App {
         };
         let painted = look.paint_all(&pixels, SIZE);
         // Nearest: the FM-1's 5x7 letters stay crisp blocks however big they get. Smooth: a bigger copy, blended.
-        let (img, options) = if smooth_on {
+        if smooth_on {
+            // only the rows that changed are worked out and sent to the screen (smooth.rs Smoother)
+            thread_local!(static KEPT: std::cell::RefCell<std::collections::HashMap<egui::TextureId, smooth::Smoother>> = Default::default());
             let side = SIZE * smooth::SCALE;
-            (ColorImage { size: [side, side], pixels: smooth::smooth(&painted, SIZE) }, TextureOptions::LINEAR)
-        } else {
-            (ColorImage { size: [SIZE, SIZE], pixels: painted }, TextureOptions::NEAREST)
-        };
+            KEPT.with_borrow_mut(|kept| match texture {
+                Some(t) if t.size() == [side, side] && kept.contains_key(&t.id()) => {
+                    if let Some((y, rows)) = kept.get_mut(&t.id()).and_then(|k| k.next(&painted)) {
+                        t.set_partial([0, y], ColorImage { size: [side, rows.len() / side], pixels: rows }, TextureOptions::LINEAR);
+                    }
+                }
+                _ => {
+                    let mut k = smooth::Smoother::new(SIZE);
+                    let Some((_, pixels)) = k.next(&painted) else { return };
+                    let img = ColorImage { size: [side, side], pixels };
+                    match texture {
+                        Some(t) => t.set(img, TextureOptions::LINEAR),
+                        None => *texture = Some(ctx.load_texture("fm1", img, TextureOptions::LINEAR)),
+                    }
+                    if kept.len() > 8 { kept.clear(); }   // (FM-1s that came and went)
+                    if let Some(t) = texture { kept.insert(t.id(), k); }
+                }
+            });
+            return;
+        }
+        let (img, options) = (ColorImage { size: [SIZE, SIZE], pixels: painted }, TextureOptions::NEAREST);
         match texture {
             Some(t) => t.set(img, options),
             None => *texture = Some(ctx.load_texture("fm1", img, options)),
@@ -5677,7 +5696,10 @@ fn open(name: &str, shared: Arc<Mutex<Shared>>, played: Arc<Mutex<keys::Played>>
             if due && std::env::var("FM1_SHRUB_LOG").is_ok() {
                 eprintln!("shrub: identity {:?} button {:?}", s.identity, shrubpages::button(&s.screen.pixels));
             }
-            if due && !s.shrub_seen && s.firmware.is_none() && (shrubpages::button(&s.screen.pixels).is_some() || shrubslots::known(&s.screen.pixels)) {
+            if due && !s.shrub_seen && s.firmware.is_none() && (shrubpages::button(&s.screen.pixels).is_some() || shrubslots::known(&s.screen.pixels)
+                // (its four big knobs: its home page's header, SYNTH and the like, isn't always one it knows; until SHRUB
+                // is known the keys on the screen went out as remote presses, which SHRUB doesn't take)
+                || knobs::drawn_knobs(&s.screen.pixels) == [true; 4]) {
                 s.shrub_seen = true;
             }
             if due && (s.shrub_seen || s.identity.as_deref().is_some_and(|id| OWN_BIG_SCREEN.iter().any(|o| id.starts_with(o)))) {
@@ -7047,9 +7069,11 @@ mod screen_key_tests {
 
 /// The app's own icon (FM-1 screen + spyglass). Without it eframe swaps the Dock icon for egui's "e" at launch.
 fn app_icon() -> std::sync::Arc<egui::IconData> {
-    std::sync::Arc::new(
+    // (once: the spyglass's, Chords' and Macros' windows ask for it at every frame, and unpacking it took ~10 ms each time)
+    static ICON: std::sync::OnceLock<std::sync::Arc<egui::IconData>> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| std::sync::Arc::new(
         eframe::icon_data::from_png_bytes(include_bytes!("../icon/icon-1024.png")).unwrap_or_default(),
-    )
+    )).clone()
 }
 
 fn main() -> eframe::Result {
