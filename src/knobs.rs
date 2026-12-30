@@ -259,47 +259,98 @@ pub fn knobs_at(ui: &mut egui::Ui, k: &mut Knobs, at: &[(usize, Pos2)], r: f32, 
     }
 }
 
+/// Knob `i` turned by a drag on `resp`, or the wheel over it.
+fn turned_by(ui: &egui::Ui, k: &mut Knobs, i: usize, resp: &egui::Response, send: &mut dyn FnMut(&[u8])) {
+    let mut d = resp.drag_delta().x - resp.drag_delta().y;
+    if i != MASTER && d != 0.0 {                    // (MASTER, the loudness, never jumps)
+        let v = ui.input(|inp| inp.pointer.velocity());
+        d *= drag_gain(v.x - v.y);
+    }
+    if resp.hovered() {
+        // as it comes: egui's smooth_scroll_delta spreads a wheel's step over a tenth of a second
+        d += ui.input(|inp| inp.raw_scroll_delta.y) * 0.5;
+    }
+    if i == MASTER {
+        if d != 0.0 {
+            k.master = (k.master + d * 2.5).clamp(0.0, 1023.0);
+            crate::announce::turned(i, if d > 0.0 { 1 } else { -1 });
+        }
+        let v = k.master.round() as u16;
+        let due = k.master_sent.is_none_or(|(sent, at)| sent != v && at.elapsed() >= Duration::from_millis(30));
+        if due && (d != 0.0 || k.master_sent.is_some_and(|(s, _)| s != v)) {
+            send(&master(v));
+            k.master_sent = Some((v, Instant::now()));
+            k.hold_master();
+        }
+        k.angle[i] = (k.master / 1023.0 - 0.5) * 270f32.to_radians();
+    } else if d != 0.0 {
+        k.left[i] += d;
+        let clicks = (k.left[i] / DRAG_PER_CLICK).trunc() as i32;
+        if clicks != 0 {
+            k.left[i] -= clicks as f32 * DRAG_PER_CLICK;
+            send(&turn(i as u8, clicks));
+            k.angle[i] += clicks as f32 * 18f32.to_radians();
+            crate::announce::turned(i, clicks);
+        }
+    }
+}
+
+/// SHRUB draws KNOB 1 to 4 big along the foot of its pages: their centres (240 x 240), 60 apart from here.
+const DRAWN: (usize, usize) = (30, 180);
+
+/// Which of KNOB 1..4 SHRUB draws on this picture (GLOBAL and SEQ have none, SCALE three): a light cap in a dark ring.
+/// The same measures on every page of SHRUB (2026-12-30), the dimmed MACRO knobs too.
+pub fn drawn_knobs(px: &[u16]) -> [bool; 4] {
+    std::array::from_fn(|n| {
+        let (cx, cy) = ((DRAWN.0 + 60 * n) as i32, DRAWN.1 as i32);
+        let (mut cap, mut ring) = (vec![], vec![]);
+        for y in cy - 17..=cy + 8 {
+            for x in cx - 17..=cx + 17 {
+                let d2 = (x - cx).pow(2) + (y - cy).pow(2);
+                let to = if d2 < 81 { &mut cap } else if (256..289).contains(&d2) { &mut ring } else { continue };
+                let [r, g, b] = crate::screen::rgb(px[y as usize * crate::screen::SIZE + x as usize]);
+                to.push(r.max(g).max(b));
+            }
+        }
+        cap.sort_unstable();
+        ring.sort_unstable();
+        let (cap, ring) = (cap[cap.len() / 2], ring[ring.len() / 2]);
+        cap >= 52 && (30..=48).contains(&ring) && cap >= ring + 12
+    })
+}
+
+/// The knobs drawn on the FM-1's picture (at `r` in the window) turn as KNOB 1 to 4: drag them, or the wheel over them.
+/// Each takes its whole quarter of the foot, its name and value too: easy to hit.
+pub fn drawn_knobs_at(ui: &mut egui::Ui, k: &mut Knobs, px: &[u16], r: Rect, send: &mut dyn FnMut(&[u8])) {
+    let drawn = drawn_knobs(px);
+    let u = r.width() / 240.0;
+    for (n, drawn) in drawn.into_iter().enumerate() {
+        let id = ui.id().with(("drawn knob", n));
+        if !drawn && !ui.ctx().is_being_dragged(id) {   // (a drag goes on while the picture is redrawn)
+            continue;
+        }
+        let hit = Rect::from_min_size(r.min + vec2(60.0 * n as f32, 154.0) * u, vec2(60.0, 84.0) * u);
+        let resp = ui.interact(hit, id, Sense::drag());
+        turned_by(ui, k, 2 + n, &resp, send);
+        if resp.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if resp.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
+        }
+    }
+}
+
 /// One knob, centre `c`, radius `r`, its drag room `cell` wide.
 fn knob(ui: &mut egui::Ui, k: &mut Knobs, i: usize, c: Pos2, r: f32, cell: f32, send: &mut dyn FnMut(&[u8])) {
     {
         let hit = Rect::from_center_size(c, vec2(cell, cell));
-        let resp = ui.interact(hit, ui.id().with(("knob", i)), Sense::drag()).on_hover_text(format!("{}\n\n{}", crate::i18n::tr(KNOB_TIPS[i]), if i == MASTER {
+        let resp = ui.interact(hit, ui.id().with(("knob", i)), Sense::drag());
+        turned_by(ui, k, i, &resp, send);
+        let resp = resp.on_hover_text(format!("{}\n\n{}", crate::i18n::tr(KNOB_TIPS[i]), if i == MASTER {
             crate::i18n::tr("Drag up or right (or scroll) to turn MASTER up. The FM-1's own MASTER knob takes over when you move it.")
         } else {
             crate::i18n::tr("Drag up or right (or scroll) to turn it clockwise, down or left the other way: one click every few points, as the real knob.")
         }));
-        let mut d = resp.drag_delta().x - resp.drag_delta().y;
-        if i != MASTER && d != 0.0 {                    // (MASTER, the loudness, never jumps)
-            let v = ui.input(|inp| inp.pointer.velocity());
-            d *= drag_gain(v.x - v.y);
-        }
-        if resp.hovered() {
-            // as it comes: egui's smooth_scroll_delta spreads a wheel's step over a tenth of a second
-            d += ui.input(|inp| inp.raw_scroll_delta.y) * 0.5;
-        }
-        if i == MASTER {
-            if d != 0.0 {
-                k.master = (k.master + d * 2.5).clamp(0.0, 1023.0);
-                crate::announce::turned(i, if d > 0.0 { 1 } else { -1 });
-            }
-            let v = k.master.round() as u16;
-            let due = k.master_sent.is_none_or(|(sent, at)| sent != v && at.elapsed() >= Duration::from_millis(30));
-            if due && (d != 0.0 || k.master_sent.is_some_and(|(s, _)| s != v)) {
-                send(&master(v));
-                k.master_sent = Some((v, Instant::now()));
-                k.hold_master();
-            }
-            k.angle[i] = (k.master / 1023.0 - 0.5) * 270f32.to_radians();
-        } else if d != 0.0 {
-            k.left[i] += d;
-            let clicks = (k.left[i] / DRAG_PER_CLICK).trunc() as i32;
-            if clicks != 0 {
-                k.left[i] -= clicks as f32 * DRAG_PER_CLICK;
-                send(&turn(i as u8, clicks));
-                k.angle[i] += clicks as f32 * 18f32.to_radians();
-                crate::announce::turned(i, clicks);
-            }
-        }
         let p = ui.painter();
         let lit = resp.hovered() || resp.dragged();
         // as SHRUB draws its knobs: a black rim, a dark track round 270 degrees with an orange arc up to where the knob
@@ -620,6 +671,70 @@ mod tests {
         let (n, first, last) = clicks_of(&ev);
         println!("wheel: {n} clicks, first after {first:.0} ms, last after {last:.0} ms");
         assert_eq!((n, first as i32, last as i32), (2, 0, 0));
+    }
+
+    /// A page of SHRUB's: its panel, with these of the four knobs drawn.
+    fn page(which: [bool; 4]) -> Vec<u16> {
+        let g = |v: u16| (v >> 3) << 11 | (v >> 2) << 5 | v >> 3;
+        let mut px = vec![g(49); 240 * 240];
+        for (n, _) in which.iter().enumerate().filter(|(_, w)| **w) {
+            for y in 0..240i32 {
+                for x in 0..240i32 {
+                    let d = (((x - 30 - 60 * n as i32).pow(2) + (y - 180).pow(2)) as f32).sqrt();
+                    if d < 23.0 {
+                        px[(y * 240 + x) as usize] = g(if d < 13.0 { 90 } else if d < 19.0 { 41 } else { 16 });
+                    }
+                }
+            }
+        }
+        px
+    }
+
+    #[test]
+    fn finds_the_knobs_shrub_draws() {
+        for w in [[true; 4], [false; 4], [true, true, true, false]] {
+            assert_eq!(drawn_knobs(&page(w)), w);
+        }
+        assert_eq!(drawn_knobs(&vec![0; 240 * 240]), [false; 4]);
+        assert_eq!(drawn_knobs(&vec![0xFFFF; 240 * 240]), [false; 4]);
+    }
+
+    /// Real pages, when a folder of them is given (FM1_PAGES: NAME.565, 240 x 240 little-endian).
+    #[test]
+    fn real_pages() {
+        let Ok(dir) = std::env::var("FM1_PAGES") else { return };
+        for f in std::fs::read_dir(dir).unwrap().flatten().filter(|f| f.path().extension().is_some_and(|e| e == "565")) {
+            let px: Vec<u16> = std::fs::read(f.path()).unwrap().chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+            println!("{} {:?}", f.file_name().to_string_lossy(), drawn_knobs(&px).map(u8::from));
+        }
+    }
+
+    /// A drag up on the drawn CUTOFF turns KNOB 1, on the drawn B POS KNOB 4; where no knob is drawn, nothing.
+    #[test]
+    fn a_drawn_knob_turns_its_knob() {
+        let turned = |px: &[u16], x: f32| {
+            let (ctx, mut k, mut out) = (egui::Context::default(), Knobs::default(), vec![]);
+            let r = Rect::from_min_size(Pos2::new(100.0, 50.0), vec2(480.0, 480.0));
+            let at = |dy: f32| r.min + vec2(x * 2.0, 360.0 - dy);
+            let press = |pressed, dy| egui::Event::PointerButton { pos: at(dy), button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+            let mut frames = vec![vec![], vec![egui::Event::PointerMoved(at(0.0))], vec![press(true, 0.0)]];
+            frames.extend((1..=20).map(|n| vec![egui::Event::PointerMoved(at(n as f32 * 4.0))]));
+            frames.push(vec![press(false, 80.0)]);
+            for (n, events) in frames.into_iter().enumerate() {
+                let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))), time: Some(n as f64 * 0.05), events, ..Default::default() };
+                let _ = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().show(ctx, |ui| drawn_knobs_at(ui, &mut k, px, r, &mut |m| out.push((m[5], m[6]))));
+                });
+            }
+            out
+        };
+        let all = page([true; 4]);
+        for (x, id) in [(30.0, 2), (90.0, 3), (150.0, 4), (210.0, 5)] {
+            let out = turned(&all, x);
+            assert!(!out.is_empty() && out.iter().all(|&(i, n)| i == id && n < 64), "{x}: {out:?}");
+        }
+        assert!(turned(&page([true, true, true, false]), 210.0).is_empty());
+        assert!(turned(&page([false; 4]), 30.0).is_empty());
     }
 
     #[test]

@@ -6699,6 +6699,16 @@ impl eframe::App for App {
                             }
                         }
                     }
+                    // SHRUB's own big knobs (CUTOFF, RES...) turn as KNOB 1 to 4 (the user's ask 2026-12-30). SHRUB doesn't
+                    // say what it is, so: any firmware that doesn't, with those knobs on its picture
+                    let shrub_px = { let s = self.shared.lock().unwrap(); (s.shrub_seen || s.firmware.is_none()).then(|| s.screen.pixels.to_vec()) };
+                    if let Some(px) = shrub_px {
+                        let mut out: Vec<Vec<u8>> = vec![];
+                        knobs::drawn_knobs_at(ui, &mut self.knobs, &px, scr(area), &mut |m| out.push(m.to_vec()));
+                        for m in &out {
+                            self.send_knob(m);
+                        }
+                    }
                 } else if !in_here {
                     p.text(area.center() - vec2(0.0, 50.0), Align2::CENTER_CENTER, tr("The mirror is hidden"), FontId::proportional(24.0), Color32::GRAY);
                 }
