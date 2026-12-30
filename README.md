@@ -56,6 +56,8 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+> **SHRUB is no longer supported (December 30, 2026).** SHRUB is a wonderful synth, but it is not built to share its screen in an optimized way, so its picture arrives slowly. It may still show in this app, but it will not be fixed or improved here any more. For SHRUB, please use Steve Duda's own [online editor](https://shrub.audio/editor/), or his [plug-in](https://shrub.audio/plugin/) in your favorite DAW. The older notes about SHRUB on this page are kept as history.
+
 ### New in 1.4.32: SHRUB's knobs move at once
 
 With [SHRUB](https://shrub.audio) on the FM-1, its picture takes about 5 seconds to come round. Now you don't wait for a knob:
