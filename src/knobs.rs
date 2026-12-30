@@ -53,6 +53,15 @@ const CLAMP_RED: Color32 = Color32::from_rgb(170, 25, 25);
 /// Points of drag for one click of an encoder.
 const DRAG_PER_CLICK: f32 = 12.0;
 
+/// How many times faster an encoder turns in a quick drag (`speed`: points a second): a slow drag stays one click every
+/// DRAG_PER_CLICK, to land on a value; a quick one gets up to GAIN_MAX times as many, to cross a long list in one go.
+fn drag_gain(speed: f32) -> f32 {
+    const SLOW: f32 = 250.0;
+    const QUICK: f32 = 1800.0;
+    const GAIN_MAX: f32 = 5.0;
+    1.0 + ((speed.abs() - SLOW) / (QUICK - SLOW)).clamp(0.0, 1.0) * (GAIN_MAX - 1.0)
+}
+
 /// Turn encoder `e` by `clicks` (clamped to ±63).
 pub fn turn(e: u8, clicks: i32) -> [u8; 8] {
     let n = clicks.clamp(-63, 63);
@@ -260,8 +269,13 @@ fn knob(ui: &mut egui::Ui, k: &mut Knobs, i: usize, c: Pos2, r: f32, cell: f32, 
             crate::i18n::tr("Drag up or right (or scroll) to turn it clockwise, down or left the other way: one click every few points, as the real knob.")
         }));
         let mut d = resp.drag_delta().x - resp.drag_delta().y;
+        if i != MASTER && d != 0.0 {                    // (MASTER, the loudness, never jumps)
+            let v = ui.input(|inp| inp.pointer.velocity());
+            d *= drag_gain(v.x - v.y);
+        }
         if resp.hovered() {
-            d += ui.input(|inp| inp.smooth_scroll_delta.y) * 0.5;
+            // as it comes: egui's smooth_scroll_delta spreads a wheel's step over a tenth of a second
+            d += ui.input(|inp| inp.raw_scroll_delta.y) * 0.5;
         }
         if i == MASTER {
             if d != 0.0 {
@@ -555,6 +569,57 @@ mod tests {
         assert_eq!(turn(6, -1), [0xF0, 0x7D, b'F', b'S', 4, 6, 127, 0xF7]);
         assert_eq!(turn(0, -200)[6], 65);
         assert_eq!(master(1023), [0xF0, 0x7D, b'F', b'S', 6, 127, 7, 0xF7]);
+    }
+
+    /// Clicks sent, and the milliseconds from the first movement to the first and the last of them.
+    fn clicks_of(events: &[(f64, Vec<egui::Event>)]) -> (i32, f64, f64) {
+        let (ctx, mut k, mut got) = (egui::Context::default(), Knobs::default(), Vec::new());
+        for (t, ev) in events {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 800.0))), time: Some(*t), events: ev.clone(), ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    knobs_at(ui, &mut k, &[(2, Pos2::new(400.0, 400.0))], 40.0, &mut |m| {
+                        let n = m[6] as i32;
+                        got.push((*t, if n > 63 { n - 128 } else { n }));
+                    });
+                });
+            });
+        }
+        let ms = |x: Option<&(f64, i32)>| x.map_or(-1.0, |g| (g.0 - 1.0) * 1000.0);
+        (got.iter().map(|g| g.1).sum(), ms(got.first()), ms(got.last()))
+    }
+
+    fn drag(points: f32, secs: f64) -> i32 {
+        let press = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let p0 = Pos2::new(400.0, 400.0);
+        let mut ev = vec![(0.0, vec![egui::Event::PointerMoved(p0)]), (0.5, vec![]), (0.98, vec![press(p0, true)])];
+        let n = (secs * 60.0).round() as i32;
+        for j in 1..=n {
+            ev.push((1.0 + (j - 1) as f64 / 60.0, vec![egui::Event::PointerMoved(p0 + vec2(points * j as f32 / n as f32, 0.0))]));
+        }
+        clicks_of(&ev).0
+    }
+
+    #[test]
+    fn quick_drags_turn_further() {
+        let (slow, quick, back) = (drag(240.0, 2.0), drag(240.0, 0.15), drag(-240.0, 0.15));
+        println!("240 points: slow (2 s) {slow} clicks, quick (0.15 s) {quick}, quick back {back}");
+        assert!((18..=20).contains(&slow), "a slow drag is as before: {slow}");
+        assert!(quick >= 45, "{quick}");
+        assert_eq!(quick, -back);
+    }
+
+    #[test]
+    fn a_wheel_turns_at_once() {
+        let p0 = Pos2::new(400.0, 400.0);
+        let wheel = egui::Event::MouseWheel { unit: egui::MouseWheelUnit::Point, delta: vec2(0.0, 48.0), modifiers: Default::default() };
+        let mut ev = vec![(0.0, vec![egui::Event::PointerMoved(p0)]), (0.5, vec![]), (0.983, vec![]), (1.0, vec![wheel])];
+        ev.extend((1..30).map(|j| (1.0 + j as f64 / 60.0, vec![])));
+        let (n, first, last) = clicks_of(&ev);
+        println!("wheel: {n} clicks, first after {first:.0} ms, last after {last:.0} ms");
+        assert_eq!((n, first as i32, last as i32), (2, 0, 0));
     }
 
     #[test]
