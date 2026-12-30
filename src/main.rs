@@ -6752,6 +6752,9 @@ impl eframe::App for App {
                         for m in &out {
                             self.turn_knob(m);
                         }
+                        if let Some(m) = self.shrub_knobs.missing(&px, Instant::now()) {
+                            self.send_knob(&m);
+                        }
                         self.shrub_knobs.draw(ui, &px, scr(area), Instant::now());
                     }
                 } else if !in_here {

@@ -56,6 +56,22 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.32: SHRUB's knobs move at once
+
+With [SHRUB](https://shrub.audio) on the FM-1, its picture takes about 5 seconds to come round. Now you don't wait for a knob:
+
+- **Drag a big knob in the picture** (CUTOFF, RES and the others), or roll the wheel over it. It moves at once, and SHRUB gets the
+  new value right away. While you turn, it shows a percent; SHRUB's own number (Hz, seconds) comes with its picture.
+- **MONO / POLY** on the VOICING page and **SLOT** on the SAVE page move at once too. While the slot number is new, the line at the
+  top says CHECKING... until SHRUB itself says what that slot holds, so a full slot never looks free.
+- SHRUB can miss a turn of those two while it's busy. The app checks, and sends the missing part again.
+- **Quick drags turn knobs further**, on every firmware. A slow drag is as fine as before.
+- The app works the computer less while SHRUB sends its picture, and the keys answer sooner.
+
+New pages still take up to 5 seconds or so: SHRUB sends those. Knobs such as WARP and MIX turn as before. Tested on one real FM-1
+with SHRUB V2.84, on a Mac: CUTOFF, RES, MONO / POLY and SLOT. The other knobs were tested in an emulator, and the app wasn't tried
+by hand on Windows or Linux.
+
 ### New in 1.4.31: the SMK-37
 
 - **An M-VAVE SMK-37 (Pro, Elite, MKE-P37) shows its screen here**, when the firmware on it sends one. Steve Duda's

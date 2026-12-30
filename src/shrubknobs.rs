@@ -141,6 +141,9 @@ pub struct ShrubKnobs {
     /// The knobs turned from here and not yet so on SHRUB's picture: the value sent, and when.
     turned: [Option<(u8, Instant)>; 4],
     page: &'static str,
+    /// How often SLOT's or POLY's missing clicks were sent again. (SHRUB loses some while it's busy sending its picture: on a real
+    /// FM-1 15 of 20 came through, then 20 of 20.)
+    again: u8,
     /// The macros' page has no names to know it by: believed once the picture has been round (a lap is under 5 s).
     macros_since: Option<Instant>,
 }
@@ -156,6 +159,7 @@ impl ShrubKnobs {
         if let (0, Some((at, most))) = (n, soft) {
             let from = self.turned[0].map(|(v, _)| v as i32).or(at.map(|a| a as i32));
             self.turned[0] = from.map(|f| ((f + clicks).clamp(0, most) as u8, now));
+            self.again = 0;
             return None;
         }
         if cc[n] == 0 { return None }
@@ -211,6 +215,18 @@ impl ShrubKnobs {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
     }
+    /// SLOT or POLY not where it was turned to, a whole lap of SHRUB's picture later: the turn that is missing, to send now.
+    pub fn missing(&mut self, px: &[u16], now: Instant) -> Option<[u8; 8]> {
+        let (v, at) = self.turned[0]?;
+        if self.again >= 2 || now - at < Duration::from_secs(6) || !matches!(self.page, "SAVE" | "VOICING") || !headed(px, self.page) { return None }
+        let is = if self.page == "SAVE" { save_foot(px).filter(|f| save_top(px) == Some(*f)) } else { voice(px) }? as i32;
+        let clicks = v as i32 - is;
+        if clicks == 0 { return None }
+        self.again += 1;
+        self.turned[0] = Some((v, now));
+        Some(knobs::turn(2, clicks))
+    }
+
     fn home_like(&self, px: &[u16]) -> bool { px.len() >= SIZE * SIZE && slot(px).is_some() }
 }
 
@@ -344,6 +360,21 @@ mod tests {
         let mut k = ShrubKnobs::default();
         k.instead(&a, &knobs::turn(2, 5), t);
         assert!(drawn(&mut k, &b, t + Duration::from_secs(7)).is_empty());
+    }
+
+    /// Clicks lost on the way go again, only what is missing, and only once SHRUB's picture has been round.
+    #[test]
+    fn lost_clicks_go_again() {
+        let (Some(a), Some(b)) = (load("SAVE_91"), load("SAVE_106")) else { return };
+        let (mut k, t, s) = (ShrubKnobs::default(), Instant::now(), Duration::from_secs);
+        k.instead(&a, &knobs::turn(2, 20), t);
+        assert_eq!(k.missing(&b, t + s(3)), None);
+        assert_eq!(k.missing(&b, t + s(6)), Some(knobs::turn(2, 5)));
+        assert_eq!(k.missing(&b, t + s(7)), None);
+        assert_eq!(drawn(&mut k, &b, t + s(7)), ["111", "SAVE TO 111", "CHECKING..."]);
+        assert_eq!(k.missing(&b, t + s(12)), Some(knobs::turn(2, 5)));
+        assert_eq!(k.missing(&b, t + s(18)), None);                 // (twice, then SHRUB's picture is right)
+        assert!(drawn(&mut k, &b, t + s(19)).is_empty());
     }
 
     #[test]
