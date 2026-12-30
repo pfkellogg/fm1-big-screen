@@ -244,7 +244,8 @@ fn find(want: Option<&str>, updater: bool, wait: Duration) -> Result<Option<(Lin
         for name in candidates(updater) {
             if let Some(mut link) = Link::open(&name) {
                 if let Some(id) = link.identity() {
-                    if want.is_none_or(|w| same_identity(w, &id)) {
+                    // (never an SMK-37: this app's firmware is the FM-1's)
+                    if !id.contains("SMK") && !id.contains("MKE-P37") && want.is_none_or(|w| same_identity(w, &id)) {
                         found.push((link, id));
                     }
                 }

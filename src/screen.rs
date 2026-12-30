@@ -62,6 +62,9 @@ pub fn community(info: Option<&str>, identity: Option<&str>, port: &str) -> Opti
     let t = format!("{} {}", info.unwrap_or(""), port).to_lowercase();
     let id = identity.unwrap_or("");
     let c = |name, build, url, released| Some(Community { name, build, url, released });
+    if t.contains("sloop pro") || t.contains("smk-37") || t.contains("smk37") || t.contains("mke-p37") || id.contains("SMK-37") || id.contains("MKE-P37") {
+        return None; // (an SMK-37, not an FM-1: never an FM-1 download)
+    }
     if t.contains("sloop") {
         return c("SLOOP", "SLOOP 2.8.5 + Big Screen", "https://github.com/pfkellogg/sloop-fm1/releases", true);
     }
@@ -153,6 +156,26 @@ pub fn rgb(c: u16) -> [u8; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An SMK-37 is never offered an FM-1 download.
+    #[test]
+    fn an_smk37_gets_no_fm1_download() {
+        assert_eq!(community(Some("FELUCCA SLOOP PRO 2.8.4"), None, "Felucca"), None);
+        assert_eq!(community(None, Some("SMK-37 Elite_900"), "Arctic Scream SMK-37"), None);
+        assert!(crate::is_smk("M-VAVE SMK-37") && crate::is_smk("ota-SMK-37 Pro_016") && !crate::is_smk("ota-FM-1_016") && !crate::is_smk("Felucca"));
+        assert_eq!(community(Some("FELUCCA SLOOP 2.8.5"), None, "Felucca").unwrap().name, "SLOOP");
+    }
+
+    /// Alone, an SMK-37 has the screen; beside an FM-1 (or when chosen) it's a keyboard.
+    #[test]
+    fn an_smk37_beside_an_fm1_is_its_keyboard() {
+        let v = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let mut a = v(&["M-VAVE SMK-37"]);
+        assert!(!crate::smk_or_fm1(&mut a, false) && a == v(&["M-VAVE SMK-37"]));
+        let mut b = v(&["M-VAVE SMK-37", "Felucca"]);
+        assert!(crate::smk_or_fm1(&mut b, false) && b == v(&["Felucca"]));
+        assert!(crate::smk_or_fm1(&mut a, true) && a.is_empty());
+    }
 
     #[test]
     fn the_firmware_says_its_name() {

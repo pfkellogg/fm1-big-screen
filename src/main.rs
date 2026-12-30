@@ -517,8 +517,30 @@ fn is_fm1(name: &str) -> bool {
     let updater = ["felucca", "sloop", "clipper", "ota", "sinco"].iter().any(|h| n.contains(h));
     // The Felucca family names itself: JIANT FM "JIANT" (its updater "JIANT Update" is not one to mirror), ChoralRoot.
     let felucca = (n.contains("jiant") && !n.contains("update")) || n.contains("choralroot");
-    (n.contains("fm1") || n.contains("fm-1") || felucca || n.contains("usb composite") || n.starts_with("usb-midi") || n.starts_with("usb midi") || updater)
+    (n.contains("fm1") || n.contains("fm-1") || is_smk(&n) || felucca || n.contains("usb composite") || n.starts_with("usb-midi") || n.starts_with("usb midi") || updater)
         && !n.contains("bridge")
+}
+
+/// The FM-1's bigger sisters: SMK-37 Pro / Elite, MKE-P37 ("M-VAVE SMK-37" with SHRUB, "Arctic Scream SMK-37"; identity
+/// "SMK-37 Pro_901", updater "ota-SMK-37 Pro_016"). Their screen shows here, but nothing is ever installed on them: this
+/// app's firmware is the FM-1's.
+pub fn is_smk(name: &str) -> bool {
+    let n = name.to_lowercase();
+    ["smk-37", "smk37", "mke-p37", "arctic scream"].iter().any(|h| n.contains(h))
+}
+
+/// The SMK-37 there now only plays notes: beside an FM-1 it's the FM-1's keyboard, as before ...
+pub static SMK_IS_KEYS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+/// ... or by choice, on the page that says it sends no screen (until the app starts again).
+static SMK_KEYS_CHOSEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// An SMK-37 has the screen only when it's alone.
+fn smk_or_fm1(names: &mut Vec<String>, keys_chosen: bool) -> bool {
+    let keys = keys_chosen || names.iter().any(|n| !is_smk(n));
+    if keys {
+        names.retain(|n| !is_smk(n));
+    }
+    keys
 }
 
 /// The FM-1 over Bluetooth MIDI ("FM1 Community_BLE"): connected once in Audio MIDI Setup on a Mac,
@@ -849,6 +871,8 @@ enum Need {
     Updater,
     /// A community firmware whose regular release doesn't send its screen: its Big Screen version does.
     Community(screen::Community),
+    /// An SMK-37 that sends no screen: never the FM-1's firmware.
+    Smk,
     Other(String),
     Unknown(String),
     /// Over Bluetooth with a Big Screen build that only sends its screen over USB.
@@ -4173,6 +4197,9 @@ impl App {
         if link.opened.elapsed() < QUIET {
             return Some(Need::Connecting);
         }
+        if is_smk(&link.name) || identity.as_deref().is_some_and(is_smk) {
+            return Some(Need::Smk);
+        }
         let known = screen::community(firmware.as_deref(), identity.as_deref(), &link.name);
         Some(match identity {
             Some(id) if is_bluetooth(&link.name) && !install::is_updater(&id) => Need::Bluetooth, // installs need USB
@@ -4321,6 +4348,15 @@ impl App {
                         }
                     }
                     body(ui, tr("The spyglass (notes, chords, the staff) works with any firmware, Big Screen or not: turn it on with Spyglass, and play through Keys."));
+                }
+                Need::Smk => {
+                    heading(ui, tr("This SMK-37 isn't sending its screen"));
+                    body(ui, tr("Its firmware doesn't send it here. SHRUB's newest version does."));
+                    body(ui, tr("Nothing in this app installs on an SMK-37."));
+                    if ui.button(egui::RichText::new(tr("Use it as a keyboard")).size(22.0)).clicked() {
+                        SMK_KEYS_CHOSEN.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    return;                              // (the advice below is the FM-1's)
                 }
                 Need::Other(id) => {
                     heading(ui, tr("This FM-1 runs another firmware"));
@@ -5415,6 +5451,8 @@ fn fm1_ports(scanner: Option<&MidiOutput>) -> Vec<String> {
     if wifi::direct_up() {
         names.push(wifi::PORT_NAME.to_string()); // (Windows: the FM-1 over Wi-Fi with no port, wifi.rs)
     }
+    let keys = smk_or_fm1(&mut names, SMK_KEYS_CHOSEN.load(std::sync::atomic::Ordering::Relaxed));
+    SMK_IS_KEYS.store(keys, std::sync::atomic::Ordering::Relaxed);
     let mut usb: Vec<String> = names.iter().filter(|n| !is_bluetooth(n)).cloned().collect();
     usb.sort_by_key(|n| (n.to_lowercase().contains("usb composite"), n.clone()));
     if usb.is_empty() {

@@ -276,7 +276,7 @@ fn number(given: &mut Vec<(String, String, usize)>, ports: &[(String, String)]) 
 pub fn sources() -> Vec<String> {
     let Ok(input) = MidiInput::new(APP_NAME) else { return vec![] };
     let mut names: Vec<String> = Vec::new();
-    for (n, _) in ports(&input).into_iter().filter(|(n, _)| !is_fm1(n)) {
+    for (n, _) in ports(&input).into_iter().filter(|(n, _)| !is_fm1(n) || (crate::is_smk(n) && crate::SMK_IS_KEYS.load(std::sync::atomic::Ordering::Relaxed))) {
         if !names.contains(&n) {
             names.push(n);
         }

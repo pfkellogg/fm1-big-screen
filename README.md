@@ -56,6 +56,17 @@ On the other end, my app catches the screen and makes it readable: as big as you
 high-contrast colours if you want, with the spyglass for notes and chords beside it. FM-1 Big Screen runs on Mac, Windows,
 Linux and Android, and iPhone and iPad are coming.
 
+### New in 1.4.31: the SMK-37
+
+- **An M-VAVE SMK-37 (Pro, Elite, MKE-P37) shows its screen here**, when the firmware on it sends one. Steve Duda's
+  [SHRUB](https://shrub.audio) for the SMK-37 does: with V2.84 on the keyboard there's nothing to flash.
+  [How to set it up](https://aikellogg.com/#/smk37), and our own SLOOP test build for it.
+- **This app never installs anything on an SMK-37.** Its built-in firmware is for the FM-1 only.
+- If the keyboard doesn't send its screen, the app says so, and **Use it as a keyboard** lets it just play notes. Beside an
+  FM-1 it's the FM-1's keyboard, as before.
+- Not tested on a real SMK-37 yet: SHRUB V2.84 for the SMK-37 Pro ran in an emulator, and what it sent was shown in the app.
+  On Android it needs 1.7.18 or newer. The iPhone and iPad app doesn't know the SMK-37 yet.
+
 ### New in 1.4.30: Slots on HALF-DUSK, and a clearer spyglass
 
 - **Slots on HALF-DUSK** (David Aparicio's firmware, 2.19 or later): click **Slots** to see its eight pieces. Keep a piece on

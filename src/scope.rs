@@ -111,7 +111,7 @@ impl Listener {
 
 pub fn is_fm1(name: &str) -> bool {
     let n = name.to_lowercase();
-    HINTS.iter().any(|h| n.contains(h))
+    HINTS.iter().any(|h| n.contains(h)) || (crate::is_smk(&n) && !crate::SMK_IS_KEYS.load(Ordering::Relaxed))
 }
 
 /// How loud the FM-1's USB sound is (peak of the last block, f32 bits), the FM-1 alone: Mute FM-1's safety looks at it.
