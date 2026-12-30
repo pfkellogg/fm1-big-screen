@@ -1515,7 +1515,7 @@ impl App {
 
     /// The same, but a turn of KNOB 1 to 4 on a SHRUB page we know goes as the knob's own CC, and shows at once.
     fn turn_knob(&mut self, m: &[u8]) {
-        let cc = (m.get(4) == Some(&4)).then(|| self.shrub_picture()).flatten().and_then(|px| self.shrub_knobs.instead(&px, m));
+        let cc = (m.get(4) == Some(&4)).then(|| self.shrub_picture()).flatten().and_then(|px| self.shrub_knobs.instead(&px, m, Instant::now()));
         match cc {
             Some(cc) => {
                 for l in self.targets() {
@@ -6752,7 +6752,7 @@ impl eframe::App for App {
                         for m in &out {
                             self.turn_knob(m);
                         }
-                        self.shrub_knobs.draw(ui, &px, scr(area));
+                        self.shrub_knobs.draw(ui, &px, scr(area), Instant::now());
                     }
                 } else if !in_here {
                     p.text(area.center() - vec2(0.0, 50.0), Align2::CENTER_CENTER, tr("The mirror is hidden"), FontId::proportional(24.0), Color32::GRAY);

@@ -3,7 +3,10 @@
 //! (the labels under the knobs, the page's name, the preset number: shrubknobs.json, made from SHRUB V2.84's own pages in
 //! an emulator), reads where the knob points, sends the new value as the knob's own MIDI CC, which SHRUB takes on any
 //! page, and draws the knob there right away, its place in % under it, until SHRUB's picture says the same.
-//! A knob with no CC of its own (WARP, MIX...), or a page not known, turns by remote clicks as before.
+//! A knob with no CC of its own (WARP, MIX...), or a page not known, turns by remote clicks as before. Two of those are
+//! drawn at once too: SLOT on the SAVE page, and MONO/POLY on VOICING. On SAVE the line at the top (SAVE TO, REPLACES) is
+//! covered until SHRUB's own picture has the new slot: the old slot's REPLACES INIT beside a new number would say a slot
+//! is free when it isn't.
 
 use crate::knobs;
 use crate::screen::{rgb, SIZE};
@@ -13,7 +16,7 @@ use std::time::{Duration, Instant};
 
 struct Knob { label: Vec<u8>, cc: u8, named: bool }
 struct Page { id: String, head: Vec<u8>, knobs: Vec<Knob> }
-struct Known { pages: Vec<Page>, nums: Vec<Vec<u8>> }
+struct Known { pages: Vec<Page>, nums: Vec<Vec<u8>>, save: Vec<Vec<u8>>, foot: Vec<Vec<u8>>, voice: Vec<Vec<u8>> }
 
 fn known() -> &'static Known {
     static K: OnceLock<Known> = OnceLock::new();
@@ -28,6 +31,9 @@ fn known() -> &'static Known {
                 knobs: list(&p[2]).iter().map(|k| Knob { label: hex(&k[0]), cc: k[1].as_u64().unwrap_or(0) as u8, named: k[2] == 1 }).collect(),
             }).collect(),
             nums: list(&j["nums"]).iter().map(hex).collect(),
+            save: list(&j["save"]).iter().map(hex).collect(),
+            foot: list(&j["foot"]).iter().map(hex).collect(),
+            voice: list(&j["voice"]).iter().map(hex).collect(),
         }
     })
 }
@@ -58,17 +64,33 @@ fn apart(a: &[u8], b: &[u8]) -> u32 {
 }
 fn label(px: &[u16], n: usize) -> Vec<u8> { bits(px, n * 60, 207, 60, 15, 100) }
 
-/// The preset number HOME shows, 1 to 128.
-fn slot(px: &[u16]) -> Option<usize> {
-    let b = bits(px, 6, 26, 32, 13, 110);
-    let mut d: Vec<(u32, usize)> = known().nums.iter().enumerate().map(|(i, n)| (apart(&b, n), i + 1)).collect();
+/// Which of `of` the pixels `b` are, from 0.
+fn which(b: &[u8], of: &[Vec<u8>]) -> Option<usize> {
+    let mut d: Vec<(u32, usize)> = of.iter().enumerate().map(|(i, n)| (apart(b, n), i)).collect();
     d.sort_unstable();
     (d.len() > 1 && d[0].0 <= 3 && d[1].0 > d[0].0).then(|| d[0].1)
+}
+
+/// The preset number HOME shows, 1 to 128.
+fn slot(px: &[u16]) -> Option<usize> { which(&bits(px, 6, 26, 32, 13, 110), &known().nums).map(|i| i + 1) }
+
+/// SAVE's slot, from 0: in SAVE TO at the top (REPLACES is on the same rows), and under the knob.
+fn save_top(px: &[u16]) -> Option<usize> { which(&bits(px, 58, 27, 24, 11, 110), &known().save) }
+fn save_foot(px: &[u16]) -> Option<usize> { which(&bits(px, 18, 224, 24, 13, 110), &known().foot) }
+/// VOICING's KNOB 1: 0 POLY, 1 MONO.
+fn voice(px: &[u16]) -> Option<usize> { which(&bits(px, 10, 224, 40, 13, 110), &known().voice) }
+
+fn headed(px: &[u16], id: &str) -> bool {
+    let h = bits(px, 6, 3, 88, 16, 110);
+    known().pages.iter().any(|g| g.id == id && apart(&h, &g.head) <= 8)
 }
 
 /// The page on the picture, and the CC of each of its knobs (0: none).
 fn page(px: &[u16]) -> Option<(&'static str, [u8; 4])> {
     if px.len() < SIZE * SIZE { return None }
+    for id in ["SAVE", "VOICING"] {   // (by the name alone: the label of the knob turned last is whiter)
+        if headed(px, id) { return Some((id, [0; 4])) }
+    }
     let labels: [Vec<u8>; 4] = std::array::from_fn(|n| label(px, n));
     let (head, home) = (bits(px, 6, 3, 88, 16, 110), slot(px).is_some());
     let mut best: Option<(u32, &Page)> = None;
@@ -125,22 +147,29 @@ pub struct ShrubKnobs {
 
 impl ShrubKnobs {
     /// A remote turn of KNOB 1 to 4 as the CC that does the same on the page shown, or None: send the turn itself.
-    pub fn instead(&mut self, px: &[u16], m: &[u8]) -> Option<[u8; 3]> {
+    pub fn instead(&mut self, px: &[u16], m: &[u8], now: Instant) -> Option<[u8; 3]> {
         if m.len() != 8 || m[..5] != [0xF0, 0x7D, b'F', b'S', 4] || !(2..=5).contains(&m[5]) { return None }
         let (n, clicks) = (m[5] as usize - 2, if m[6] >= 64 { m[6] as i32 - 128 } else { m[6] as i32 });
-        let (id, cc) = self.look(px)?;
+        let (id, cc) = self.look(px, now)?;
+        // SLOT and MONO/POLY: the clicks go as they are, and what they do is drawn at once
+        let soft = match id { "SAVE" => Some((save_foot(px), 127)), "VOICING" => Some((voice(px), 1)), _ => None };
+        if let (0, Some((at, most))) = (n, soft) {
+            let from = self.turned[0].map(|(v, _)| v as i32).or(at.map(|a| a as i32));
+            self.turned[0] = from.map(|f| ((f + clicks).clamp(0, most) as u8, now));
+            return None;
+        }
         if cc[n] == 0 { return None }
-        if id == "MACROS" && self.macros_since.is_none_or(|t| t.elapsed() < Duration::from_secs(6)) { return None }
+        if id == "MACROS" && self.macros_since.is_none_or(|t| now - t < Duration::from_secs(6)) { return None }
         let from = match self.turned[n] { Some((v, _)) => v, None => value(px, n)? };
         let v = (from as i32 + clicks).clamp(0, 127) as u8;
-        self.turned[n] = Some((v, Instant::now()));
+        self.turned[n] = Some((v, now));
         Some([0xB0, cc[n], v])
     }
 
-    fn look(&mut self, px: &[u16]) -> Option<(&'static str, [u8; 4])> {
+    fn look(&mut self, px: &[u16], now: Instant) -> Option<(&'static str, [u8; 4])> {
         let p = page(px);
         let id = p.map_or("", |p| p.0);
-        if id == "MACROS" { self.macros_since.get_or_insert_with(Instant::now); } else { self.macros_since = None }
+        if id == "MACROS" { self.macros_since.get_or_insert(now); } else { self.macros_since = None }
         if !id.is_empty() && id != self.page {
             self.page = id;
             self.turned = [None; 4];
@@ -149,17 +178,36 @@ impl ShrubKnobs {
     }
 
     /// Draws the knobs turned from here over the picture (at `r`), each until SHRUB's picture says the same.
-    pub fn draw(&mut self, ui: &egui::Ui, px: &[u16], r: Rect) {
+    pub fn draw(&mut self, ui: &egui::Ui, px: &[u16], r: Rect, now: Instant) {
         if self.turned.iter().all(Option::is_none) && self.macros_since.is_none() && !self.home_like(px) { return }
-        self.look(px);
+        self.look(px, now);
+        let soft = matches!(self.page, "SAVE" | "VOICING");
         for n in 0..4 {
             let Some((v, at)) = self.turned[n] else { continue };
-            let age = at.elapsed();
-            if age > Duration::from_secs(12) || age > Duration::from_millis(1200) && value(px, n).is_some_and(|s| s.abs_diff(v) <= 4) {
+            let age = now - at;
+            let done = if soft {
+                // (a lap and a bit: whatever SHRUB's picture says by then is so, a click may have been lost on the way)
+                let same = match self.page { "SAVE" => save_top(px) == Some(v as usize) && save_foot(px) == Some(v as usize), _ => voice(px) == Some(v as usize) };
+                same || age > Duration::from_millis(6500)
+            } else {
+                age > Duration::from_secs(12) || age > Duration::from_millis(1200) && value(px, n).is_none_or(|s| s.abs_diff(v) <= 4)
+            };
+            if done {
                 self.turned[n] = None;
                 continue;
             }
-            knob(ui.painter(), px, r, n, v);
+            let (at, says) = match self.page {
+                "SAVE" => (v, format!("{:03}", v as u32 + 1)),
+                "VOICING" => (v * 127, if v == 0 { "POLY" } else { "MONO" }.into()),
+                _ => (v, format!("{}%", (v as f32 / 1.27).round())),
+            };
+            knob(ui.painter(), px, r, n, at, &says);
+            if self.page == "SAVE" && save_top(px) != Some(v as usize) {
+                let (u, p) = (r.width() / SIZE as f32, ui.painter());
+                p.rect_filled(Rect::from_min_max(r.min + vec2(3.0, 24.0) * u, r.min + vec2(237.0, 41.0) * u), 0.0, Color32::from_rgb(0x1a, 0x1e, 0x20));
+                p.text(r.min + vec2(8.0, 32.5) * u, Align2::LEFT_CENTER, format!("SAVE TO {says}"), FontId::proportional(13.0 * u), Color32::WHITE);
+                p.text(r.min + vec2(232.0, 32.5) * u, Align2::RIGHT_CENTER, "CHECKING...", FontId::proportional(13.0 * u), Color32::from_rgb(0xff, 0xd8, 0x4a));
+            }
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
     }
@@ -187,7 +235,7 @@ fn ring_colour(px: &[u16], n: usize) -> Color32 {
 }
 
 /// Knob `n` at `v`, as SHRUB draws it, over the picture at `r`.
-fn knob(p: &egui::Painter, px: &[u16], r: Rect, n: usize, v: u8) {
+fn knob(p: &egui::Painter, px: &[u16], r: Rect, n: usize, v: u8, says: &str) {
     let u = r.width() / SIZE as f32;
     let (cx, cy) = (30 + 60 * n as i32, 180i32);
     let c = r.min + vec2(cx as f32, cy as f32) * u;
@@ -202,7 +250,7 @@ fn knob(p: &egui::Painter, px: &[u16], r: Rect, n: usize, v: u8) {
     p.line_segment([on(at, 5.0), on(at, 12.5)], Stroke::new(3.0 * u, Color32::WHITE));
     let foot = Rect::from_center_size(r.min + vec2(cx as f32, 230.5) * u, vec2(58.0, 14.0) * u);
     p.rect_filled(foot, 0.0, Color32::from_rgb(0x24, 0x27, 0x2d));
-    p.text(pos2(foot.center().x, foot.center().y), Align2::CENTER_CENTER, format!("{}%", (v as f32 / 1.27).round()), FontId::proportional(13.0 * u), Color32::WHITE);
+    p.text(pos2(foot.center().x, foot.center().y), Align2::CENTER_CENTER, says, FontId::proportional(13.0 * u), Color32::WHITE);
 }
 
 #[cfg(test)]
@@ -224,6 +272,8 @@ mod tests {
             seen += 1;
             let ok = match want.strip_prefix("num") {
                 Some(n) => slot(&px) == n.parse().ok() && (got == "HOME" || got == "MACROS"),
+                None if want == "SAVE" => got == want && name[5..].parse::<usize>().ok().map(|n| n - 1) == save_top(&px) && save_top(&px) == save_foot(&px),
+                None if want == "VOICING" => got == want && voice(&px) == Some(name.ends_with('m') as usize),
                 None => got == want,
             };
             if !ok { wrong.push(format!("{name}: {got} {:?}", slot(&px))) }
@@ -248,9 +298,9 @@ mod tests {
     #[test]
     fn an_unknown_picture_turns_by_clicks() {
         let mut k = ShrubKnobs::default();
-        assert_eq!(k.instead(&vec![0; SIZE * SIZE], &knobs::turn(2, 3)), None);
-        assert_eq!(k.instead(&[], &knobs::turn(2, 3)), None);
-        assert_eq!(k.instead(&vec![0; SIZE * SIZE], &knobs::press(3, true)), None);
+        assert_eq!(k.instead(&vec![0; SIZE * SIZE], &knobs::turn(2, 3), Instant::now()), None);
+        assert_eq!(k.instead(&[], &knobs::turn(2, 3), Instant::now()), None);
+        assert_eq!(k.instead(&vec![0; SIZE * SIZE], &knobs::press(3, true), Instant::now()), None);
     }
 
     /// Two turns running go on from the value sent, not from the picture, and stop at both ends.
@@ -260,10 +310,109 @@ mod tests {
         let px: Vec<u16> = std::fs::read(format!("{dir}/HOME.rgba")).unwrap().chunks(4)
             .map(|c| (c[0] as u16 >> 3) << 11 | (c[1] as u16 >> 2) << 5 | c[2] as u16 >> 3).collect();
         let (mut k, at) = (ShrubKnobs::default(), value(&px, 0).unwrap());
-        assert_eq!(k.instead(&px, &knobs::turn(2, 5)), Some([0xB0, 74, at + 5]));
-        assert_eq!(k.instead(&px, &knobs::turn(2, 5)), Some([0xB0, 74, at + 10]));
-        assert_eq!(k.instead(&px, &knobs::turn(2, 63)), Some([0xB0, 74, 127]));
-        assert_eq!(k.instead(&px, &knobs::turn(2, -63)), Some([0xB0, 74, 64]));
-        assert_eq!(k.instead(&px, &knobs::turn(3, 1)).map(|m| m[1]), Some(71));
+        assert_eq!(k.instead(&px, &knobs::turn(2, 5), Instant::now()), Some([0xB0, 74, at + 5]));
+        assert_eq!(k.instead(&px, &knobs::turn(2, 5), Instant::now()), Some([0xB0, 74, at + 10]));
+        assert_eq!(k.instead(&px, &knobs::turn(2, 63), Instant::now()), Some([0xB0, 74, 127]));
+        assert_eq!(k.instead(&px, &knobs::turn(2, -63), Instant::now()), Some([0xB0, 74, 64]));
+        assert_eq!(k.instead(&px, &knobs::turn(3, 1), Instant::now()).map(|m| m[1]), Some(71));
+    }
+
+    fn load(name: &str) -> Option<Vec<u16>> {
+        let dir = std::env::var("FM1_SHRUB_PAGES").ok()?;
+        Some(std::fs::read(format!("{dir}/{name}.rgba")).ok()?.chunks(4).map(|c| (c[0] as u16 >> 3) << 11 | (c[1] as u16 >> 2) << 5 | c[2] as u16 >> 3).collect())
+    }
+    /// The words drawn over the picture.
+    fn drawn(k: &mut ShrubKnobs, px: &[u16], now: Instant) -> Vec<String> {
+        let ctx = egui::Context::default();
+        let out = ctx.run(Default::default(), |ctx| { egui::CentralPanel::default().show(ctx, |ui| k.draw(ui, px, Rect::from_min_size(pos2(0.0, 0.0), vec2(480.0, 480.0)), now)); });
+        out.shapes.iter().filter_map(|s| if let Shape::Text(t) = &s.shape { Some(t.galley.text().to_string()) } else { None }).collect()
+    }
+
+    /// SLOT goes to the new number at once, the clicks still go to the FM-1, and REPLACES stays covered until SHRUB has the
+    /// new slot at the top as well; a click lost on the way: SHRUB's picture wins after a lap.
+    #[test]
+    fn a_slot_is_checked_before_it_says_free() {
+        let (Some(a), Some(b)) = (load("SAVE_1"), load("SAVE_107")) else { return };
+        let (mut k, t) = (ShrubKnobs::default(), Instant::now());
+        assert_eq!(k.instead(&a, &knobs::turn(2, 63), t), None);
+        assert_eq!(k.instead(&a, &knobs::turn(2, 43), t), None);
+        assert_eq!(drawn(&mut k, &a, t), ["107", "SAVE TO 107", "CHECKING..."]);
+        let mut half = a.clone();
+        half[SIZE * 120..].copy_from_slice(&b[SIZE * 120..]);     // (the new number under the knob, the old line at the top)
+        assert_eq!(drawn(&mut k, &half, t + Duration::from_secs(2)), ["107", "SAVE TO 107", "CHECKING..."]);
+        assert!(drawn(&mut k, &b, t + Duration::from_secs(4)).is_empty());
+        let mut k = ShrubKnobs::default();
+        k.instead(&a, &knobs::turn(2, 5), t);
+        assert!(drawn(&mut k, &b, t + Duration::from_secs(7)).is_empty());
+    }
+
+    #[test]
+    fn poly_shows_at_once() {
+        let (Some(mono), Some(poly)) = (load("VOICING_2m"), load("VOICING_1p")) else { return };
+        let (mut k, t) = (ShrubKnobs::default(), Instant::now());
+        assert_eq!(k.instead(&mono, &knobs::turn(2, -1), t), None);
+        assert_eq!(drawn(&mut k, &mono, t), ["POLY"]);
+        assert!(drawn(&mut k, &poly, t + Duration::from_secs(3)).is_empty());
+    }
+
+    /// The film for the before-and-after video (FM1_FILM: a folder with log.txt, "ms hex" of every message in and "ms > hex" of
+    /// every knob turn out): what this draws over the picture, 600 x 600 RGBA, 30 a second, as ms.rgba.
+    #[test]
+    fn film() {
+        let Ok(dir) = std::env::var("FM1_FILM") else { return };
+        let hex = |s: &str| -> Vec<u8> { (0..s.len() / 2).map(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap()).collect() };
+        let log = std::fs::read_to_string(format!("{dir}/log.txt")).unwrap();
+        let mut log = log.lines().map(|l| { let w: Vec<&str> = l.split(' ').collect(); (w[0].parse::<u64>().unwrap(), w[1] == ">", hex(w[w.len() - 1])) }).peekable();
+        let (mut s, mut k, t0) = (crate::screen::Screen::default(), ShrubKnobs::default(), Instant::now());
+        let ctx = egui::Context::default();
+        let mut atlas = egui::ColorImage::new([1, 1], Color32::WHITE);
+        let end: u64 = std::env::var("FM1_FILM_END").unwrap().parse().unwrap();
+        for f in 0.. {
+            let ms = f * 1000 / 30;
+            if ms > end { break }
+            while let Some((t, out, m)) = log.next_if(|l| l.0 <= ms) {
+                if out { k.instead(&s.pixels, &m, t0 + Duration::from_millis(t)); } else { s.apply(&m); }
+            }
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 600.0))), ..Default::default() };
+            let out = ctx.run(input, |ctx| { egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| k.draw(ui, &s.pixels, Rect::from_min_size(Pos2::ZERO, vec2(600.0, 600.0)), t0 + Duration::from_millis(ms))); });
+            for (_, d) in &out.textures_delta.set {
+                let img = match &d.image { egui::ImageData::Color(c) => (**c).clone(), egui::ImageData::Font(f) => egui::ColorImage { size: f.size, pixels: f.srgba_pixels(None).collect() } };
+                let [x0, y0] = d.pos.unwrap_or_else(|| { atlas = img.clone(); [0, 0] });
+                for y in 0..img.size[1] { for x in 0..img.size[0] { atlas[(x0 + x, y0 + y)] = img[(x, y)]; } }
+            }
+            if out.shapes.is_empty() { continue }
+            let mut px = vec![[0f32; 4]; 360_000];
+            for c in ctx.tessellate(out.shapes, 1.0) {
+                let egui::epaint::Primitive::Mesh(m) = c.primitive else { continue };
+                for t in m.indices.chunks(3) {
+                    let [a, b, c] = [0, 1, 2].map(|i| m.vertices[t[i] as usize]);
+                    let e = |p: Pos2, q: Pos2, r: Pos2| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+                    let area = e(a.pos, b.pos, c.pos);
+                    if area.abs() < 1e-6 { continue }
+                    let lim = |v: f32| v.clamp(0.0, 600.0) as usize;
+                    let (x0, x1) = (lim(a.pos.x.min(b.pos.x).min(c.pos.x).floor()), lim(a.pos.x.max(b.pos.x).max(c.pos.x).ceil()));
+                    let (y0, y1) = (lim(a.pos.y.min(b.pos.y).min(c.pos.y).floor()), lim(a.pos.y.max(b.pos.y).max(c.pos.y).ceil()));
+                    for y in y0..y1 { for x in x0..x1 {
+                        let p = pos2(x as f32 + 0.5, y as f32 + 0.5);
+                        let w = [e(b.pos, c.pos, p) / area, e(c.pos, a.pos, p) / area, e(a.pos, b.pos, p) / area];
+                        // (on an edge two triangles share: only one of them)
+                        let own = |i: usize, p: Pos2, q: Pos2| { let (p, q) = if area > 0.0 { (p, q) } else { (q, p) }; w[i] > 0.0 || w[i] == 0.0 && (q.y < p.y || q.y == p.y && q.x > p.x) };
+                        if !(own(0, b.pos, c.pos) && own(1, c.pos, a.pos) && own(2, a.pos, b.pos)) { continue }
+                        let mix = |f: &dyn Fn(&egui::epaint::Vertex) -> f32| w[0] * f(&a) + w[1] * f(&b) + w[2] * f(&c);
+                        let (u, v) = (mix(&|v| v.uv.x) * atlas.size[0] as f32 - 0.5, mix(&|v| v.uv.y) * atlas.size[1] as f32 - 0.5);
+                        let at = |x: f32, y: f32| atlas[((x.max(0.0) as usize).min(atlas.size[0] - 1), (y.max(0.0) as usize).min(atlas.size[1] - 1))].to_array();
+                        let (fu, fv) = (u - u.floor(), v - v.floor());
+                        let q = [at(u.floor(), v.floor()), at(u.floor() + 1.0, v.floor()), at(u.floor(), v.floor() + 1.0), at(u.floor() + 1.0, v.floor() + 1.0)];
+                        let tex = |i: usize| ((q[0][i] as f32 * (1.0 - fu) + q[1][i] as f32 * fu) * (1.0 - fv) + (q[2][i] as f32 * (1.0 - fu) + q[3][i] as f32 * fu) * fv) / 255.0;
+                        let col = [0, 1, 2, 3].map(|i| mix(&|v| v.color.to_array()[i] as f32) / 255.0 * tex(i));
+                        let d = &mut px[y * 600 + x];
+                        for i in 0..4 { d[i] = col[i] + d[i] * (1.0 - col[3]); }
+                    } }
+                }
+            }
+            if px.iter().any(|p| p[3] > 0.0) {
+                std::fs::write(format!("{dir}/{f:05}.rgba"), px.iter().flatten().map(|v| (v * 255.0).round().clamp(0.0, 255.0) as u8).collect::<Vec<_>>()).unwrap();
+            }
+        }
     }
 }
