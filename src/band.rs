@@ -737,6 +737,7 @@ impl Band {
         let mut mixer = Mixer::new(rate);
         let shared = self.shared.clone();
         let (mut l, mut r) = (vec![0f32; 4096], vec![0f32; 4096]);
+        let quiet = std::env::var_os("FM1_QUIET").is_some();     // (filming: its sound is kept, not played)
         let mut render = move |out: &mut [f32]| {
             let frames = out.len() / channels;
             if l.len() < frames { l.resize(frames, 0.0); r.resize(frames, 0.0); }
@@ -762,6 +763,7 @@ impl Band {
                 match next { Some((_, e)) => mixer.event(e, &shared), None => break }
             }
             if let Some(t) = shared.tape.lock().unwrap().as_mut() { for i in 0..frames { t.push(crate::mix::soft(l[i])); t.push(crate::mix::soft(r[i])); } }
+            if quiet { out.fill(0.0); return; }
             for (i, f) in out.chunks_mut(channels).enumerate() {
                 let (a, b) = (crate::mix::soft(l[i]), crate::mix::soft(r[i]));
                 for (c, s) in f.iter_mut().enumerate() { *s = if c == 0 { a } else if c == 1 { b } else { (a + b) * 0.5 }; }

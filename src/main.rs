@@ -634,6 +634,8 @@ struct App {
     dim_tint: Color32,
     /// This FM-1 can dim its own screen (dim_sync): the Screen menu and the level row show.
     dimmable: bool,
+    /// Dim FM-1, at the bottom: the brightness to go back to.
+    bright_before: u8,
     /// Where the level row is while it shows: the mouse moving over it keeps it (the bar stays away).
     controls_saved_at: Instant,
     last_saved_played: Option<String>,
@@ -990,6 +992,7 @@ impl App {
             scanner: MidiOutput::new(APP_NAME).ok(),
             looked: None,
             look: Look::ALL.into_iter().find(|l| saved["look"] == l.key()).unwrap_or(Look::Color),
+            bright_before: 16,
             screen_bright: saved["screen_bright"].as_u64().map_or(16, |v| (v as u8).clamp(1, 16)),
             match_fm1: saved["match_fm1"].as_bool().unwrap_or(false),
             dim_tint: Color32::WHITE,
@@ -2047,6 +2050,21 @@ impl App {
     /// Muted from here now, whichever way.
     fn is_muted(&self) -> bool {
         self.fm1_muted.is_some() || self.op7_muted
+    }
+
+    /// Dim the FM-1's own screen, or bright again as it was. Gold while it's dim. (Settings has the steps between.)
+    fn dim_button(&mut self, ui: &mut egui::Ui, at: Rect) {
+        let dim = self.dimmable && self.screen_bright == SCREEN_STOPS[0];
+        let text = egui::RichText::new(if dim { tr("FM-1 dimmed") } else { tr("Dim FM-1") }).size(18.0);
+        let button = if dim { egui::Button::new(text.strong().color(Color32::from_rgb(20, 24, 30))).fill(Color32::from_rgb(255, 200, 60)) } else { egui::Button::new(text) };
+        let r = ui.add_enabled_ui(self.dimmable, |ui| ui.put(at, button)).inner
+            .on_hover_text(tr("Make the FM-1's own screen dark, for a dark stage or to rest it. Click again to make it bright"))
+            .on_disabled_hover_text(tr("This firmware can't dim its screen from here"));
+        if r.clicked() {
+            self.screen_bright = if dim { self.bright_before.max(SCREEN_STOPS[1]) } else { self.bright_before = self.screen_bright; SCREEN_STOPS[0] };
+            ui.ctx().request_repaint();          // the next frame sends it (dim_sync)
+            self.store();
+        }
     }
 
     /// Mute, as on a TV remote: the FM-1's own speaker and headphones silent, its USB sound kept. Red while muted.
@@ -6535,21 +6553,25 @@ impl eframe::App for App {
                 .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 24, right: 24, top: 8, bottom: 14 }))
                 .show(ctx, |ui| {
                     // Settings in the middle, the Sampler and Mute FM-1 beside it (always in plain view)
-                    let at = Rect::from_center_size(egui::pos2(ui.max_rect().center().x, ui.max_rect().top() + 17.0), egui::vec2(200.0, 34.0));
+                    // four across: Sampler, Settings, Mute FM-1, Dim FM-1
+                    let w = ((ui.max_rect().width() - 48.0) / 4.0).min(200.0);
+                    let step = w + 16.0;
+                    let at = Rect::from_center_size(egui::pos2(ui.max_rect().center().x - step / 2.0, ui.max_rect().top() + 17.0), egui::vec2(w, 34.0));
                     let label = if self.settings_open { tr("Hide settings") } else { tr("Settings") };
                     if ui.put(at, egui::Button::new(egui::RichText::new(label).size(18.0))).clicked() {
                         self.settings_open = !self.settings_open;
                     }
                     // the Sampler on the other side, lit while it's open
                     let b = egui::Button::new(egui::RichText::new(tr("Sampler")).size(18.0)).selected(self.sampler_open);
-                    if ui.put(at.translate(egui::vec2(-216.0, 0.0)), b)
+                    if ui.put(at.translate(egui::vec2(-step, 0.0)), b)
                         .on_hover_text(tr("Sampler: 16 pads of sounds beside the FM-1, in a window of its own. One-shot, Loop, Slice and Keys; 16 steps, 4 patterns; a mixer, echo and room. Record the FM-1, or Auto-sample it note by note and play it up and down your keyboard. It plays on this computer's sound."))
                         .clicked() {
                         self.sampler_open = !self.sampler_open;
                         if !self.sampler_open { self.sampler_ui.close(); }
                     }
                     if self.link.is_some() {
-                        self.mute_button(ui, at.translate(egui::vec2(216.0, 0.0)));
+                        self.mute_button(ui, at.translate(egui::vec2(step, 0.0)));
+                        self.dim_button(ui, at.translate(egui::vec2(2.0 * step, 0.0)));
                     }
                 });
         }

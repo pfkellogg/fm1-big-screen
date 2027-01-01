@@ -60,6 +60,33 @@ Linux and Android, and iPhone and iPad are coming.
 
 > **SHRUB is no longer supported (December 30, 2026).** SHRUB is a wonderful synth, but it is not built to share its screen in an optimized way, so its picture arrives slowly. It may still show in this app, but it will not be fixed or improved here any more. For SHRUB, please use Steve Duda's own [online editor](https://shrub.audio/editor/), or his [plug-in](https://shrub.audio/plugin/) in your favorite DAW. The older notes about SHRUB on this page are kept as history.
 
+### New in 1.4.33: Bandleader, sounds into FM-1 slots, and Master sync
+
+**Bandleader** is a band beside your FM-1. Press **H** for Chords, then click the yellow **Bandleader** button. It opens in
+its own window.
+
+- **Four players**: drums, bass, chords and melody. Each can have several sounds at once, and effects, each with its own loudness.
+- **Each player plays where you say**: on this computer, on the FM-1, or on other MIDI gear, on the channel you pick.
+- **The film strip**: click **+ Sound** and the sounds go by. Each one stops in the light and you hear it with your song.
+  **My instruments** shows your own plug-ins (Mac only).
+- **Drums, bass line and melody** on grids of up to 4 bars, or press **Record** and play them in. Reggaeton is a new style,
+  and **Throb** is a new effect: the sound pumps with the beat.
+- **Songs** are saved under their names.
+
+**Put in an FM-1 slot** (SLOOP): under the film strip. The sound you picked is made small enough for a slot (about 7 seconds in
+80 KB), and the slot editor opens. Nothing is written until you press Save, and Undo brings the old sound back.
+
+**Master sync**: a button at the top of Bandleader. The computer keeps the time, and every FM-1 that listens starts, stops and
+keeps the beat with it. On SLOOP: press GLO, go to SYSTEM and set SYNC to USB. Good to know: Start also starts the FM-1's own
+sequencer, so notes stored in its tracks play too. Other firmwares follow only if they listen to an outside clock.
+
+**At the bottom of the main screen**: the **Sampler** button moved here, beside **Settings** and **Mute FM-1**. New beside them:
+**Dim FM-1** makes the FM-1's own screen dark, for a dark stage. Click again to make it bright. (It works with firmwares that can
+dim their screen from here.)
+
+Tested on a Mac with one real FM-1 and SLOOP 2.8.5. Master sync with several FM-1s, playing other MIDI gear, and Windows and
+Linux have not been tried by hand.
+
 ### New in 1.4.32: SHRUB's knobs move at once
 
 With [SHRUB](https://shrub.audio) on the FM-1, its picture takes about 5 seconds to come round. Now you don't wait for a knob:
