@@ -189,7 +189,7 @@ impl Demo {
             "mark" => { if let (Some(a), Some(b)) = (w.get(1).and_then(|x| x.parse().ok()), w.get(2).and_then(|x| x.parse().ok())) { c.analyzer.a = a; c.analyzer.b = b; } }
             "analyze" => { c.analyzer.run(); }
             "silence" => { self.melody.clear(); for n in self.down.drain(..) { out.push(vec![0x80, n, 0]); } self.lit = None; self.let_go_at = None; c.stop_pub(out); }
-            _ => {}
+            _ => if !w.is_empty() { if let Some(id) = c.film(&w) { self.ring(id, 1000); } }
         }
     }
 

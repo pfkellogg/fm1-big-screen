@@ -20,7 +20,21 @@ use midir::{MidiOutput, MidiOutputConnection};
 use crate::chords::{Chord, Key, Step};
 use crate::line::{pitch, Line};
 
-pub const STYLES: &[&str] = &["Rock", "Pop", "Funk", "Swing", "Bossa", "Latin", "Reggae", "Ballad", "My groove", "Euclid"];
+pub const STYLES: &[&str] = &["Rock", "Pop", "Funk", "Swing", "Bossa", "Latin", "Reggae", "Ballad", "My groove", "Euclid", "Reggaeton"];
+/// The order they're listed in: your own beats last.
+pub const LISTED: [usize; 11] = [0, 1, 2, 3, 4, 5, 6, 10, 7, 8, 9];
+/// A beat made by hand (My groove, Euclid), not a style's.
+pub fn own_beat(style: usize) -> bool { style == 8 || style == 9 }
+fn feel(song: &Song) -> &'static Style { style(if own_beat(song.style) { song.feel } else { song.style }) }
+/// A style's bar of drums on My groove's six rows (what has no row is left out).
+pub fn beat_of(i: usize) -> [[u8; 16]; 6] {
+    let mut g = [[0u8; 16]; 6];
+    for (note, pat) in style(i).drums {
+        let n = match *note { STICK => SNARE, PEDAL => HAT, BELL => RIDE, n => n };
+        if let Some(r) = GROOVE_ROWS.iter().position(|g| g.1 == n) { for (s, c) in pat.bytes().enumerate() { let v = vel(c as char); if v > 0 { g[r][s] = v; } } }
+    }
+    g
+}
 
 /// A drum line: GM note and 16 steps ('X' accent, 'x' hit, 'o' ghost, '.' rest).
 type Drum = (u8, &'static str);
@@ -88,6 +102,12 @@ static REGGAE: Style = Style {
     bass: &[(0, 4, 'R'), (6, 2, '8'), (10, 2, '5'), (12, 4, 'R')],
     comp: &[(4, 1), (12, 1)], held: false, swing: false, bass_program: 33,
 };
+/// The dembow: a kick on each beat, the snare on 3 + 3 + 2 across it.
+static REGGAETON: Style = Style {
+    drums: &[(KICK, "X...x...X...x..."), (SNARE, "...x..X....x..X."), (HAT, "..o...o...o...o."), (SHAKER, "o.o.o.o.o.o.o.o.")],
+    bass: &[(0, 3, 'R'), (3, 3, 'R'), (6, 2, 'R'), (8, 3, 'R'), (11, 3, '5'), (14, 2, 'A')],
+    comp: &[(0, 2), (3, 2), (6, 2), (8, 2), (11, 2), (14, 2)], held: false, swing: false, bass_program: 38,
+};
 static BALLAD: Style = Style {
     drums: &[(KICK, "o.......o......."), (STICK, "....x.......x..."), (HAT, "o.o.o.o.o.o.o.o.")],
     bass: &[(0, 8, 'R'), (8, 8, '5')],
@@ -95,7 +115,7 @@ static BALLAD: Style = Style {
 };
 
 fn style(i: usize) -> &'static Style {
-    [&ROCK, &POP, &FUNK, &SWING, &BOSSA, &LATIN, &REGGAE, &BALLAD, &ROCK, &POP][i.min(9)]
+    [&ROCK, &POP, &FUNK, &SWING, &BOSSA, &LATIN, &REGGAE, &BALLAD, &ROCK, &POP, &REGGAETON][i.min(10)]
 }
 
 /// My groove's instruments (rows of the grid).
@@ -150,6 +170,8 @@ pub struct Song {
     pub inversion: usize,
     pub octave: i8,
     pub style: usize,
+    /// with a beat of your own: the style the bass and the chords play
+    pub feel: usize,
     pub parts: [Part; 4],
     /// your own bass line in place of the style's
     pub bass_line: Option<Line>,
@@ -211,7 +233,7 @@ pub fn euclid(hits: u8, rotate: u8) -> [bool; 16] {
 
 pub fn default_euclid() -> [(u8, u8); 6] { [(5, 0), (2, 4), (0, 0), (11, 0), (3, 2), (0, 0)] }
 
-enum Ev { /** part, note, how hard */ On(usize, u8, u8), Off(usize, u8), /** a recording as it is (the film strip's) */ Raw(Arc<Sound>) }
+enum Ev { /** part, note, how hard */ On(usize, u8, u8), Off(usize, u8), /** a recording as it is (the film strip's) */ Raw(Arc<Sound>), /** a beat is heard now (Throb) */ Beat }
 
 /// A sound file, ready to play: one channel, its rate, and the pitch it was heard at (Hz).
 pub struct Sound { /** its picture */ pub shape: Vec<f32>, x: Vec<f32>, rate: f32, pub hz: f32, /** false: no clear pitch, taken as middle C */ pub tuned: bool }
@@ -284,6 +306,7 @@ impl Mixer {
                 for s in &set.sounds[p] { s.on(n, v, self.rate, &taken); }
             }
             Ev::Off(p, n) => for s in &set.sounds[p] { s.off(n); },
+            Ev::Beat => { crate::tiles::BEAT.fetch_add(1, Ordering::Relaxed); }
             Ev::Raw(s) => { for v in &mut self.raw { v.off = true; } self.raw.push(Voice::new(s, 10, 0, 100, self.rate)); }
         }
     }
@@ -293,6 +316,7 @@ impl Mixer {
         l.fill(0.0); r.fill(0.0); self.send[..n].fill(0.0);
         let set = shared.set.lock().unwrap().clone();
         let bpm = shared.bpm.load(Ordering::Relaxed) as f32;
+        crate::tiles::TEMPO.store(bpm as u32, Ordering::Relaxed);
         let rate = self.rate;
         for p in 0..4 {
             let (bl, br) = (&mut self.l[..n], &mut self.r[..n]);
@@ -339,6 +363,8 @@ struct Shared {
     volumes: [AtomicI64; 4],
     /// the sounds and effects on each row, live (rack.rs)
     set: Mutex<Arc<Set>>,
+    /// what's heard, kept for a film: left and right in turn
+    tape: Mutex<Option<Vec<f32>>>,
     /// master sync: on, and the FM-1s kept in time besides the one on the screen
     sync: AtomicBool,
     links: Mutex<HashMap<String, MidiOutputConnection>>,
@@ -450,11 +476,11 @@ pub fn bass_note(c: &Chord, next: &Chord, tone: char) -> u8 {
 
 impl Band {
     pub fn new() -> Band {
-        let song = Song { steps: vec![], bpm: 90, inversion: 0, octave: 0, style: 0, parts: default_parts(), bass_line: None, melody: Line::new(false), key: Key { root: 0, mode: 0 }, people: true, fills: 4, smooth: true, groove: default_groove(), groove_bars: 1, quiet: vec![], click: false, fm1_delay: 0, euclid: default_euclid() };
+        let song = Song { steps: vec![], bpm: 90, inversion: 0, octave: 0, style: 0, feel: 0, parts: default_parts(), bass_line: None, melody: Line::new(false), key: Key { root: 0, mode: 0 }, people: true, fills: 4, smooth: true, groove: default_groove(), groove_bars: 1, quiet: vec![], click: false, fm1_delay: 0, euclid: default_euclid() };
         let shared = Arc::new(Shared {
             song: Mutex::new(song), queue: Mutex::new(VecDeque::new()), fm1: Mutex::new(None), playing: AtomicBool::new(false),
             at: AtomicUsize::new(usize::MAX), volumes: [AtomicI64::new(100), AtomicI64::new(100), AtomicI64::new(90), AtomicI64::new(100)],
-            set: Mutex::new(Arc::new(Set::default())), sync: AtomicBool::new(false), links: Mutex::new(HashMap::new()), effects: [0; 4].map(AtomicI64::new), room: ROOMS.map(AtomicI64::new), bpm: AtomicI64::new(90),
+            set: Mutex::new(Arc::new(Set::default())), tape: Mutex::new(None), sync: AtomicBool::new(false), links: Mutex::new(HashMap::new()), effects: [0; 4].map(AtomicI64::new), room: ROOMS.map(AtomicI64::new), bpm: AtomicI64::new(90),
             step: AtomicUsize::new(usize::MAX), ending: AtomicBool::new(false), running: AtomicBool::new(false), synth: AtomicBool::new(false), files: Mutex::new(HashMap::new()), clock: Mutex::new(None), sent: Mutex::new(VecDeque::new()), gear: Mutex::new(HashMap::new()),
         });
         Band { shared, _stream: None, error: None, outputs: vec![], font: None, rate: 0, rows: Default::default(), usual: usual(0), lives: vec![], fx: vec![], leaving: vec![], trouble: HashMap::new(), told: HashMap::new(), #[cfg(target_os = "macos")] windows: HashMap::new(), scanner: None, looked: None }
@@ -502,6 +528,12 @@ impl Band {
     }
 
     /// Stops, and waits (a moment) until every note is let go: the app is closing.
+    /// Keeps what's heard from now on, for a film (true), or writes it to a file.
+    pub fn tape(&mut self, to: Option<&std::path::Path>) {
+        let Some(p) = to else { self.open(); *self.shared.tape.lock().unwrap() = Some(Vec::with_capacity(48_000 * 2 * 240)); return };
+        let Some(t) = self.shared.tape.lock().unwrap().take() else { return };
+        let _ = crate::sampler::write_wav(p, &crate::sampler::Sample { l: t.iter().step_by(2).copied().collect(), r: t.iter().skip(1).step_by(2).copied().collect(), rate: self.rate as f32 });
+    }
     pub fn finish(&self) {
         self.stop();
         for _ in 0..100 { if !self.shared.running.load(Ordering::Relaxed) { break; } std::thread::sleep(Duration::from_millis(1)); }
@@ -729,6 +761,7 @@ impl Band {
                 }
                 match next { Some((_, e)) => mixer.event(e, &shared), None => break }
             }
+            if let Some(t) = shared.tape.lock().unwrap().as_mut() { for i in 0..frames { t.push(crate::mix::soft(l[i])); t.push(crate::mix::soft(r[i])); } }
             for (i, f) in out.chunks_mut(channels).enumerate() {
                 let (a, b) = (crate::mix::soft(l[i]), crate::mix::soft(r[i]));
                 for (c, s) in f.iter_mut().enumerate() { *s = if c == 0 { a } else if c == 1 { b } else { (a + b) * 0.5 }; }
@@ -817,10 +850,10 @@ fn drummer(song: &Song, st: &Style, kk: u64, seed: u64, ending: bool) -> Vec<(u8
     let (s, bar) = ((kk % 16) as usize, kk / 16);
     let mut out = drum_hits(song, st, kk as usize);
     let big = matches!(song.style, 0..=2 | 8 | 9);
-    let latin = matches!(song.style, 5 | 6);
+    let latin = matches!(if own_beat(song.style) { song.feel } else { song.style }, 5 | 6 | 10);
     let every = song.fills as u64;
     let fill = ending || (every > 0 && bar % every == every - 1);
-    if song.people && song.style < 8 && !(fill && s >= 8) {
+    if song.people && !own_beat(song.style) && !(fill && s >= 8) {
         let c = |what| chance(seed, kk, what);
         if s % 4 != 0 { out.retain(|&(n, v)| v >= 110 || !matches!(n, HAT | SHAKER | SNARE) || c(n as u64) > 0.05); }      // one left out
         if big && s % 2 == 1 && !out.iter().any(|h| h.0 == SNARE) && c(1) < 0.10 { out.push((SNARE, 34)); }                // a ghost note
@@ -881,7 +914,7 @@ pub fn chord_on(steps: &[Step], key: &Key, kk: u64) -> Chord { chord_at(steps, k
 
 /// Everything that starts on 16th `kk` of the song.
 fn play(song: &Song, kk: u64, seed: u64, hand: &mut Hand, ending: bool) -> Vec<Hit> {
-    let st = style(song.style);
+    let st = feel(&song);
     let s = (kk % 16) as u8;
     let mut hits: Vec<Hit> = vec![];
     let hit = |part, note, vel, len| Hit { part, note, vel, len, late: 0 };
@@ -972,7 +1005,7 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
         let felucca = shared.felucca();
         let sixteenth = Duration::from_secs_f64(60.0 / song.bpm.max(20) as f64 / 4.0);
         shared.bpm.store(song.bpm as i64, Ordering::Relaxed);
-        let st = style(song.style);
+        let st = feel(&song);
         let s = (k % 16) as u8;             // (the count-in is a whole bar: the song's 16ths fall the same)
         let swing_off = if st.swing && s % 4 == 2 { sixteenth.mul_f64(0.66) } else { Duration::ZERO };
         let at = t_k + swing_off;
@@ -986,6 +1019,7 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
             for i in 0..6 { ticks.push_back((beat + sixteenth.mul_f64(i as f64 / 6.0), 0xF8)); }
         }
         let synth = shared.synth.load(Ordering::Relaxed);
+        if s % 4 == 0 && synth { shared.queue.lock().unwrap().push_back((t_k, Ev::Beat)); }
         let mut q = shared.queue.lock().unwrap();
         let end = |q: &mut VecDeque<(Instant, Ev)>, out_q: &mut Vec<(Instant, Place, [u8; 3])>, h: &Held| {
             if h.to == Place::Computer { if synth { q.push_back((at, Ev::Off(h.part, h.note))); } } else { out_q.push((out_at, h.to.clone(), [0x80 | h.ch, h.note, 0])); }

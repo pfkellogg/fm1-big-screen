@@ -124,6 +124,7 @@ pub fn draw(p: &egui::Painter, r: Rect, part: usize, usual: u8, f: &Frame, band:
                 1 => { p.rect_stroke(Rect::from_center_size(c, egui::vec2(k, k * 1.6)), k * 0.5, s, egui::StrokeKind::Inside); for i in -1..=1 { p.line_segment([c + egui::vec2(-k * 0.25, i as f32 * k * 0.3), c + egui::vec2(k * 0.25, i as f32 * k * 0.3)], s); } }   // a tube
                 3 => for d in [-0.25f32, 0.25] { let v: Vec<egui::Pos2> = (0..=30).map(|i| { let t = i as f32 / 30.0; c + egui::vec2((t - 0.5) * k * 3.0, (t * 9.4).sin() * k * 0.4 + d * k) }).collect(); p.add(egui::Shape::line(v, s)); },      // two waves
                 4 => { p.circle_stroke(c, k * 0.75, s); p.line_segment([c - egui::vec2(k * 0.55, k * 0.3), c + egui::vec2(k * 0.55, k * 0.3)], s); p.circle_filled(c, k * 0.14, s.color); }       // a spinning horn
+                7 => { let v: Vec<egui::Pos2> = (0..=60).map(|i| { let t = i as f32 / 60.0; let u = ((t * 3.0).fract() / 0.72).min(1.0); c + egui::vec2((t - 0.5) * k * 3.2, k * 0.7 - u * u * (3.0 - 2.0 * u) * k * 1.4) }).collect(); p.add(egui::Shape::line(v, s)); }      // swelling after each beat
                 5 => for i in 1..=3 { p.add(egui::Shape::circle_stroke(c, k * 0.28 * i as f32, Stroke::new(3.2 - i as f32 * 0.7, s.color))); },     // rings in space
                 _ => { let v: Vec<egui::Pos2> = (0..=24).map(|i| { let a = std::f32::consts::PI * (1.0 + i as f32 / 24.0); c + egui::vec2(a.cos() * k * 0.8, a.sin() * k * 0.8 + k * 0.35) }).collect(); p.add(egui::Shape::line(v, s)); p.line_segment([c + egui::vec2(-k, k * 0.4), c + egui::vec2(k, k * 0.4)], s); p.line_segment([c + egui::vec2(0.0, -k * 0.45), c + egui::vec2(0.0, -k * 0.85)], s); }     // a dome
             }
@@ -181,6 +182,10 @@ impl Strip {
         self.frames = got;
         if let Some(i) = cur.and_then(|c| self.frames.iter().position(|f| *f == c)) { let d = self.pos - self.at as f32; self.at = i as i64; self.pos = self.at as f32 + d; } else { self.go(0); self.pos = 0.0; }
     }
+    /// For a film's script: this frame in the light, held there.
+    pub fn show(&mut self, i: i64) { self.go(i); self.paused = true; }
+    pub fn lit(&self) -> Option<Frame> { self.frame(self.at).cloned() }
+    pub fn find(&self, part: usize, want: &str) -> Option<i64> { self.frames.iter().position(|f| name(part, 0, f).to_lowercase().contains(&want.to_lowercase())).map(|i| i as i64) }
     fn frame(&self, i: i64) -> Option<&Frame> { if self.frames.is_empty() { None } else { self.frames.get(i.rem_euclid(self.frames.len() as i64) as usize) } }
     /// The sound in the light, for the band to play while it's playing.
     pub fn trying(&self) -> Option<Tile> { self.frame(self.at).filter(|f| self.sounded && !matches!(f, Frame::Plug { .. })).map(|f| Tile { id: u64::MAX - self.at.rem_euclid(1 << 20) as u64, ..Tile::new(f.clone(), self.drum) }) }

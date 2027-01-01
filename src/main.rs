@@ -3069,7 +3069,7 @@ impl App {
             if ctx.input(|i| i.viewport().close_requested()) { open = false; }
             egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_gray(24)).inner_margin(20.0)).show(ctx, |ui| {
                 ui.style_mut().text_styles.iter_mut().for_each(|(_, f)| f.size = f.size.max(17.0));
-                if alone { chords.fresh_rects(); }
+                chords.alone = alone;
                 chords.band_ui(ui, msgs);
             });
             ctx.request_repaint_after(Duration::from_millis(if chords.is_playing() || ctx.input(|i| i.pointer.any_down()) { 16 } else { 120 }));

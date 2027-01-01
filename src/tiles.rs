@@ -42,7 +42,10 @@ impl Row {
 }
 
 pub const PLAYERS: usize = crate::guitar::KINDS;
-const OTHERS: [&str; 7] = ["Studio", "Tube", "Tape echo", "Juno chorus", "Leslie", "Shimmer hall", "Taj Mahal"];
+const OTHERS: [&str; 8] = ["Studio", "Tube", "Tape echo", "Juno chorus", "Leslie", "Shimmer hall", "Taj Mahal", "Throb"];
+/// The band's beat, for Throb: one more on each beat heard, and the tempo.
+pub static BEAT: AtomicU32 = AtomicU32::new(0);
+pub static TEMPO: AtomicU32 = AtomicU32::new(90);
 pub const EFFECTS: usize = PLAYERS + OTHERS.len();
 pub fn effect_name(n: u8) -> String { let n = n as usize; if n < PLAYERS { format!("{}'s guitar", crate::guitar::NAMES[n]) } else { OTHERS.get(n - PLAYERS).copied().unwrap_or("Effect").into() } }
 
@@ -58,6 +61,18 @@ fn make_effect(n: u8, rate: f32) -> (Run, bool) {
         3 => { let mut d = crate::juno::Chorus::new(rate); (Box::new(move |x| d.next(x)), false) }
         4 => { let mut d = crate::leslie::Cabinet::new(rate); (Box::new(move |x| d.next(x)), false) }
         5 => { let mut d = crate::shimmer::Engine::new(rate); (Box::new(move |x| d.next(x)), true) }
+        7 => {
+            // pumps with the beat: pressed down on it, and swelling back before the next
+            let (mut seen, mut at, mut g) = (BEAT.load(Ordering::Relaxed), 0.0f32, 1.0f32);
+            (Box::new(move |x| {
+                let b = BEAT.load(Ordering::Relaxed);
+                if b != seen { seen = b; at = 0.0; }
+                at += TEMPO.load(Ordering::Relaxed) as f32 / 60.0 / rate;
+                let t = (at.fract() / 0.72).min(1.0);
+                g += (0.04 + 0.96 * t * t * (3.0 - 2.0 * t) - g) * 0.01;
+                (x * g, x * g)
+            }), false)
+        }
         _ => { let mut d = crate::taj::Dome::new(rate); (Box::new(move |x| d.next_live(x)), true) }
     }
 }
