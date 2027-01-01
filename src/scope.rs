@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 
 /// Its USB name has one of these in it.
-const HINTS: [&str; 14] = ["fm-1", "fm1", "jieli", "usb-audio", "usb composite", "felucca", "melodee", "choralroot", "jiant",
-    "erik37", "sloop", "skiff", "loom", "arctic"];   // (community firmwares name their USB audio after themselves: Erik37
+const HINTS: [&str; 15] = ["fm-1", "fm1", "jieli", "usb-audio", "usb composite", "felucca", "melodee", "choralroot", "jiant",
+    "erik37", "sloop", "skiff", "loom", "arctic", "splfm"];   // (community firmwares name their USB audio after themselves: Erik37
                                                      // "ERIK37", Arctic Scream "Arctic Scream")
 /// Samples kept: plenty for the window plus a period to find the trigger in.
 const KEEP: usize = 8192;
@@ -160,8 +160,8 @@ mod tests {
 
     #[test]
     fn finds_the_fm1s_sound_by_its_firmwares_names() {
-        for n in ["Arctic Scream", "Felucca", "FM-1", "ERIK37", "SLOOP"] {
-            assert!(is_fm1(n), "{n}");
+        for n in ["Arctic Scream", "Felucca", "FM-1", "ERIK37", "SLOOP", "SPLFM-MINI1"] {
+            assert!(is_fm1(n) && (n != "SPLFM-MINI1" || crate::is_fm1(n)), "{n}");
         }
         for n in ["AIR 192 6", "HD Webcam eMeet C960", "BlackHole 2ch", "Mac mini Microphone"] {
             assert!(!is_fm1(n), "{n}");
