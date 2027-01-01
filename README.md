@@ -1,17 +1,32 @@
-# FM-1 Big Screen
+<img src="docs/front/hero.png" alt="FM-1 Big Screen. The FM-1's screen in FM-1 Big Screen" width="100%">
+
+<a href="README.md"><img src="docs/buttons/en-on.svg" alt="English" height="44"></a>
+<a href="docs/README.es.md"><img src="docs/buttons/es.svg" alt="Español" height="44"></a>
+<a href="docs/README.pt.md"><img src="docs/buttons/pt.svg" alt="Português" height="44"></a>
+<a href="docs/README.fr.md"><img src="docs/buttons/fr.svg" alt="Français" height="44"></a>
+<a href="docs/README.de.md"><img src="docs/buttons/de.svg" alt="Deutsch" height="44"></a>
+<a href="docs/README.it.md"><img src="docs/buttons/it.svg" alt="Italiano" height="44"></a>
+<a href="docs/README.ja.md"><img src="docs/buttons/ja.svg" alt="日本語" height="44"></a>
+<a href="docs/README.zh.md"><img src="docs/buttons/zh.svg" alt="中文" height="44"></a>
+<a href="docs/README.ru.md"><img src="docs/buttons/ru.svg" alt="Русский" height="44"></a>
 
 **See your M-VAVE FM-1's tiny screen as big as you like**, on your computer, tablet, phone or TV. Turn a knob, and the big screen changes with the little one. Free.
 
-![The FM-1's screen in FM-1 Big Screen](docs/big-screen.png)
-
 ## Download (free, for every device)
 
-| Your device | Click to download | The first time you open it |
-|---|---|---|
-| **Mac** | [FM-1-Mirror-mac.zip](https://github.com/pfkellogg/fm1-big-screen/releases/latest/download/FM-1-Mirror-mac.zip) | Unzip it and open the app. If the Mac says no: **System Settings → Privacy & Security → Open Anyway** |
-| **Windows** 10 and 11 | [FM-1-Mirror-windows.exe](https://github.com/pfkellogg/fm1-big-screen/releases/latest/download/FM-1-Mirror-windows.exe) | If Windows stops it: **More info → Run anyway** |
-| **Android**, Fire Stick, onn TV stick | [FM-1-Mirror-Spyglass-android.apk](https://github.com/pfkellogg/fm1-big-screen-android/releases/latest/download/FM-1-Mirror-Spyglass-android.apk) | [Steps for Android](https://github.com/pfkellogg/fm1-big-screen-android) |
-| **Linux** | [FM-1-Mirror-linux](https://github.com/pfkellogg/fm1-big-screen/releases/latest/download/FM-1-Mirror-linux) | `chmod +x` the file and run it |
+Click to download:
+
+<a href="https://github.com/pfkellogg/fm1-big-screen/releases/latest/download/FM-1-Mirror-mac.zip"><img src="docs/front/mac.svg" alt="Click to download: Mac" height="72"></a>
+<a href="https://github.com/pfkellogg/fm1-big-screen/releases/latest/download/FM-1-Mirror-windows.exe"><img src="docs/front/windows.svg" alt="Click to download: Windows" height="72"></a>
+<a href="https://github.com/pfkellogg/fm1-big-screen-android/releases/latest/download/FM-1-Mirror-Spyglass-android.apk"><img src="docs/front/android.svg" alt="Click to download: Android" height="72"></a>
+<a href="https://github.com/pfkellogg/fm1-big-screen/releases/latest/download/FM-1-Mirror-linux"><img src="docs/front/linux.svg" alt="Click to download: Linux" height="72"></a>
+
+| Your device | The first time you open it |
+|---|---|
+| **Mac** | Unzip it and open the app. If the Mac says no: **System Settings → Privacy & Security → Open Anyway** |
+| **Windows** 10 and 11 | If Windows stops it: **More info → Run anyway** |
+| **Android**, Fire Stick, onn TV | [Steps for Android](https://github.com/pfkellogg/fm1-big-screen-android) |
+| **Linux** | `chmod +x` the file and run it |
 
 Don't use GitHub's green **Code** button: that is not the app. Smaller downloads are [in the guide](docs/GUIDE.md#download-1).
 
@@ -41,3 +56,5 @@ Don't use GitHub's green **Code** button: that is not the app. Smaller downloads
 Support the Patrick Kellogg Foundation for the Performing Arts in Colombia: https://ko-fi.com/aikellogg
 
 Thanks to M-VAVE for opening the FM-1's firmware. This is not an official M-VAVE product. License: [GPL-3.0](LICENSE).
+
+3D FM-1: [Joakim Eriksson](https://github.com/joakimeriksson/fm1-emu).
