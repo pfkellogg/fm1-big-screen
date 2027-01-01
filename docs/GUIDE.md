@@ -62,6 +62,8 @@ Linux and Android, and iPhone and iPad are coming.
 
 ### New in 1.4.33: Bandleader, sounds into FM-1 slots, and Master sync
 
+Watch it and hear it (5 minutes): [English](https://youtu.be/ccCb-p3IYkI), [español](https://youtu.be/WSZjbCKFC6w).
+
 **Bandleader** is a band beside your FM-1. Press **H** for Chords, then click the yellow **Bandleader** button. It opens in
 its own window.
 
@@ -361,7 +363,7 @@ Press **OCT-** or **OCT+** (on the FM-1, or on the app's Lights strip) and the k
 
 ### New in 1.3.69: a Sampler, a truer Leslie, keys that follow the track
 
-**Sampler** (the **Sampler** button in the bar): 16 pads in a window of their own beside the FM-1's screen, which stays big. A built-in kit (drums, bass, stab, pad, a loop and a sliced loop), made inside the app, nothing to download. Every pad plays four ways: **One-shot**, **Loop** (always in time with the tempo, starting on the bar), **Slice** and **Keys** (up and down the keyboard). 16 steps for every pad, 4 patterns that change at the end of the bar, swing, accents and step recording; a mixer (level, pan, mute, solo, echo and room sends) with a ping-pong echo and a room in time with the beat. **Record the FM-1** straight into a pad (free, or 1, 2 or 4 bars), or **Auto-sample**: the app plays the FM-1 note by note and records each one, so a pad plays the FM-1's sound up and down your keyboard. Drop in your own WAV files. Keys 1234 QWER ASDF ZXCV play the pads, Space plays and stops; the FM-1's keys and your keyboard play the selected pad (or C2 to D#3 the 16 pads). The kit is kept between runs. Tried on a Mac with a real FM-1 (SLOOP); the Windows and Linux builds carry it too. Video: https://youtu.be/qZkq1Sz6Jxg
+**Sampler** (the **Sampler** button at the bottom of the main screen; before 1.4.33 it was in the bar): 16 pads in a window of their own beside the FM-1's screen, which stays big. A built-in kit (drums, bass, stab, pad, a loop and a sliced loop), made inside the app, nothing to download. Every pad plays four ways: **One-shot**, **Loop** (always in time with the tempo, starting on the bar), **Slice** and **Keys** (up and down the keyboard). 16 steps for every pad, 4 patterns that change at the end of the bar, swing, accents and step recording; a mixer (level, pan, mute, solo, echo and room sends) with a ping-pong echo and a room in time with the beat. **Record the FM-1** straight into a pad (free, or 1, 2 or 4 bars), or **Auto-sample**: the app plays the FM-1 note by note and records each one, so a pad plays the FM-1's sound up and down your keyboard. Drop in your own WAV files. Keys 1234 QWER ASDF ZXCV play the pads, Space plays and stops; the FM-1's keys and your keyboard play the selected pad (or C2 to D#3 the 16 pads). The kit is kept between runs. Tried on a Mac with a real FM-1 (SLOOP); the Windows and Linux builds carry it too. Video: https://youtu.be/qZkq1Sz6Jxg
 
 **Leslie, a truer cabinet:** a steep crossover, the horn's honk and top roll-off, the wooden box's thump, and two microphones each hearing the horn and the drum at their own distance plus the back wall. Tip: hear only this computer (the FM-1's own output hides the spin).
 

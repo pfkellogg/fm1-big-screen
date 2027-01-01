@@ -13,7 +13,7 @@ import html, json, re, subprocess, sys
 from pathlib import Path
 
 H = Path(__file__).resolve().parent
-APP = Path.home() / "claude-apps/repos/fm1-mirror"
+APP = H.parents[1]
 CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 LANGS = ["en", "es", "pt", "fr", "de", "it", "ja", "ru"]
 EN = json.loads((H / "manual.en.json").read_text())

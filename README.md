@@ -43,6 +43,7 @@ Don't use GitHub's green **Code** button: that is not the app. Smaller downloads
 
 ## Good to know
 
+- **New: Bandleader.** A band beside your FM-1: drums, bass, chords and melody. Press **H**, then the yellow **Bandleader** button. [Watch and listen](https://youtu.be/ccCb-p3IYkI) (5 minutes), or [read how](docs/GUIDE.md#new-in-1433-bandleader-sounds-into-fm-1-slots-and-master-sync).
 - **No cable?** It also works [over Wi-Fi](https://aikellogg.com/#/wifi), with a firmware that has Wi-Fi.
 - **M-VAVE's own V16 firmware** can't show on the big screen: only M-VAVE can add that.
 - **SHRUB** is no longer supported here. Please use Steve Duda's [online editor](https://shrub.audio/editor/) or [plug-in](https://shrub.audio/plugin/).

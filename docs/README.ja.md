@@ -43,6 +43,7 @@ GitHubの緑の **Code** ボタンは使わないでください。アプリで�
 
 ## 知っておくと便利
 
+- **新機能：Bandleader。** FM-1と一緒に演奏するバンドです。ドラム、ベース、コード、メロディ。**H** を押して、黄色の **Bandleader** ボタンを押します。[動画を見る](https://youtu.be/ccCb-p3IYkI)（5分、英語）。
 - **ケーブルなしでも：** Wi-Fi対応のファームウェアなら、[Wi-Fi](https://youtu.be/I3Bp3V2x8xg)でも使えます。
 - **M-VAVE純正のV16ファームウェア**は大画面に映せません。対応できるのはM-VAVEだけです。
 - **SHRUB**のサポートは終了しました。Steve Duda氏の[オンラインエディター](https://shrub.audio/editor/)か[プラグイン](https://shrub.audio/plugin/)をお使いください。

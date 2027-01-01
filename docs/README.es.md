@@ -43,6 +43,7 @@ No uses el botón verde **Code** de GitHub: esa no es la app. Hay descargas más
 
 ## Bueno saberlo
 
+- **Nuevo: Bandleader.** Una banda junto a tu FM-1: batería, bajo, acordes y melodía. Pulsa **H** y luego el botón amarillo **Bandleader**. [Mira y escucha](https://youtu.be/WSZjbCKFC6w) (5 minutos).
 - **¿Sin cable?** También funciona [por Wi-Fi](https://youtu.be/-spZoeS6-A0), con un firmware que tenga Wi-Fi.
 - **El firmware V16 de M-VAVE** no se puede ver en la pantalla grande: solo M-VAVE puede añadir eso.
 - **SHRUB** ya no tiene soporte aquí. Usa el [editor en línea](https://shrub.audio/editor/) o el [plug-in](https://shrub.audio/plugin/) de Steve Duda.

@@ -43,6 +43,7 @@
 
 ## 小提示
 
+- **新功能：Bandleader。** 陪 FM-1 一起演奏的乐队：鼓、贝斯、和弦和旋律。按 **H**，再点黄色的 **Bandleader** 按钮。[看视频](https://youtu.be/ccCb-p3IYkI)（5 分钟，英文）。
 - **不想用线？** 装上支持 Wi-Fi 的固件，也可以[通过 Wi-Fi](https://youtu.be/73ixiLs7-6Q) 使用。
 - **M-VAVE 官方的 V16 固件**无法显示在大屏幕上：只有 M-VAVE 才能加入这个功能。
 - 这里不再支持 **SHRUB**。请使用 Steve Duda 的[在线编辑器](https://shrub.audio/editor/)或[插件](https://shrub.audio/plugin/)。

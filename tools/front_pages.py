@@ -23,6 +23,7 @@ T['en'] = dict(
     s4="**Put a Big Screen firmware on the FM-1**, if it doesn't have one yet. [Pick one here]({F}).",
     save="**Save your own sounds first:** a new firmware can replace them. You can [go back]({G}#going-back-is-easy) to M-VAVE's firmware whenever you like.",
     watch='**Rather watch?** [FM-1 Big Screen Made Easy, in 4 steps]({V}) (5 minutes).', know='Good to know',
+    new='**New: Bandleader.** A band beside your FM-1: drums, bass, chords and melody. Press **H**, then the yellow **Bandleader** button. [Watch and listen]({C}) (5 minutes), or [read how]({G}#new-in-1433-bandleader-sounds-into-fm-1-slots-and-master-sync).',
     k1='**No cable?** It also works [over Wi-Fi]({W}), with a firmware that has Wi-Fi.',
     k2="**M-VAVE's own V16 firmware** can't show on the big screen: only M-VAVE can add that.",
     k3="**SHRUB** is no longer supported here. Please use Steve Duda's [online editor]({E}) or [plug-in]({P}).",
@@ -43,6 +44,7 @@ T['es'] = dict(
     s4='**Pon un firmware Big Screen en el FM-1**, si todavía no tiene uno. [Elige uno aquí]({F}).',
     save='**Guarda antes tus propios sonidos:** un firmware nuevo puede reemplazarlos. Puedes [volver]({G}#going-back-is-easy) al firmware de M-VAVE cuando quieras.',
     watch='**¿Prefieres un video?** [FM-1 Big Screen en 4 pasos]({V}) (5 minutos, en inglés).', know='Bueno saberlo',
+    new='**Nuevo: Bandleader.** Una banda junto a tu FM-1: batería, bajo, acordes y melodía. Pulsa **H** y luego el botón amarillo **Bandleader**. [Mira y escucha]({C}) (5 minutos).',
     k1='**¿Sin cable?** También funciona [por Wi-Fi]({W}), con un firmware que tenga Wi-Fi.',
     k2='**El firmware V16 de M-VAVE** no se puede ver en la pantalla grande: solo M-VAVE puede añadir eso.',
     k3='**SHRUB** ya no tiene soporte aquí. Usa el [editor en línea]({E}) o el [plug-in]({P}) de Steve Duda.',
@@ -63,6 +65,7 @@ T['pt'] = dict(
     s4='**Coloque um firmware Big Screen no FM-1**, se ele ainda não tiver um. [Escolha um aqui]({F}).',
     save='**Salve antes os seus próprios sons:** um firmware novo pode substituí-los. Você pode [voltar]({G}#going-back-is-easy) ao firmware da M-VAVE quando quiser.',
     watch='**Prefere um vídeo?** [FM-1 Big Screen em 4 passos]({V}) (5 minutos, em inglês).', know='Bom saber',
+    new='**Novo: Bandleader.** Uma banda ao lado da sua FM-1: bateria, baixo, acordes e melodia. Aperte **H** e depois o botão amarelo **Bandleader**. [Veja e ouça]({C}) (5 minutos, em inglês).',
     k1='**Sem cabo?** Também funciona [por Wi-Fi]({W}), com um firmware que tenha Wi-Fi.',
     k2='**O firmware V16 da própria M-VAVE** não aparece na tela grande: só a M-VAVE pode adicionar isso.',
     k3='**SHRUB** não tem mais suporte aqui. Use o [editor online]({E}) ou o [plug-in]({P}) do Steve Duda.',
@@ -83,6 +86,7 @@ T['fr'] = dict(
     s4="**Mettez un firmware Big Screen sur le FM-1**, s'il n'en a pas encore. [Choisissez-en un ici]({F}).",
     save="**Sauvegardez d'abord vos propres sons :** un nouveau firmware peut les remplacer. Vous pouvez [revenir]({G}#going-back-is-easy) au firmware de M-VAVE quand vous voulez.",
     watch='**Vous préférez une vidéo ?** [FM-1 Big Screen en 4 étapes]({V}) (5 minutes, en anglais).', know='Bon à savoir',
+    new='**Nouveau : Bandleader.** Un groupe à côté de votre FM-1 : batterie, basse, accords et mélodie. Appuyez sur **H**, puis sur le bouton jaune **Bandleader**. [Regardez et écoutez]({C}) (5 minutes).',
     k1='**Pas de câble ?** Ça marche aussi [en Wi-Fi]({W}), avec un firmware qui a le Wi-Fi.',
     k2="**Le firmware V16 de M-VAVE** ne peut pas s'afficher sur le grand écran : seul M-VAVE peut l'ajouter.",
     k3="**SHRUB** n'est plus pris en charge ici. Utilisez [l'éditeur en ligne]({E}) ou le [plug-in]({P}) de Steve Duda.",
@@ -103,6 +107,7 @@ T['de'] = dict(
     s4='**Spiel eine Big-Screen-Firmware auf den FM-1**, falls er noch keine hat. [Hier eine aussuchen]({F}).',
     save='**Sichere zuerst deine eigenen Sounds:** Eine neue Firmware kann sie ersetzen. Du kannst jederzeit zur Firmware von M-VAVE [zurückkehren]({G}#going-back-is-easy).',
     watch='**Lieber ein Video?** [FM-1 Big Screen in 4 Schritten]({V}) (5 Minuten, auf Englisch).', know='Gut zu wissen',
+    new='**Neu: Bandleader.** Eine Band neben deinem FM-1: Drums, Bass, Akkorde und Melodie. Drück **H**, dann den gelben Knopf **Bandleader**. [Ansehen und anhören]({C}) (5 Minuten).',
     k1='**Kein Kabel?** Es geht auch [über WLAN]({W}), mit einer Firmware, die WLAN hat.',
     k2='**Die V16-Firmware von M-VAVE** kann nicht auf dem großen Bildschirm erscheinen: Das kann nur M-VAVE einbauen.',
     k3='**SHRUB** wird hier nicht mehr unterstützt. Nimm bitte den [Online-Editor]({E}) oder das [Plug-in]({P}) von Steve Duda.',
@@ -123,6 +128,7 @@ T['it'] = dict(
     s4="**Metti un firmware Big Screen sull'FM-1**, se non ne ha ancora uno. [Scegline uno qui]({F}).",
     save='**Salva prima i tuoi suoni:** un nuovo firmware può sostituirli. Puoi [tornare]({G}#going-back-is-easy) al firmware di M-VAVE quando vuoi.',
     watch='**Preferisci un video?** [FM-1 Big Screen in 4 passi]({V}) (5 minuti, in inglese).', know='Buono a sapersi',
+    new='**Novità: Bandleader.** Una band accanto alla tua FM-1: batteria, basso, accordi e melodia. Premi **H**, poi il pulsante giallo **Bandleader**. [Guarda e ascolta]({C}) (5 minuti, in inglese).',
     k1='**Niente cavo?** Funziona anche [via Wi-Fi]({W}), con un firmware che ha il Wi-Fi.',
     k2='**Il firmware V16 di M-VAVE** non può apparire sul grande schermo: solo M-VAVE può aggiungerlo.',
     k3="**SHRUB** non è più supportato qui. Usa [l'editor online]({E}) o il [plug-in]({P}) di Steve Duda.",
@@ -143,6 +149,7 @@ T['ja'] = dict(
     s4='まだ入っていなければ、**FM-1にBig Screen対応ファームウェアを入れます**。[ここで選べます]({F})。',
     save='**先に自分の音色を保存してください。** 新しいファームウェアで上書きされることがあります。M-VAVEのファームウェアには、いつでも[戻せます]({G}#going-back-is-easy)。',
     watch='**動画で見たい方は** [4ステップでわかるFM-1 Big Screen]({V})（5分、英語）をどうぞ。', know='知っておくと便利',
+    new='**新機能：Bandleader。** FM-1と一緒に演奏するバンドです。ドラム、ベース、コード、メロディ。**H** を押して、黄色の **Bandleader** ボタンを押します。[動画を見る]({C})（5分、英語）。',
     k1='**ケーブルなしでも：** Wi-Fi対応のファームウェアなら、[Wi-Fi]({W})でも使えます。',
     k2='**M-VAVE純正のV16ファームウェア**は大画面に映せません。対応できるのはM-VAVEだけです。',
     k3='**SHRUB**のサポートは終了しました。Steve Duda氏の[オンラインエディター]({E})か[プラグイン]({P})をお使いください。',
@@ -163,6 +170,7 @@ T['zh'] = dict(
     s4='如果 FM-1 还没有 Big Screen 固件，就**装一个**。[在这里选择]({F})。',
     save='**请先保存你自己的音色：** 新固件可能会覆盖它们。你随时可以[换回]({G}#going-back-is-easy) M-VAVE 的固件。',
     watch='**想看视频？** [四步学会 FM-1 Big Screen]({V})（5 分钟，英文）。', know='小提示',
+    new='**新功能：Bandleader。** 陪 FM-1 一起演奏的乐队：鼓、贝斯、和弦和旋律。按 **H**，再点黄色的 **Bandleader** 按钮。[看视频]({C})（5 分钟，英文）。',
     k1='**不想用线？** 装上支持 Wi-Fi 的固件，也可以[通过 Wi-Fi]({W}) 使用。',
     k2='**M-VAVE 官方的 V16 固件**无法显示在大屏幕上：只有 M-VAVE 才能加入这个功能。',
     k3='这里不再支持 **SHRUB**。请使用 Steve Duda 的[在线编辑器]({E})或[插件]({P})。',
@@ -183,6 +191,7 @@ T['ru'] = dict(
     s4='**Установите на FM-1 прошивку с Big Screen**, если её ещё нет. [Выбрать здесь]({F}).',
     save='**Сначала сохраните свои звуки:** новая прошивка может их заменить. [Вернуться]({G}#going-back-is-easy) к прошивке M-VAVE можно в любой момент.',
     watch='**Удобнее видео?** [FM-1 Big Screen за 4 шага]({V}) (5 минут, на английском).', know='Полезно знать',
+    new='**Новое: Bandleader.** Группа рядом с вашим FM-1: ударные, бас, аккорды и мелодия. Нажмите **H**, затем жёлтую кнопку **Bandleader**. [Посмотреть и послушать]({C}) (5 минут, на английском).',
     k1='**Без кабеля?** Приложение работает и [по Wi-Fi]({W}), если в прошивке есть Wi-Fi.',
     k2='**Собственная прошивка M-VAVE V16** на большом экране не показывается: добавить это может только M-VAVE.',
     k3='**SHRUB** здесь больше не поддерживается. Используйте [онлайн-редактор]({E}) или [плагин]({P}) Стива Дуды.',
@@ -192,6 +201,9 @@ T['ru'] = dict(
     thx='Спасибо M-VAVE за открытую прошивку FM-1. Это не официальный продукт M-VAVE. Лицензия:')
 # "Wi-Fi Is Here" in the page's own language, where there is one
 WIFI_VIDEO = dict(es='-spZoeS6-A0', de='pzK_bGgR6U8', fr='_RcAdTXPgRg', ja='I3Bp3V2x8xg', zh='73ixiLs7-6Q', ru='t-1a_Nq7ph4')
+
+# the Bandleader film, in the page's own language, where there is one
+BAND_VIDEO = dict(en='ccCb-p3IYkI', es='WSZjbCKFC6w')
 
 
 def button(name, on):
@@ -208,6 +220,7 @@ def page(l):
     up, here = ('', 'docs/') if top else ('../', '')
     links = dict(G=here + 'GUIDE.md', F='https://aikellogg.com/#/bigscreen-fws', V='https://youtu.be/K2SAVUCW7FE',
                  W='https://youtu.be/' + WIFI_VIDEO[l] if l in WIFI_VIDEO else WIFI,
+                 C='https://youtu.be/' + BAND_VIDEO.get(l, BAND_VIDEO['en']),
                  E='https://shrub.audio/editor/', P='https://shrub.audio/plugin/')
     t = {k: v if isinstance(v, tuple) else v.format(**links) for k, v in t.items()}
     def target(k):
@@ -248,6 +261,7 @@ def page(l):
 
 ## {t['know']}
 
+- {t['new']}
 - {t['k1']}
 - {t['k2']}
 - {t['k3']}

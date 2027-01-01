@@ -43,6 +43,7 @@ Nimm nicht den grünen **Code**-Knopf von GitHub: Das ist nicht die App. Kleiner
 
 ## Gut zu wissen
 
+- **Neu: Bandleader.** Eine Band neben deinem FM-1: Drums, Bass, Akkorde und Melodie. Drück **H**, dann den gelben Knopf **Bandleader**. [Ansehen und anhören](https://youtu.be/ccCb-p3IYkI) (5 Minuten).
 - **Kein Kabel?** Es geht auch [über WLAN](https://youtu.be/pzK_bGgR6U8), mit einer Firmware, die WLAN hat.
 - **Die V16-Firmware von M-VAVE** kann nicht auf dem großen Bildschirm erscheinen: Das kann nur M-VAVE einbauen.
 - **SHRUB** wird hier nicht mehr unterstützt. Nimm bitte den [Online-Editor](https://shrub.audio/editor/) oder das [Plug-in](https://shrub.audio/plugin/) von Steve Duda.

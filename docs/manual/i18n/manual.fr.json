@@ -3,8 +3,8 @@
   "lang": "fr",
   "title": "FM-1 Big Screen",
   "subtitle": "Manuel d'utilisation",
-  "version": "1.4.13",
-  "date": "2026-12-25",
+  "version": "1.4.33",
+  "date": "2027-01-01",
   "by": "par Patrick F. Kellogg · aikellogg.com",
   "platforms": "Pour Mac, Windows et Linux",
   "not_affiliated": "FM-1 Big Screen est un logiciel gratuit et indépendant. Il n'est ni fabriqué, ni vendu, ni pris en charge par M-VAVE.",
@@ -517,7 +517,7 @@
     {
      "name": "Sampler",
      "ui": "Sampler",
-     "where": "Réglages › Son › {{Sampler}}",
+     "where": "En bas de l’écran principal",
      "text": "Seize pads dans une fenêtre à part à côté de l'écran du FM-1, avec un kit intégré de batterie, basse, stab, pad et boucles. Il joue avec le son de cet ordinateur."
     },
     {
@@ -913,6 +913,47 @@
      "ui": null,
      "where": "Débogueur (Debugger)",
      "text": "Le débogueur est sombre, comme le Big Screen. Le mode clair (Light) est à un clic."
+    }
+   ]
+  },
+  {
+   "title": "Bandleader, slots et Master sync",
+   "entries": [
+    {
+     "name": "Bandleader",
+     "ui": "Bandleader",
+     "where": "Chords (touche H) › bouton jaune",
+     "text": "Un groupe à côté de votre FM-1 : batterie, basse, accords et mélodie. Chaque musicien peut avoir plusieurs sons et effets, et joue sur cet ordinateur, sur le FM-1 ou sur un autre appareil MIDI. Les chansons sont enregistrées sous leur nom."
+    },
+    {
+     "name": "La pellicule",
+     "ui": null,
+     "where": "Bandleader",
+     "text": "Cliquez sur + Sound : les sons défilent et chacun s’arrête dans la lumière pour que vous l’entendiez avec votre chanson. Cliquez sur celui que vous voulez. « My instruments » montre vos propres plug-ins (Mac seulement)."
+    },
+    {
+     "name": "Mettre dans un slot du FM-1",
+     "ui": "Put in an FM-1 slot",
+     "where": "Bandleader, sous la pellicule",
+     "text": "Rend le son choisi assez petit pour un des quatre slots de SLOOP (environ 7 secondes). Rien n’est écrit avant d’appuyer sur Save, et Undo ramène l’ancien son. D’abord, sauvegardez votre FM-1."
+    },
+    {
+     "name": "Master sync",
+     "ui": "Master sync",
+     "where": "Bandleader, en haut à droite",
+     "text": "L’ordinateur donne le temps, et chaque FM-1 qui écoute démarre, s’arrête et suit le rythme avec lui. Sur SLOOP : appuyez sur GLO, allez à SYSTEM et mettez SYNC sur USB. Les autres firmwares suivent seulement s’ils écoutent une horloge externe."
+    },
+    {
+     "name": "Couper le son du FM-1",
+     "ui": "Mute FM-1",
+     "where": "En bas de l’écran principal",
+     "text": "Coupe le haut-parleur du FM-1, avec les firmwares qui le permettent. Cliquez encore pour l’entendre."
+    },
+    {
+     "name": "Assombrir le FM-1",
+     "ui": "Dim FM-1",
+     "where": "En bas de l’écran principal",
+     "text": "Assombrit l’écran du FM-1, pour une scène sombre, avec les firmwares qui le permettent. Cliquez encore pour l’éclaircir."
     }
    ]
   }
