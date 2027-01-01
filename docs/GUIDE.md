@@ -62,7 +62,7 @@ Linux and Android, and iPhone and iPad are coming.
 
 ### New in 1.4.33: Bandleader, sounds into FM-1 slots, and Master sync
 
-Watch it and hear it (5 minutes): [English](https://youtu.be/ccCb-p3IYkI), [español](https://youtu.be/WSZjbCKFC6w).
+Watch it and hear it (5 minutes): [English](https://youtu.be/ccCb-p3IYkI), [español](https://youtu.be/WSZjbCKFC6w), [Deutsch](https://youtu.be/V8w0VJbA5W0), [français](https://youtu.be/1lWJNWuJVgY).
 
 **Bandleader** is a band beside your FM-1. Press **H** for Chords, then click the yellow **Bandleader** button. It opens in
 its own window.

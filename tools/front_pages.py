@@ -203,7 +203,7 @@ T['ru'] = dict(
 WIFI_VIDEO = dict(es='-spZoeS6-A0', de='pzK_bGgR6U8', fr='_RcAdTXPgRg', ja='I3Bp3V2x8xg', zh='73ixiLs7-6Q', ru='t-1a_Nq7ph4')
 
 # the Bandleader film, in the page's own language, where there is one
-BAND_VIDEO = dict(en='ccCb-p3IYkI', es='WSZjbCKFC6w')
+BAND_VIDEO = dict(en='ccCb-p3IYkI', es='WSZjbCKFC6w', de='V8w0VJbA5W0', fr='1lWJNWuJVgY')
 
 
 def button(name, on):
