@@ -25,7 +25,7 @@
 |---|---|
 | **Mac** | zipを展開してアプリを開きます。Macに止められたら：**システム設定 → プライバシーとセキュリティ → このまま開く** |
 | **Windows** 10 / 11 | Windowsに止められたら：**詳細情報 → 実行** |
-| **Android**, Fire Stick, onn TV | [Androidの手順（英語）](https://github.com/pfkellogg/fm1-big-screen-android) |
+| **Android**, Fire Stick, onn TV | [Androidの手順](https://github.com/pfkellogg/fm1-big-screen-android/blob/main/docs/README.ja.md) |
 | **Linux** | ファイルに `chmod +x` をして実行します |
 
 GitHubの緑の **Code** ボタンは使わないでください。アプリではありません。小さいサイズ版は[ガイド](GUIDE.md#download-1)（英語）にあります。

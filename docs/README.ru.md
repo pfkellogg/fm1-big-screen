@@ -25,7 +25,7 @@
 |---|---|
 | **Mac** | Распакуйте файл и откройте приложение. Если Mac не разрешает: **Системные настройки → Конфиденциальность и безопасность → Все равно открыть** |
 | **Windows** 10 и 11 | Если Windows блокирует: **Подробнее → Выполнить в любом случае** |
-| **Android**, Fire Stick, onn TV | [Шаги для Android (на английском)](https://github.com/pfkellogg/fm1-big-screen-android) |
+| **Android**, Fire Stick, onn TV | [Шаги для Android](https://github.com/pfkellogg/fm1-big-screen-android/blob/main/docs/README.ru.md) |
 | **Linux** | Выполните `chmod +x` для файла и запустите его |
 
 Не нажимайте зелёную кнопку **Code** на GitHub: это не приложение. Файлы поменьше есть [в руководстве](GUIDE.md#download-1) (на английском).

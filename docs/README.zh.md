@@ -25,7 +25,7 @@
 |---|---|
 | **Mac** | 解压后打开应用。如果 Mac 不让打开：**系统设置 → 隐私与安全性 → 仍要打开** |
 | **Windows** 10 和 11 | 如果 Windows 拦截：**更多信息 → 仍要运行** |
-| **Android**, Fire Stick, onn TV | [安卓步骤（英文）](https://github.com/pfkellogg/fm1-big-screen-android) |
+| **Android**, Fire Stick, onn TV | [安卓步骤](https://github.com/pfkellogg/fm1-big-screen-android/blob/main/docs/README.zh.md) |
 | **Linux** | 对文件执行 `chmod +x`，然后运行 |
 
 不要用 GitHub 的绿色 **Code** 按钮，那不是应用。更小的版本在[指南](GUIDE.md#download-1)里（英文）。

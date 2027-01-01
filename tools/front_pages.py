@@ -35,7 +35,7 @@ T['es'] = dict(
     alt='La pantalla del FM-1 en FM-1 Big Screen', dl='Descarga (gratis, para todos tus aparatos)',
     th=('Tu aparato', 'Haz clic para descargar', 'La primera vez que la abras'), win='10 y 11',
     mac='Descomprime el archivo y abre la app. Si la Mac no la deja abrir: **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente**',
-    wino='Si Windows la detiene: **Más información → Ejecutar de todas formas**', andr='Pasos para Android (en inglés)', lin='Haz `chmod +x` al archivo y ejecútalo',
+    wino='Si Windows la detiene: **Más información → Ejecutar de todas formas**', andr='Pasos para Android', lin='Haz `chmod +x` al archivo y ejecútalo',
     code='No uses el botón verde **Code** de GitHub: esa no es la app. Hay descargas más pequeñas [en la guía]({G}#download-1) (en inglés).',
     steps='Cuatro pasos', s1='**Descarga** la app para tu aparato, arriba.',
     s2='**Conecta** el FM-1 con un cable USB de datos (algunos cables solo cargan) y enciéndelo.',
@@ -55,7 +55,7 @@ T['pt'] = dict(
     alt='A tela do FM-1 no FM-1 Big Screen', dl='Baixe (grátis, para todos os aparelhos)',
     th=('Seu aparelho', 'Clique para baixar', 'Na primeira vez que abrir'), win='10 e 11',
     mac='Descompacte o arquivo e abra o app. Se o Mac não deixar: **Ajustes do Sistema → Privacidade e Segurança → Abrir Mesmo Assim**',
-    wino='Se o Windows bloquear: **Mais informações → Executar assim mesmo**', andr='Passos para Android (em inglês)', lin='Use `chmod +x` no arquivo e execute',
+    wino='Se o Windows bloquear: **Mais informações → Executar assim mesmo**', andr='Passos para Android', lin='Use `chmod +x` no arquivo e execute',
     code='Não use o botão verde **Code** do GitHub: aquilo não é o app. Há downloads menores [no guia]({G}#download-1) (em inglês).',
     steps='Quatro passos', s1='**Baixe** o app para o seu aparelho, acima.',
     s2='**Conecte** o FM-1 com um cabo USB de dados (alguns cabos só carregam) e ligue-o.',
@@ -75,7 +75,7 @@ T['fr'] = dict(
     alt="L'écran du FM-1 dans FM-1 Big Screen", dl='Télécharger (gratuit, pour tous vos appareils)',
     th=('Votre appareil', 'Cliquez pour télécharger', 'La première fois que vous ouvrez'), win='10 et 11',
     mac="Décompressez le fichier et ouvrez l'app. Si le Mac refuse : **Réglages Système → Confidentialité et sécurité → Ouvrir quand même**",
-    wino='Si Windows la bloque : **Informations complémentaires → Exécuter quand même**', andr='Étapes pour Android (en anglais)', lin='Faites `chmod +x` sur le fichier, puis lancez-le',
+    wino='Si Windows la bloque : **Informations complémentaires → Exécuter quand même**', andr='Étapes pour Android', lin='Faites `chmod +x` sur le fichier, puis lancez-le',
     code="N'utilisez pas le bouton vert **Code** de GitHub : ce n'est pas l'app. Des fichiers plus petits sont [dans le guide]({G}#download-1) (en anglais).",
     steps='Quatre étapes', s1="**Téléchargez** l'app pour votre appareil, ci-dessus.",
     s2='**Branchez** le FM-1 avec un câble USB de données (certains câbles ne font que charger), et allumez-le.',
@@ -95,7 +95,7 @@ T['de'] = dict(
     alt='Der Bildschirm des FM-1 in FM-1 Big Screen', dl='Herunterladen (kostenlos, für jedes Gerät)',
     th=('Dein Gerät', 'Zum Herunterladen klicken', 'Beim ersten Öffnen'), win='10 und 11',
     mac='Entpacke die Datei und öffne die App. Wenn der Mac sie nicht öffnet: **Systemeinstellungen → Datenschutz & Sicherheit → Dennoch öffnen**',
-    wino='Wenn Windows sie stoppt: **Weitere Informationen → Trotzdem ausführen**', andr='Schritte für Android (auf Englisch)', lin='`chmod +x` auf die Datei anwenden und starten',
+    wino='Wenn Windows sie stoppt: **Weitere Informationen → Trotzdem ausführen**', andr='Schritte für Android', lin='`chmod +x` auf die Datei anwenden und starten',
     code='Nimm nicht den grünen **Code**-Knopf von GitHub: Das ist nicht die App. Kleinere Downloads stehen [in der Anleitung]({G}#download-1) (auf Englisch).',
     steps='Vier Schritte', s1='**Lade** oben die App für dein Gerät herunter.',
     s2='**Schließ** den FM-1 mit einem USB-Datenkabel an (manche Kabel laden nur) und schalte ihn ein.',
@@ -115,7 +115,7 @@ T['it'] = dict(
     alt='Lo schermo dell\'FM-1 in FM-1 Big Screen', dl='Scarica (gratis, per ogni dispositivo)',
     th=('Il tuo dispositivo', 'Clicca per scaricare', 'La prima volta che la apri'), win='10 e 11',
     mac="Decomprimi il file e apri l'app. Se il Mac non la apre: **Impostazioni di Sistema → Privacy e sicurezza → Apri comunque**",
-    wino='Se Windows la blocca: **Ulteriori informazioni → Esegui comunque**', andr='Passi per Android (in inglese)', lin='Dai `chmod +x` al file ed eseguilo',
+    wino='Se Windows la blocca: **Ulteriori informazioni → Esegui comunque**', andr='Passi per Android', lin='Dai `chmod +x` al file ed eseguilo',
     code="Non usare il pulsante verde **Code** di GitHub: quella non è l'app. I download più piccoli sono [nella guida]({G}#download-1) (in inglese).",
     steps='Quattro passi', s1="**Scarica** l'app per il tuo dispositivo, qui sopra.",
     s2="**Collega** l'FM-1 con un cavo USB dati (alcuni cavi caricano soltanto) e accendilo.",
@@ -135,7 +135,7 @@ T['ja'] = dict(
     alt='FM-1 Big Screenに映したFM-1の画面', dl='ダウンロード（無料、どの機器にも）',
     th=('お使いの機器', 'クリックしてダウンロード', '初めて開くとき'), win='10 / 11',
     mac='zipを展開してアプリを開きます。Macに止められたら：**システム設定 → プライバシーとセキュリティ → このまま開く**',
-    wino='Windowsに止められたら：**詳細情報 → 実行**', andr='Androidの手順（英語）', lin='ファイルに `chmod +x` をして実行します',
+    wino='Windowsに止められたら：**詳細情報 → 実行**', andr='Androidの手順', lin='ファイルに `chmod +x` をして実行します',
     code='GitHubの緑の **Code** ボタンは使わないでください。アプリではありません。小さいサイズ版は[ガイド]({G}#download-1)（英語）にあります。',
     steps='4つのステップ', s1='上の表から、お使いの機器のアプリを**ダウンロード**します。',
     s2='FM-1をUSBデータケーブルで**つなぎ**、電源を入れます（充電しかできないケーブルもあります）。',
@@ -155,7 +155,7 @@ T['zh'] = dict(
     alt='FM-1 Big Screen 中显示的 FM-1 屏幕', dl='下载（免费，支持各种设备）',
     th=('你的设备', '点击下载', '第一次打开时'), win='10 和 11',
     mac='解压后打开应用。如果 Mac 不让打开：**系统设置 → 隐私与安全性 → 仍要打开**',
-    wino='如果 Windows 拦截：**更多信息 → 仍要运行**', andr='安卓步骤（英文）', lin='对文件执行 `chmod +x`，然后运行',
+    wino='如果 Windows 拦截：**更多信息 → 仍要运行**', andr='安卓步骤', lin='对文件执行 `chmod +x`，然后运行',
     code='不要用 GitHub 的绿色 **Code** 按钮，那不是应用。更小的版本在[指南]({G}#download-1)里（英文）。',
     steps='四个步骤', s1='在上面**下载**适合你设备的应用。',
     s2='用 USB 数据线**连接** FM-1（有些线只能充电），然后开机。',
@@ -175,7 +175,7 @@ T['ru'] = dict(
     alt='Экран FM-1 в FM-1 Big Screen', dl='Скачать (бесплатно, для любого устройства)',
     th=('Ваше устройство', 'Нажмите, чтобы скачать', 'При первом запуске'), win='10 и 11',
     mac='Распакуйте файл и откройте приложение. Если Mac не разрешает: **Системные настройки → Конфиденциальность и безопасность → Все равно открыть**',
-    wino='Если Windows блокирует: **Подробнее → Выполнить в любом случае**', andr='Шаги для Android (на английском)', lin='Выполните `chmod +x` для файла и запустите его',
+    wino='Если Windows блокирует: **Подробнее → Выполнить в любом случае**', andr='Шаги для Android', lin='Выполните `chmod +x` для файла и запустите его',
     code='Не нажимайте зелёную кнопку **Code** на GitHub: это не приложение. Файлы поменьше есть [в руководстве]({G}#download-1) (на английском).',
     steps='Четыре шага', s1='**Скачайте** приложение для вашего устройства по ссылке выше.',
     s2='**Подключите** FM-1 кабелем USB для передачи данных (некоторые кабели только заряжают) и включите его.',
@@ -230,7 +230,7 @@ def page(l):
 |---|---|
 | **Mac** | {t['mac']} |
 | **Windows** {t['win']} | {t['wino']} |
-| **Android**, Fire Stick, onn TV | [{t['andr']}]({AND}) |
+| **Android**, Fire Stick, onn TV | [{t['andr']}]({AND if top else f'{AND}/blob/main/docs/README.{l}.md'}) |
 | **Linux** | {t['lin']} |
 
 {t['code']}

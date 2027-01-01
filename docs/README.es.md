@@ -25,7 +25,7 @@ Haz clic para descargar:
 |---|---|
 | **Mac** | Descomprime el archivo y abre la app. Si la Mac no la deja abrir: **Ajustes del Sistema → Privacidad y seguridad → Abrir igualmente** |
 | **Windows** 10 y 11 | Si Windows la detiene: **Más información → Ejecutar de todas formas** |
-| **Android**, Fire Stick, onn TV | [Pasos para Android (en inglés)](https://github.com/pfkellogg/fm1-big-screen-android) |
+| **Android**, Fire Stick, onn TV | [Pasos para Android](https://github.com/pfkellogg/fm1-big-screen-android/blob/main/docs/README.es.md) |
 | **Linux** | Haz `chmod +x` al archivo y ejecútalo |
 
 No uses el botón verde **Code** de GitHub: esa no es la app. Hay descargas más pequeñas [en la guía](GUIDE.md#download-1) (en inglés).
