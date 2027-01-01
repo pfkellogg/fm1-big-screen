@@ -3008,6 +3008,8 @@ impl App {
         let down = self.played.lock().unwrap().keys_down();
         let docs = std::path::PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_else(|| ".".into())).join("Documents");
         if self.chords.bandleader { self.band_window(ctx, &mut msgs); }
+        // a sound from Bandleader on its way to a slot: the slot editor opens for it
+        if let Some(s) = self.chords.to_slot.take() { self.slots.waiting = Some(s); if !self.dbg_here || self.slots.page != slots::Page::Edit { self.open_side(ctx, true); } }
         if !self.chords_open { for m in msgs { self.screen_note(&m); } return; }
         let mut open = true;
         let main = ctx.input(|i| i.viewport().outer_rect);

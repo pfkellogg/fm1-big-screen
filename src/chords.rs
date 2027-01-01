@@ -329,6 +329,8 @@ pub struct Chords {
     groove_bar: u8,
     /// Connect: the film strip of sounds, and the folder of the user's own
     strip: Option<crate::filmstrip::Strip>,
+    /// a sound on its way to one of the FM-1's slots (main.rs takes it there)
+    pub to_slot: Option<(crate::fit::Source, String)>,
     sounds_folder: Option<String>,
     /// being played in (Record), and how it was before the last time (Undo)
     take: Option<Take>,
@@ -356,7 +358,7 @@ impl Default for Chords {
                  playing: None, sounding: vec![], held: None, release_at: None, held_since: None, current: None, heard: vec![], last_down: vec![], suggestions: vec![], note: String::new(), demo: Default::default(), rects: Default::default(),
                  band: crate::band::Band::new(), band_style: 0, band_feel: 0, alone: false, band_parts: crate::band::default_parts(), bass_line: crate::line::Line::new(true), bass_mine: false, melody_line: crate::line::Line::new(false), rows: std::array::from_fn(|_| crate::tiles::Row::usual()), tile_drag: None, bandleader: false, band_tab: 0, guitars: vec![], song_changed: None,
                  line_bar: [0; 2], drawing: None, fm1_port: None, band_kept: None, band_looked: None,
-                 band_count_in: true, band_people: true, band_fills: 4, band_smooth: true, band_delay: 25, groove: crate::band::default_groove(), groove_bars: 1, groove_bar: 0, strip: None, sounds_folder: None, take: None, before: None, quiet: vec![],
+                 band_count_in: true, band_people: true, band_fills: 4, band_smooth: true, band_delay: 25, groove: crate::band::default_groove(), groove_bars: 1, groove_bar: 0, strip: None, to_slot: None, sounds_folder: None, take: None, before: None, quiet: vec![],
                  song_name: String::new(), song_open: String::new(), song_saved: String::new(), song_ask: None, song_says: String::new(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), quiz_out: Vec::new(), melody: Default::default() }
     }
 }
@@ -802,6 +804,7 @@ impl Chords {
             "show" => { let s = self.strip.as_mut()?; let i = s.find(s.part, &w[1..].join(" "))?; s.show(i); }
             "use" => { let s = self.strip.take()?; if let Some(f) = s.lit() { self.used(s.part, s.drum, Done::Use(f)); } }
             "shut" => self.strip = None,
+            "toslot" => { let s = self.strip.as_ref()?; let f = s.lit()?; self.to_slot = crate::filmstrip::for_slot(&f).map(|x| (x, crate::filmstrip::name(s.part, 0, &f))); return Some("toslot".into()); }
             "tape" => if w.get(1) == Some(&"on") { self.band.tape(None); } else { self.band.tape(Some(std::path::Path::new(&w[1..].join(" ")))); },
             "start" => { self.off_all(&mut vec![]); self.band_end(); self.band.start(false); return Some("bandplay".into()); }
             "tile" => {
@@ -1381,6 +1384,7 @@ impl Chords {
         let live = self.band.playing() && song.parts[strip.part].on && match strip.part { MELODY => !song.melody.notes.is_empty(), CHORDS => !song.steps.is_empty(), crate::band::BASS => !song.steps.is_empty() || song.bass_line.is_some(), _ => strip.drum.is_none() };
         match strip.ui(ui, &mut self.band, self.bpm, live, &mut self.sounds_folder, &self.guitars) {
             Done::No => self.strip = Some(strip),
+            Done::Slot(f) => { self.to_slot = crate::filmstrip::for_slot(&f).map(|s| (s, crate::filmstrip::name(strip.part, 0, &f))); self.strip = Some(strip); }
             Done::Close => {}
             d => self.used(strip.part, strip.drum, d),
         }

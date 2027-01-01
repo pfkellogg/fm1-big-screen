@@ -223,6 +223,8 @@ const BIRDS: [&str; 8] = ["Loon", "Kokako", "Cuckoo", "Bellbird", "Wood Thrush",
 
 #[derive(Default)]
 pub struct Slots {
+    /// a sound from Bandleader, waiting for a slot to be picked: what, its name
+    pub waiting: Option<(crate::fit::Source, String)>,
     /// When this FM-1 was connected (slots_for: how long to wait for its answer).
     since: Option<Instant>,
     playing: Option<Playing>,
@@ -943,6 +945,12 @@ impl crate::App {
             ui.label(RichText::new("Effects on your slots").size(20.0).color(ink()));
             self.together(ui, user, busy);
         });
+        if let Some((_, name)) = &self.slots.waiting {
+            let t = if self.slots.bench.slot.is_none() { format!("{name}: pick a slot for it. Nothing is written until you press Save.") } else { format!("{name}: reading the slot first, so Undo can bring its sound back.") };
+            ui.label(RichText::new(t).size(18.0).strong().color(gold_ink()));
+            let b = &self.slots.bench;
+            if !busy && !b.bringing() && (b.orig.is_some() || b.blank) { if let Some((s, _)) = self.slots.waiting.take() { self.slots.bench.bring(s) } }
+        }
         if !usb { self.slots.seen.clear(); self.slots.before = Default::default() }     // (maybe another FM-1 next)
         keep_before(&mut self.slots.seen, &mut self.slots.before, user);
         let mut from = vec![];

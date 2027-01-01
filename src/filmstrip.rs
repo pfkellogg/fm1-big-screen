@@ -26,7 +26,7 @@ pub struct Strip {
     scanned: Instant,
 }
 
-pub enum Done { No, Use(Frame), Close }
+pub enum Done { No, Use(Frame), /** into one of the FM-1's slots */ Slot(Frame), Close }
 
 const KITS: [(u8, &str); 9] = [(0, "Standard kit"), (8, "Room kit"), (16, "Power kit"), (24, "Electronic kit"), (25, "TR-808 kit"), (32, "Jazz kit"), (40, "Brush kit"), (48, "Orchestra kit"), (56, "Sound effects")];
 const KINDS: &[&str] = &["wav", "mp3", "m4a", "aac", "aif", "aiff", "flac", "ogg"];
@@ -310,10 +310,16 @@ impl Strip {
             ui.add_space(24.0);
             let b = egui::Button::new(egui::RichText::new(format!("Use {}", name(self.part, 0, &cur))).size(18.0).color(Color32::BLACK)).fill(Color32::from_rgb(255, 196, 40));
             if ui.add_enabled(!bad, b).clicked() { done = Done::Use(cur.clone()); }
+            if for_slot(&cur).is_some() && ui.add_enabled(!bad, egui::Button::new(egui::RichText::new("Put in an FM-1 slot").size(18.0))).on_hover_text("Made small enough for one of SLOOP's four slots, then played by the FM-1 itself. Nothing is written until you press Save").clicked() { done = Done::Slot(cur.clone()); }
             if let Some(i) = &item { ui.label(egui::RichText::new(match i.heard { Heard::Waiting => "Listening to it in the background: its notes come in a moment.", Heard::Empty => "It opens empty. Use it, then pick a sound in its own window.", _ => "" }).color(Color32::from_gray(180))); }
         });
         done
     }
+}
+
+/// The sound as the slot editor takes it (an instrument: the notes its helper kept), if it can go in a slot.
+pub fn for_slot(f: &Frame) -> Option<crate::fit::Source> {
+    match f { Frame::Own(n) => Some(crate::fit::Source::Sound(format!("rich:{n}"))), _ => wav(f).map(|p| crate::fit::Source::File(p.into())) }
 }
 
 /// The file that holds its sound, if it's one.
