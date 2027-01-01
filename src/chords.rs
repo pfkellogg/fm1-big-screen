@@ -1690,7 +1690,7 @@ mod tests {
         let ctx = egui::Context::default();
         let mut c = Chords::default();
         let frame = |c: &mut Chords, events: Vec<egui::Event>| {
-            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1060.0, 560.0))), events, ..Default::default() };
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1130.0, 870.0))), events, ..Default::default() };
             let _ = ctx.run(input, |ctx| { egui::CentralPanel::default().show(ctx, |ui| { c.rects.clear(); let mut out = vec![]; c.band_ui(ui, &mut out); }); });
         };
         let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
