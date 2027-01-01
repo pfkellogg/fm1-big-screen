@@ -61,6 +61,9 @@ mod shuttle;
 mod screen;
 mod fit;
 mod rack;
+mod tiles;
+mod shelf;
+mod au;
 mod slotfx;
 mod slots;
 mod shrubknobs;
@@ -2989,11 +2992,12 @@ impl App {
     /// Its notes go to the FM-1 the way the on-screen keyboard's do (screen_note).
     fn chords_frame(&mut self, ctx: &egui::Context) {
         let mut msgs = self.chords.tick(Instant::now());
+        if std::env::var_os("FM1_BANDLEADER").is_some() { static ONCE: std::sync::Once = std::sync::Once::new(); ONCE.call_once(|| self.chords.bandleader = true); }   // (open at start: tests)
         for m in std::mem::take(&mut self.chords.quiz_out) { self.quiz_note(&m); }
         if self.chords.is_playing() {
             ctx.request_repaint_after(Duration::from_millis(10));
         }
-        if !self.chords_open {
+        if !self.chords_open && !self.chords.bandleader {
             msgs.extend(self.chords.silence());
             for m in msgs { self.screen_note(&m); }
             return;
@@ -3003,6 +3007,8 @@ impl App {
         self.chords.fm1_port = self.link.as_ref().map(|l| l.name.clone());
         let down = self.played.lock().unwrap().keys_down();
         let docs = std::path::PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_else(|| ".".into())).join("Documents");
+        if self.chords.bandleader { self.band_window(ctx, &mut msgs); }
+        if !self.chords_open { for m in msgs { self.screen_note(&m); } return; }
         let mut open = true;
         let main = ctx.input(|i| i.viewport().outer_rect);
         let (w, h) = (470.0, main.map(|r| r.height() - 32.0).unwrap_or(760.0).max(520.0));
@@ -3036,12 +3042,42 @@ impl App {
         });
         if !open {
             self.chords_open = false;
-            msgs.extend(self.chords.silence());
+            if !self.chords.bandleader { msgs.extend(self.chords.silence()); }
         }
         if let Some(on) = self.chords.demo.smooth.take() { self.smooth_on = on; }
         if std::env::var_os("FM1_CHORDS_DEMO").is_some() { ctx.request_repaint_after(Duration::from_millis(30)); }   // (a script's start)
         for m in std::mem::take(&mut self.chords.quiz_out) { self.quiz_note(&m); }
         for m in msgs { self.screen_note(&m); }
+    }
+
+    /// Bandleader (chords.rs): its own wide window, on the same screen as the app.
+    fn band_window(&mut self, ctx: &egui::Context, msgs: &mut Vec<Vec<u8>>) {
+        shelf::start();
+        self.guitar_textures(ctx);
+        if self.chords.guitars.is_empty() { self.chords.guitars = self.guitar_tex.clone(); }
+        let main = ctx.input(|i| i.viewport().outer_rect);
+        let (w, h) = (1060.0, 860.0);
+        let mut builder = egui::ViewportBuilder::default().with_title("Bandleader").with_icon(app_icon()).with_inner_size([w, h]).with_min_inner_size([860.0, 560.0]);
+        if let Some(r) = main {
+            let x = if r.max.x + 8.0 + w <= 1920.0 { r.max.x + 8.0 } else if r.min.x - 8.0 - w >= 0.0 { r.min.x - 8.0 - w } else { 1920.0 - w - 8.0 };
+            builder = builder.with_position(egui::pos2(x, r.min.y.min(120.0)));
+        }
+        let chords = &mut self.chords;
+        let alone = !self.chords_open;
+        let mut open = true;
+        ctx.show_viewport_immediate(egui::ViewportId::from_hash_of("bandleader"), builder, |ctx, _| {
+            if ctx.input(|i| i.viewport().close_requested()) { open = false; }
+            egui::CentralPanel::default().frame(egui::Frame::new().fill(Color32::from_gray(24)).inner_margin(20.0)).show(ctx, |ui| {
+                ui.style_mut().text_styles.iter_mut().for_each(|(_, f)| f.size = f.size.max(17.0));
+                if alone { chords.fresh_rects(); }
+                chords.band_ui(ui, msgs);
+            });
+            ctx.request_repaint_after(Duration::from_millis(if chords.is_playing() || ctx.input(|i| i.pointer.any_down()) { 16 } else { 120 }));
+        });
+        if !open {
+            self.chords.bandleader = false;
+            if !self.chords_open { msgs.extend(self.chords.silence()); }
+        }
     }
 
     /// Macros (macros.rs): the panel (its jobs for the firmware on the FM-1), and the one running, sent on time.
@@ -7109,6 +7145,7 @@ fn app_icon() -> std::sync::Arc<egui::IconData> {
 }
 
 fn main() -> eframe::Result {
+    if shelf::helper() { return Ok(()); }   // (this run only listens to one instrument: shelf.rs)
     usbname::watch_unplugged(is_fm1); // (macOS can go on listing an FM-1 whose cable is out)
     wifi::start(); // the FM-1 over its own Wi-Fi network, as one more MIDI port (wifi.rs)
     // where the main window was last time (so it opens on the same screen)

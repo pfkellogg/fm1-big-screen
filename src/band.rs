@@ -5,6 +5,9 @@
 //! computer, the FM-1 or any other MIDI gear plugged in, on the channel you pick ("Plays on"). A sequencer thread keeps time, sending the FM-1's
 //! notes when they're due and the synth's ahead, placed to the sample in the audio callback.
 
+use crate::tiles::{Frame, Live, LiveFx, Row, Set, Source};
+#[cfg(test)]
+use crate::tiles::Tile;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -111,19 +114,18 @@ const CHANNEL: [u8; 4] = [9, 1, 0, 2];
 /// The lowest root of a drawn bass line and melody (line.rs).
 pub const LOW: [i32; 4] = [0, 28, 0, 55];
 /// The melody's sounds on the computer (General MIDI).
-pub const MELODY_SOUNDS: [(&str, u8); 6] = [("Electric piano", 4), ("Vibraphone", 11), ("Flute", 73), ("Sax", 65), ("Strings", 48), ("Synth", 80)];
 
 /// Where a part plays. Gear: a MIDI output by its name.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Place { Computer, Fm1, Gear(String), /** a sound file on this computer, by its path */ Sample(String) }
-impl Place { fn inside(&self) -> bool { matches!(self, Place::Computer | Place::Sample(_)) } }
+pub enum Place { /** the sounds on this row, here */ Computer, Fm1, Gear(String) }
+impl Place { fn inside(&self) -> bool { *self == Place::Computer } }
 
 /// A part: on or off, where it plays, and its channel (1 to 16; 0 picks the usual one).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Part { pub on: bool, pub place: Place, pub channel: u8, /** its sample played this many octaves up or down */ pub octave: i8, /** its sound on this computer; None: the usual */ pub program: Option<u8> }
+pub struct Part { pub on: bool, pub place: Place, pub channel: u8 }
 
 pub fn default_parts() -> [Part; 4] {
-    let p = |on, place| Part { on, place, channel: 0, octave: 0, program: None };
+    let p = |on, place| Part { on, place, channel: 0 };
     [p(true, Place::Computer), p(true, Place::Computer), p(true, Place::Fm1), p(false, Place::Computer)]
 }
 
@@ -131,7 +133,7 @@ pub fn default_parts() -> [Part; 4] {
 /// (main.rs screen_key_msg), the drums on 10.
 pub fn channel(part: usize, p: &Part, felucca: bool) -> u8 {
     match (&p.place, p.channel) {
-        (Place::Computer | Place::Sample(_), _) => CHANNEL[part],
+        (Place::Computer, _) => CHANNEL[part],
         (_, c @ 1..=16) => c - 1,
         (Place::Fm1, _) => if part == DRUMS { 9 } else if felucca { 15 } else { 0 },
         (Place::Gear(_), _) => CHANNEL[part],
@@ -152,7 +154,6 @@ pub struct Song {
     /// your own bass line in place of the style's
     pub bass_line: Option<Line>,
     pub melody: Line,
-    pub melody_sound: u8,
     pub key: Key,
     /// plays like people: no two bars quite the same, small differences in timing and loudness, an ending
     pub people: bool,
@@ -163,8 +164,6 @@ pub struct Song {
     /// My groove: 16 steps a bar, one to four bars
     pub groove: Groove,
     pub groove_bars: u8,
-    /// your own sounds for My groove's six drums
-    pub kit: [Option<String>; 6],
     /// just played in, and heard as it was played: (part, drum note or 0, 16th of the song) not played again there
     pub quiet: Vec<(usize, u8, u64)>,
     /// a stick on each beat, and no other drums
@@ -212,7 +211,7 @@ pub fn euclid(hits: u8, rotate: u8) -> [bool; 16] {
 
 pub fn default_euclid() -> [(u8, u8); 6] { [(5, 0), (2, 4), (0, 0), (11, 0), (3, 2), (0, 0)] }
 
-enum Ev { On(u8, u8, u8), Off(u8, u8), Program(u8, u8), /** a sample: its part (the drums': 10 + the drum), the note, how loud */ Play(Arc<Sound>, usize, u8, u8), Stop(usize, u8) }
+enum Ev { /** part, note, how hard */ On(usize, u8, u8), Off(usize, u8), /** a recording as it is (the film strip's) */ Raw(Arc<Sound>) }
 
 /// A sound file, ready to play: one channel, its rate, and the pitch it was heard at (Hz).
 pub struct Sound { /** its picture */ pub shape: Vec<f32>, x: Vec<f32>, rate: f32, pub hz: f32, /** false: no clear pitch, taken as middle C */ pub tuned: bool }
@@ -246,15 +245,15 @@ impl Sound {
 }
 
 /// A sample sounding.
-struct Voice { s: Arc<Sound>, who: usize, note: u8, pos: f64, step: f64, gain: f32, /** let go: fades */ off: bool, fade: f32 }
+pub struct Voice { s: Arc<Sound>, who: usize, pub note: u8, pos: f64, step: f64, gain: f32, /** let go: fades */ pub off: bool, fade: f32 }
 impl Voice {
-    fn new(s: Arc<Sound>, who: usize, note: u8, vel: u8, rate: f32) -> Voice {
+    pub fn new(s: Arc<Sound>, who: usize, note: u8, vel: u8, rate: f32) -> Voice {
         let up = if who >= 10 { 1.0 } else { 440.0 * 2f64.powf((note as f64 - 69.0) / 12.0) / s.hz as f64 };
         let gain = (vel as f32 / 127.0).powf(1.4) * if who == CHORDS { 0.38 } else { 0.7 };
         Voice { step: up * s.rate as f64 / rate as f64, s, who, note, pos: 0.0, gain, off: false, fade: 1.0 }
     }
     /// Adds itself; false when it's over.
-    fn add(&mut self, l: &mut [f32], r: &mut [f32], rate: f32) -> bool {
+    pub fn add(&mut self, l: &mut [f32], r: &mut [f32], rate: f32) -> bool {
         let down = 1.0 / (rate * 0.06);
         for (a, b) in l.iter_mut().zip(r) {
             let i = self.pos as usize;
@@ -269,64 +268,58 @@ impl Voice {
     }
 }
 
-/// The band's sound on this computer: a synth, samples, loudness, effect and room for each part.
-struct Mixer { rate: f32, synths: Vec<Option<rustysynth::Synthesizer>>, voices: [Vec<Voice>; 4], fx: [crate::mix::Fx; 4], room: crate::mix::Room, l: Vec<f32>, r: Vec<f32>, send: Vec<f32> }
+/// The band's sound on this computer: each part's sounds, effects and loudness, and the room they share.
+struct Mixer { rate: f32, fx: [crate::mix::Fx; 4], gain: [f32; 4], room: crate::mix::Room, raw: Vec<Voice>, l: Vec<f32>, r: Vec<f32>, send: Vec<f32> }
 impl Mixer {
-    fn new(font: Option<&Arc<rustysynth::SoundFont>>, rate: u32) -> Option<Mixer> {
-        let mut settings = rustysynth::SynthesizerSettings::new(rate as i32);
-        settings.maximum_polyphony = 48;
-        settings.enable_reverb_and_chorus = false;      // (the room is ours)
-        let mut synths = vec![];
-        for ch in CHANNEL {
-            synths.push(match font { Some(f) => { let mut s = rustysynth::Synthesizer::new(f, &settings).ok()?; s.process_midi_message(ch as i32, 0xB0, 7, 127); Some(s) } None => None });
-        }
+    fn new(rate: u32) -> Mixer {
         let r = rate as f32;
-        Some(Mixer { rate: r, synths, voices: Default::default(), fx: std::array::from_fn(|i| crate::mix::Fx::new(i, r)), room: crate::mix::Room::new(r), l: vec![], r: vec![], send: vec![] })
+        Mixer { rate: r, fx: std::array::from_fn(|i| crate::mix::Fx::new(i, r)), gain: [0.0; 4], room: crate::mix::Room::new(r), raw: vec![], l: vec![], r: vec![], send: vec![] }
     }
-    fn event(&mut self, e: Ev) {
-        let part = |ch: u8| CHANNEL.iter().position(|c| *c == ch).unwrap_or(0);
+    fn event(&mut self, e: Ev, shared: &Shared) {
+        let set = shared.set.lock().unwrap().clone();
         match e {
-            Ev::Play(s, who, n, v) => {
-                // one at a time in a bass, a melody or a drum; a closed hat stops the open one
-                let all = &mut self.voices[if who >= 10 { DRUMS } else { who }];
-                for o in all.iter_mut() { if o.who == who && (who != CHORDS || o.note == n) || who == 13 && o.who == 14 { o.off = true; } }
-                if all.len() >= 24 { all.remove(0); }
-                all.push(Voice::new(s, who, n, v, self.rate));
+            Ev::On(p, n, v) => {
+                let mut taken = [false; 6];
+                if p == DRUMS { for s in &set.sounds[DRUMS] { if let Some(d) = s.drum { taken[d] |= s.gain() > 0.0; } } }
+                for s in &set.sounds[p] { s.on(n, v, self.rate, &taken); }
             }
-            Ev::Stop(who, n) => for o in &mut self.voices[if who >= 10 { DRUMS } else { who }] { if o.who == who && o.note == n { o.off = true; } },
-            Ev::On(ch, n, v) => if let Some(s) = &mut self.synths[part(ch)] { s.note_on(ch as i32, n as i32, v as i32) },
-            Ev::Off(ch, n) => if let Some(s) = &mut self.synths[part(ch)] { s.note_off(ch as i32, n as i32) },
-            Ev::Program(ch, p) => if let Some(s) = &mut self.synths[part(ch)] { s.process_midi_message(ch as i32, 0xC0, p as i32, 0) },
+            Ev::Off(p, n) => for s in &set.sounds[p] { s.off(n); },
+            Ev::Raw(s) => { for v in &mut self.raw { v.off = true; } self.raw.push(Voice::new(s, 10, 0, 100, self.rate)); }
         }
     }
     fn render(&mut self, l: &mut [f32], r: &mut [f32], shared: &Shared) {
         let n = l.len();
         for v in [&mut self.l, &mut self.r, &mut self.send] { if v.len() < n { v.resize(n, 0.0); } }
         l.fill(0.0); r.fill(0.0); self.send[..n].fill(0.0);
+        let set = shared.set.lock().unwrap().clone();
         let bpm = shared.bpm.load(Ordering::Relaxed) as f32;
+        let rate = self.rate;
         for p in 0..4 {
             let (bl, br) = (&mut self.l[..n], &mut self.r[..n]);
-            match &mut self.synths[p] { Some(s) => s.render(bl, br), None => { bl.fill(0.0); br.fill(0.0); } }
-            for x in bl.iter_mut().chain(br.iter_mut()) { *x *= 3.0; }
-            let rate = self.rate;
-            self.voices[p].retain_mut(|v| v.add(bl, br, rate));
+            bl.fill(0.0); br.fill(0.0);
+            for s in &set.sounds[p] { s.add(bl, br, rate); }
+            // (the row's own effect, when none was picked)
+            let own = if set.effects[p].is_empty() { shared.effects[p].load(Ordering::Relaxed) as f32 / 100.0 } else { 0.0 };
+            self.fx[p].run(bl, br, rate, bpm, own, 1.0);
+            for f in &set.effects[p] { f.run(bl, br); }
             let gain = (shared.volumes[p].load(Ordering::Relaxed) as f32 / 127.0).powi(2);
-            self.fx[p].run(bl, br, rate, bpm, shared.effects[p].load(Ordering::Relaxed) as f32 / 100.0, gain);
             let send = (shared.room[p].load(Ordering::Relaxed) as f32 / 100.0).powf(1.5) * 0.5;
-            for i in 0..n { l[i] += bl[i]; r[i] += br[i]; self.send[i] += (bl[i] + br[i]) * send; }
+            for i in 0..n {
+                self.gain[p] += (gain - self.gain[p]) * 0.002;
+                let (a, b) = (bl[i] * self.gain[p], br[i] * self.gain[p]);
+                l[i] += a; r[i] += b; self.send[i] += (a + b) * send;
+            }
         }
+        self.raw.retain_mut(|v| v.add(l, r, rate));
         self.room.add(&self.send[..n], l, r);
     }
 }
 
-/// The sound each part uses on this computer's synth.
-fn programs_of(song: &Song) -> [u8; 4] {
-    let usual = [0, style(song.style).bass_program, 0, song.melody_sound];
-    std::array::from_fn(|i| song.parts[i].program.unwrap_or(usual[i]))
-}
+/// The sound each part has when none was chosen (General MIDI).
+pub fn usual(style_no: usize) -> [u8; 4] { [0, style(style_no).bass_program, 0, 4] }
 
 /// My groove's row for a drum note, for your own sounds (toms, crash and the Latin drums stay the synth's).
-fn drum_row(note: u8) -> Option<usize> {
+pub fn drum_row(note: u8) -> Option<usize> {
     Some(match note { KICK | 35 => 0, SNARE | STICK | 40 => 1, CLAP => 2, HAT | PEDAL | SHAKER => 3, OPEN => 4, RIDE | 59 | 53 => 5, _ => return None })
 }
 /// The row for a drum played on the keys: a drum pad's or the FM-1's drum track's own note (channel 10), else by the
@@ -344,6 +337,11 @@ struct Shared {
     /// the progression step sounding now (for the panel), usize::MAX when stopped
     at: AtomicUsize,
     volumes: [AtomicI64; 4],
+    /// the sounds and effects on each row, live (rack.rs)
+    set: Mutex<Arc<Set>>,
+    /// master sync: on, and the FM-1s kept in time besides the one on the screen
+    sync: AtomicBool,
+    links: Mutex<HashMap<String, MidiOutputConnection>>,
     /// the Effects and Room sliders, 0..=100
     effects: [AtomicI64; 4],
     room: [AtomicI64; 4],
@@ -375,16 +373,14 @@ impl Shared {
                 let _ = o.lock().unwrap().send(&m);
             },
             Place::Gear(n) => if let Some(o) = self.gear.lock().unwrap().get_mut(n) { let _ = o.send(&m); },
-            Place::Computer | Place::Sample(_) => {}
+            Place::Computer => {}
         }
     }
     fn sound(&self, path: &str) -> Option<Arc<Sound>> { match self.files.lock().unwrap().get(path) { Some(File::Ready(s)) => Some(s.clone()), _ => None } }
-    /// What plays a note inside this computer: a sample (and who its voice is), or nothing: the synth does.
-    fn sample(&self, song: &Song, part: usize, note: u8) -> Option<(Arc<Sound>, usize, u8)> {
-        if part == DRUMS { let row = drum_row(note)?; return Some((self.sound(song.kit[row].as_deref()?)?, 10 + row, note)); }
-        let p = &song.parts[part];
-        let Place::Sample(f) = &p.place else { return None };
-        Some((self.sound(f)?, part, (note as i32 + p.octave as i32 * 12).clamp(0, 127) as u8))
+    /// One clock message (beat, start or stop) to every FM-1.
+    fn tick(&self, b: u8) {
+        if let Some((o, _)) = self.fm1.lock().unwrap().clone() { let _ = o.lock().unwrap().send(&[b]); }
+        for o in self.links.lock().unwrap().values_mut() { let _ = o.send(&[b]); }
     }
 }
 
@@ -404,8 +400,21 @@ pub struct Band {
     pub error: Option<String>,
     /// other gear plugged in, looked for once a second
     pub outputs: Vec<String>,
-    /// the synth has its sounds (not needed when only samples play)
-    font: bool,
+    /// the General MIDI sounds, and the sound output's rate (0: not open yet)
+    font: Option<Arc<rustysynth::SoundFont>>,
+    rate: u32,
+    rows: [Row; 4],
+    usual: [u8; 4],
+    lives: Vec<(usize, Arc<Live>)>,
+    fx: Vec<(usize, Arc<LiveFx>)>,
+    /// taken off: kept until they've faded (and let go here, not in the sound's thread)
+    leaving: Vec<(Instant, usize, Arc<Live>)>,
+    /// tiles that can't play, and why
+    pub trouble: HashMap<u64, String>,
+    /// a plug-in takes seconds to open: first a few frames that say so
+    told: HashMap<u64, u8>,
+    #[cfg(target_os = "macos")]
+    windows: HashMap<u64, crate::au::view::Window>,
     scanner: Option<MidiOutput>,
     looked: Option<Instant>,
 }
@@ -441,14 +450,14 @@ pub fn bass_note(c: &Chord, next: &Chord, tone: char) -> u8 {
 
 impl Band {
     pub fn new() -> Band {
-        let song = Song { steps: vec![], bpm: 90, inversion: 0, octave: 0, style: 0, parts: default_parts(), bass_line: None, melody: Line::new(false), melody_sound: 4, key: Key { root: 0, mode: 0 }, people: true, fills: 4, smooth: true, groove: default_groove(), groove_bars: 1, kit: Default::default(), quiet: vec![], click: false, fm1_delay: 0, euclid: default_euclid() };
+        let song = Song { steps: vec![], bpm: 90, inversion: 0, octave: 0, style: 0, parts: default_parts(), bass_line: None, melody: Line::new(false), key: Key { root: 0, mode: 0 }, people: true, fills: 4, smooth: true, groove: default_groove(), groove_bars: 1, quiet: vec![], click: false, fm1_delay: 0, euclid: default_euclid() };
         let shared = Arc::new(Shared {
             song: Mutex::new(song), queue: Mutex::new(VecDeque::new()), fm1: Mutex::new(None), playing: AtomicBool::new(false),
             at: AtomicUsize::new(usize::MAX), volumes: [AtomicI64::new(100), AtomicI64::new(100), AtomicI64::new(90), AtomicI64::new(100)],
-            effects: [0; 4].map(AtomicI64::new), room: ROOMS.map(AtomicI64::new), bpm: AtomicI64::new(90),
+            set: Mutex::new(Arc::new(Set::default())), sync: AtomicBool::new(false), links: Mutex::new(HashMap::new()), effects: [0; 4].map(AtomicI64::new), room: ROOMS.map(AtomicI64::new), bpm: AtomicI64::new(90),
             step: AtomicUsize::new(usize::MAX), ending: AtomicBool::new(false), running: AtomicBool::new(false), synth: AtomicBool::new(false), files: Mutex::new(HashMap::new()), clock: Mutex::new(None), sent: Mutex::new(VecDeque::new()), gear: Mutex::new(HashMap::new()),
         });
-        Band { shared, _stream: None, error: None, outputs: vec![], font: false, scanner: None, looked: None }
+        Band { shared, _stream: None, error: None, outputs: vec![], font: None, rate: 0, rows: Default::default(), usual: usual(0), lives: vec![], fx: vec![], leaving: vec![], trouble: HashMap::new(), told: HashMap::new(), #[cfg(target_os = "macos")] windows: HashMap::new(), scanner: None, looked: None }
     }
 
     pub fn playing(&self) -> bool { self.shared.playing.load(Ordering::Relaxed) }
@@ -471,6 +480,17 @@ impl Band {
         let Some(o) = &self.scanner else { return };
         let all = named(o);
         self.outputs = all.iter().map(|(n, _)| n.clone()).filter(|n| Some(n.as_str()) != fm1).collect();
+        {
+            // master sync: every other FM-1 plugged in (one a part plays on has its own way in already, by the same port)
+            let on = self.shared.sync.load(Ordering::Relaxed);
+            let others: Vec<&(String, midir::MidiOutputPort)> = all.iter().filter(|(n, _)| on && crate::is_fm1(n) && Some(n.as_str()) != fm1).collect();
+            let mut links = self.shared.links.lock().unwrap();
+            links.retain(|n, _| others.iter().any(|(a, _)| a == n));
+            for (n, p) in others {
+                if links.contains_key(n) { continue; }
+                if let Ok(c) = MidiOutput::new(crate::APP_NAME).map_err(|_| ()).and_then(|m| m.connect(p, "FM-1 Big Screen sync").map_err(|_| ())) { links.insert(n.clone(), c); }
+            }
+        }
         let mut gear = self.shared.gear.lock().unwrap();
         let playing = self.shared.running.load(Ordering::Relaxed);
         gear.retain(|n, _| all.iter().any(|(a, _)| a == n) && (playing || want.contains(&n)));
@@ -490,32 +510,148 @@ impl Band {
     /// A note heard at once, where its part plays: a drawn one, or one played in.
     pub fn sound(&mut self, song: &Song, part: usize, note: u8, vel: u8) {
         let p = &song.parts[part];
-        if p.place.inside() { self.notes(song, part, &[(0, note, 260)], vel); } else {
+        if p.place.inside() { self.notes(part, &[(0, note, 260)], vel, 0); } else {
             let ch = channel(part, p, self.shared.felucca());
             let (shared, place) = (self.shared.clone(), p.place.clone());
             std::thread::spawn(move || { shared.send(&place, [0x90 | ch, note, vel]); std::thread::sleep(Duration::from_millis(260)); shared.send(&place, [0x80 | ch, note, 0]); });
         }
     }
     /// A few notes heard on this computer: (when in ms, note, how long in ms).
-    pub fn phrase(&mut self, song: &Song, part: usize, notes: &[(u64, u8, u64)]) { self.notes(song, part, notes, 100); }
-    fn notes(&mut self, song: &Song, part: usize, notes: &[(u64, u8, u64)], vel: u8) {
-        let p = &song.parts[part];
-        let ch = channel(part, p, self.shared.felucca());
-        if !self.open(matches!(p.place, Place::Computer) && !(part == DRUMS && song.kit.iter().any(|k| k.is_some()))) { return; }
-        let now = Instant::now();
+    pub fn phrase(&mut self, part: usize, notes: &[(u64, u8, u64)]) { self.notes(part, notes, 100, 60); }      // (its sound is put on the row this same frame)
+    fn notes(&mut self, part: usize, notes: &[(u64, u8, u64)], vel: u8, wait: u64) {
+        if !self.open() { return; }
+        let now = Instant::now() + Duration::from_millis(wait);
         let mut q = self.shared.queue.lock().unwrap();
-        q.push_back((now, Ev::Program(ch, programs_of(song)[part])));
         for (at, note, len) in notes {
-            let (on, off) = (now + Duration::from_millis(*at), now + Duration::from_millis(at + len));
-            if let Some((s, who, n)) = self.shared.sample(song, part, *note) {
-                q.push_back((on, Ev::Play(s, who, n, vel)));
-                if part != DRUMS { q.push_back((off, Ev::Stop(who, n))); }
-            } else {
-                q.push_back((on, Ev::On(ch, *note, vel)));
-                if part != DRUMS { q.push_back((off, Ev::Off(ch, *note))); }
-            }
+            q.push_back((now + Duration::from_millis(*at), Ev::On(part, *note, vel)));
+            if part != DRUMS { q.push_back((now + Duration::from_millis(at + len), Ev::Off(part, *note))); }
         }
         q.make_contiguous().sort_by_key(|e| e.0);
+    }
+    /// A recording heard as it is.
+    pub fn hear(&mut self, s: Arc<Sound>) { if self.open() { self.shared.queue.lock().unwrap().push_front((Instant::now(), Ev::Raw(s))); } }
+
+    pub fn sync(&self) -> bool { self.shared.sync.load(Ordering::Relaxed) }
+    pub fn set_sync(&mut self, on: bool) {
+        if !on && self.sync() && self.playing() { self.shared.tick(0xFC); }
+        self.shared.sync.store(on, Ordering::Relaxed);
+        self.looked = None;
+    }
+    /// How many FM-1s the master sync reaches now.
+    pub fn synced(&self) -> usize { self.shared.fm1.lock().unwrap().is_some() as usize + self.shared.links.lock().unwrap().len() }
+
+    /// What's on each row, every frame: a tile changed, added or taken off is heard at once. `full`: the row whose
+    /// effects are being tried on the film strip, heard whatever its slider says.
+    pub fn set_rows(&mut self, rows: &[Row; 4], usual: [u8; 4], full: Option<usize>) {
+        self.rows = rows.clone();
+        self.usual = usual;
+        self.build(full);
+    }
+    fn build(&mut self, full: Option<usize>) {
+        if self.rate == 0 { return; }
+        let rate = self.rate;
+        let rows = self.rows.clone();
+        let (mut lives, mut fx, mut changed) = (vec![], vec![], false);
+        for (p, row) in rows.iter().enumerate() {
+            for t in &row.sounds {
+                let what = match &t.what { Frame::Usual => Frame::Own(self.usual[p]), w => w.clone() };
+                let key = format!("{what:?} {} {:?}", t.octave, t.drum);
+                let gain = if t.on { (t.vol as f32 / 80.0).powi(2) } else { 0.0 };
+                if let Some(i) = self.lives.iter().position(|(q, l)| *q == p && l.id == t.id && l.key == key) { let l = self.lives.remove(i); l.1.set_gain(gain); lives.push(l); continue; }
+                if self.trouble.contains_key(&t.id) { continue; }
+                if matches!(what, Frame::Plug { .. }) { let n = self.told.entry(t.id).or_insert(0); *n += 1; if *n < 4 { continue; } }
+                let src = match &what {
+                    Frame::Own(n) => self.synth(p, *n),
+                    Frame::File(f) => match self.file(f) { Some(File::Ready(s)) => Ok(Source::File(s, vec![])), Some(File::Bad(e)) => Err(e), _ => continue },
+                    #[cfg(target_os = "macos")]
+                    Frame::Plug { id, .. } => crate::au::Unit::open(id, rate as f64).map(|mut u| { if !t.state.is_empty() { u.set_state(&crate::shelf::unpack(&t.state)); } Source::Plug(u, if p == DRUMS { 9 } else { 0 }) }),
+                    _ => continue,
+                };
+                match src {
+                    Ok(s) => { let l = Arc::new(Live::new(t.id, key, p, t.drum, t.octave, s)); l.set_gain(gain); lives.push((p, l)); changed = true; }
+                    Err(e) => { self.trouble.insert(t.id, e); }
+                }
+            }
+            let slider = if full == Some(p) { 1.0 } else { self.effect(p) as f32 / 100.0 };
+            for t in &row.effects {
+                let Frame::Fx(n) = t.what else { continue };
+                let a = if t.on { t.vol as f32 / 100.0 * slider } else { 0.0 };
+                let f = match self.fx.iter().position(|(q, f)| *q == p && f.id == t.id && f.kind == n) { Some(i) => self.fx.remove(i).1, None => { changed = true; Arc::new(LiveFx::new(t.id, n, rate as f32)) } };
+                f.set(a);
+                fx.push((p, f));
+            }
+        }
+        // what's gone fades first
+        for (p, l) in std::mem::take(&mut self.lives) { l.set_gain(0.0); self.leaving.push((Instant::now(), p, l)); changed = true; }
+        changed |= !self.fx.is_empty();
+        let n = self.leaving.len();
+        let over = |t: &Instant| t.elapsed() > Duration::from_millis(600);
+        if self.leaving.iter().any(|l| over(&l.0)) {
+            let mut set = Set::clone(&self.shared.set.lock().unwrap());
+            for (t, p, l) in &self.leaving { if over(t) { set.sounds[*p].retain(|x| !Arc::ptr_eq(x, l)); } }
+            *self.shared.set.lock().unwrap() = Arc::new(set);
+            // (let go only when the sound's thread has let go of them)
+            self.leaving.retain(|(t, _, l)| t.elapsed() < Duration::from_millis(900) || Arc::strong_count(l) > 1);
+        }
+        let _ = n;
+        let order = |a: &[(usize, Arc<LiveFx>)]| a.iter().map(|(p, f)| (*p, f.id)).collect::<Vec<_>>();
+        let now: Vec<(usize, u64)> = self.shared.set.lock().unwrap().effects.iter().enumerate().flat_map(|(p, v)| v.iter().map(move |f| (p, f.id))).collect();
+        changed |= order(&fx) != now;
+        self.lives = lives; self.fx = fx;
+        if changed {
+            let mut set = Set::default();
+            for (p, l) in &self.lives { set.sounds[*p].push(l.clone()); }
+            for (t, p, l) in &self.leaving { if !over(t) { set.sounds[*p].push(l.clone()); } }
+            for (p, f) in &self.fx { set.effects[*p].push(f.clone()); }
+            *self.shared.set.lock().unwrap() = Arc::new(set);
+        }
+        #[cfg(target_os = "macos")]
+        { let lives = &self.lives; self.windows.retain(|id, _| lives.iter().any(|(_, l)| l.id == *id)); }
+        self.trouble.retain(|id, _| rows.iter().any(|r| r.sounds.iter().any(|t| t.id == *id)));
+    }
+    fn synth(&self, part: usize, program: u8) -> Result<Source, String> {
+        let font = self.font.as_ref().ok_or("It needs the Rich sounds (GeneralUser GS): Sound menu > Rich > Download")?;
+        let mut settings = rustysynth::SynthesizerSettings::new(self.rate as i32);
+        settings.maximum_polyphony = 48;
+        settings.enable_reverb_and_chorus = false;      // (the room is ours)
+        let mut s = rustysynth::Synthesizer::new(font, &settings).map_err(|_| "The synth didn't start")?;
+        let ch = if part == DRUMS { 9 } else { 0 };
+        s.process_midi_message(ch, 0xB0, 7, 127);
+        s.process_midi_message(ch, 0xC0, program as i32, 0);
+        Ok(Source::Synth(Box::new(s), ch))
+    }
+    /// Is this tile's sound ready?
+    pub fn live(&self, id: u64) -> bool { self.lives.iter().any(|(_, l)| l.id == id) }
+    /// A plug-in's own window, opened or brought to the front; false: it has none.
+    pub fn window(&mut self, id: u64, title: &str) -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(w) = self.windows.get(&id) { w.front(); return true; }
+            let Some((_, l)) = self.lives.iter().find(|(_, l)| l.id == id) else { return true };
+            let Some(w) = crate::au::view::Window::open(l.raw, title) else { return false };
+            self.windows.insert(id, w);
+            return true;
+        }
+        #[allow(unreachable_code)]
+        { let _ = (id, title); false }
+    }
+    /// The plug-ins whose window was closed since: their settings, to keep.
+    pub fn closed(&mut self) -> Vec<(u64, String)> {
+        #[cfg(target_os = "macos")]
+        {
+            let gone: Vec<u64> = self.windows.iter().filter(|(_, w)| !w.shown()).map(|(id, _)| *id).collect();
+            for id in &gone { self.windows.remove(id); }
+            return gone.into_iter().filter_map(|id| Some((id, self.settings(id)?))).collect();
+        }
+        #[allow(unreachable_code)]
+        vec![]
+    }
+    /// A plug-in's settings as they are now.
+    pub fn settings(&self, id: u64) -> Option<String> {
+        #[cfg(target_os = "macos")]
+        { let l = &self.lives.iter().find(|(_, l)| l.id == id)?.1; if l.raw == 0 { return None; } return crate::au::state(l.raw).map(|b| crate::shelf::pack(&b)); }
+        #[allow(unreachable_code)]
+        { let _ = id; None }
     }
 
     /// Reads the sound files a song uses that aren't read yet, each on a thread of its own.
@@ -558,19 +694,15 @@ impl Band {
     pub fn room(&self, i: usize) -> i64 { self.shared.room[i].load(Ordering::Relaxed) }
     pub fn set_room(&self, i: usize, v: i64) { self.shared.room[i].store(v.clamp(0, 100), Ordering::Relaxed); }
 
-    /// The synth and the audio output, the first time the band plays (the SoundFont read: ~1 s).
-    /// `synth`: with the General MIDI synth, not only for samples.
-    fn open(&mut self, synth: bool) -> bool {
-        if self._stream.is_some() && (self.font || !synth) { return true; }
-        let font = crate::rich::font();
-        if font.is_none() && synth { self.error = Some("The band's own sounds need the Rich sounds (GeneralUser GS): Sound menu > Rich > Download. Or connect your own.".into()); return false; }
-        self._stream = None;
-        self.font = font.is_some();
+    /// The sounds and the sound output, the first time the band plays (the SoundFont read: ~1 s).
+    fn open(&mut self) -> bool {
+        if self._stream.is_some() { return true; }
+        self.font = crate::rich::font();
         let Some(device) = crate::mellotron::output() else { self.error = Some("No sound output found".into()); return false };
         let Ok(config) = device.default_output_config() else { self.error = Some("The sound output can't be opened".into()); return false };
         let rate = config.sample_rate().0;
         let channels = config.channels() as usize;
-        let Some(mut mixer) = Mixer::new(font.as_ref(), rate) else { self.error = Some("The synth didn't start".into()); return false };
+        let mut mixer = Mixer::new(rate);
         let shared = self.shared.clone();
         let (mut l, mut r) = (vec![0f32; 4096], vec![0f32; 4096]);
         let mut render = move |out: &mut [f32]| {
@@ -595,7 +727,7 @@ impl Band {
                     mixer.render(&mut l[done..upto], &mut r[done..upto], &shared);
                     done = upto;
                 }
-                match next { Some((_, e)) => mixer.event(e), None => break }
+                match next { Some((_, e)) => mixer.event(e, &shared), None => break }
             }
             for (i, f) in out.chunks_mut(channels).enumerate() {
                 let (a, b) = (crate::mix::soft(l[i]), crate::mix::soft(r[i]));
@@ -608,31 +740,22 @@ impl Band {
             _ => { self.error = Some("This sound output isn't supported".into()); return false }
         };
         match stream {
-            Ok(s) => { self.shared.queue.lock().unwrap().clear(); let _ = s.play(); self._stream = Some(s); self.shared.synth.store(true, Ordering::Relaxed); true }
+            Ok(s) => { self.shared.queue.lock().unwrap().clear(); let _ = s.play(); self._stream = Some(s); self.shared.synth.store(true, Ordering::Relaxed); self.rate = rate; self.build(None); true }
             Err(e) => { self.error = Some(format!("Sound output: {e}")); false }
         }
     }
 
-    /// What the song needs of this computer: nothing, its samples, or its synth too.
-    fn wants(&self) -> (bool, bool) {
-        let s = self.shared.song.lock().unwrap();
-        let on = |i: usize, p: &Part| p.on || i == DRUMS && s.click;
-        // (with a drum sound of your own, the drums can play without the synth)
-        (s.parts.iter().enumerate().any(|(i, p)| on(i, p) && p.place.inside()), s.parts.iter().enumerate().any(|(i, p)| on(i, p) && p.place == Place::Computer && !(i == DRUMS && s.kit.iter().any(|k| k.is_some()))))
-    }
+    /// Does anything in the song play on this computer?
+    fn wants(&self) -> bool { let s = self.shared.song.lock().unwrap(); s.parts.iter().enumerate().any(|(i, p)| (p.on || i == DRUMS && s.click) && p.place.inside()) }
 
     /// Every frame while it plays: a part moved to the computer opens its sound.
-    pub fn keep(&mut self) {
-        let (any, synth) = self.wants();
-        if self.playing() && any && (self._stream.is_none() || synth && !self.font) && self.error.is_none() { self.open(synth); }
-    }
+    pub fn keep(&mut self) { if self.playing() && self.wants() && self._stream.is_none() && self.error.is_none() { self.open(); } }
 
     pub fn start(&mut self, count_in: bool) {
         if self.playing() { return; }
         self.finish();          // (the last one's thread, still letting go)
         self.error = None;
-        let (any, synth) = self.wants();
-        if any && !self.open(synth) { return; }
+        if self.wants() && !self.open() { return; }
         self.shared.ending.store(false, Ordering::Relaxed);
         self.shared.playing.store(true, Ordering::Relaxed);
         self.shared.running.store(true, Ordering::Relaxed);
@@ -829,7 +952,8 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
     let start = Instant::now() + Duration::from_millis(120);
     let mut out_q: Vec<(Instant, Place, [u8; 3])> = Vec::new();     // the FM-1's and other gear's, sent when due
     let mut held: Vec<Held> = Vec::new();
-    let mut programs = None;
+    let mut ticks: VecDeque<(Instant, u8)> = VecDeque::new();       // master sync: the clock, 24 to a beat
+    let mut synced = false;
     let mut hand = Hand::default();
     let mut over: Option<u64> = None;       // the ending's last chord is sounding: the 16th it's over
     let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
@@ -842,6 +966,7 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
         // the FM-1's and other gear's notes, when due
         out_q.sort_by_key(|e| e.0);
         while out_q.first().is_some_and(|e| e.0 <= now) { let (_, to, m) = out_q.remove(0); shared.send(&to, m); }
+        while ticks.front().is_some_and(|t| t.0 <= now) { let (_, b) = ticks.pop_front().unwrap(); shared.tick(b); }
         if t_k > now + ahead { std::thread::sleep(Duration::from_millis(1)); continue; }
         if k % 4 == 0 { song = shared.song.lock().unwrap().clone(); }   // tempo and choices take effect on the beat
         let felucca = shared.felucca();
@@ -852,10 +977,18 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
         let swing_off = if st.swing && s % 4 == 2 { sixteenth.mul_f64(0.66) } else { Duration::ZERO };
         let at = t_k + swing_off;
         let out_at = if song.fm1_delay >= 0 { at + Duration::from_millis(song.fm1_delay as u64) } else { at.checked_sub(Duration::from_millis((-song.fm1_delay) as u64)).unwrap_or(at) };
+        // (from the song's first beat, or the next bar's when it's switched on while playing)
+        let sync = shared.sync.load(Ordering::Relaxed);
+        if !sync { synced = false; }
+        if sync && k >= lead && (synced || s == 0) {
+            let beat = (if song.fm1_delay >= 0 { t_k + Duration::from_millis(song.fm1_delay as u64) } else { t_k }).max(now);
+            if !synced { synced = true; ticks.push_back((beat, 0xFA)); }
+            for i in 0..6 { ticks.push_back((beat + sixteenth.mul_f64(i as f64 / 6.0), 0xF8)); }
+        }
         let synth = shared.synth.load(Ordering::Relaxed);
         let mut q = shared.queue.lock().unwrap();
         let end = |q: &mut VecDeque<(Instant, Ev)>, out_q: &mut Vec<(Instant, Place, [u8; 3])>, h: &Held| {
-            if let Place::Sample(_) = h.to { if synth { q.push_back((at, Ev::Stop(h.ch as usize, h.note))); } } else if h.to == Place::Computer { if synth { q.push_back((at, Ev::Off(h.ch, h.note))); } } else { out_q.push((out_at, h.to.clone(), [0x80 | h.ch, h.note, 0])); }
+            if h.to == Place::Computer { if synth { q.push_back((at, Ev::Off(h.part, h.note))); } } else { out_q.push((out_at, h.to.clone(), [0x80 | h.ch, h.note, 0])); }
         };
         // notes ending now
         held.retain(|h| if h.end <= k { end(&mut q, &mut out_q, h); false } else { true });
@@ -872,12 +1005,6 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
             if let Some((idx, ..)) = chord_at(&song.steps, kk) { shared.at.store(idx, Ordering::Relaxed); }
             if ending && s == 0 { over = Some(k + 16); last_hits(&song, &mut hand, seed) } else { play(&song, kk, seed, &mut hand, ending) }
         };
-        // the computer's sounds
-        let want = programs_of(&song);
-        if synth && programs != Some(want) {
-            programs = Some(want);
-            for i in 0..4 { q.push_back((at, Ev::Program(CHANNEL[i], want[i]))); }
-        }
         // a chord or a melody note: what's still sounding of its part stops first
         for part in [CHORDS, MELODY] {
             if hits.iter().any(|h| h.part == part) { held.retain(|h| if h.part == part { end(&mut q, &mut out_q, h); false } else { true }); }
@@ -889,12 +1016,7 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
             let ch = channel(part, p, felucca);
             if p.place.inside() {
                 if !synth { continue; }
-                if let Some((snd, who, n)) = shared.sample(&song, part, note) {
-                    q.push_back((at + late, Ev::Play(snd, who, n, v)));
-                    if part != DRUMS { held.push(Held { end: k + len.max(1), part, to: Place::Sample(String::new()), ch: who as u8, note: n }); }
-                    continue;
-                }
-                q.push_back((at + late, Ev::On(ch, note, if part == CHORDS { (v as u32 * 84 / 92) as u8 } else { v })));
+                q.push_back((at + late, Ev::On(part, note, if part == CHORDS { (v as u32 * 84 / 92) as u8 } else { v })));
                 if part == DRUMS { continue; }                  // (the synth's drums ring by themselves)
             } else {
                 // the same note still held there (two parts on one channel, or a drum again): ended first
@@ -913,11 +1035,12 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
     let now = Instant::now();
     for (_, to, m) in out_q.drain(..) { if m[0] & 0xF0 == 0x80 { shared.send(&to, m); } }
     for h in held.drain(..) {
-        if let Place::Sample(_) = h.to { shared.queue.lock().unwrap().push_back((now, Ev::Stop(h.ch as usize, h.note))); } else if h.to == Place::Computer { shared.queue.lock().unwrap().push_back((now, Ev::Off(h.ch, h.note))); } else { shared.send(&h.to, [0x80 | h.ch, h.note, 0]); }
+        if h.to == Place::Computer { shared.queue.lock().unwrap().push_back((now, Ev::Off(h.part, h.note))); } else { shared.send(&h.to, [0x80 | h.ch, h.note, 0]); }
     }
     shared.at.store(usize::MAX, Ordering::Relaxed);
     shared.step.store(usize::MAX, Ordering::Relaxed);
     *shared.clock.lock().unwrap() = None;
+    if synced { shared.tick(0xFC); }
     shared.running.store(false, Ordering::Relaxed);
 }
 
@@ -974,21 +1097,64 @@ mod tests {
         }
     }
     #[test]
-    fn a_file_through_the_mixer() {
-        // a part's file is heard at the mixer's end, louder with its slider, and longer with more room
-        let s = Arc::new(Sound::new((0..9600).map(|i| (i as f32 * 0.03).sin()).collect(), 48_000.0).unwrap());
-        let b = Band::new();
-        let run = |vol: i64, room: i64| {
-            b.set_volume(MELODY, vol); b.set_room(MELODY, room);
-            let mut m = Mixer::new(None, 48_000).unwrap();
-            m.event(Ev::Play(s.clone(), MELODY, 60, 100));
-            let (mut l, mut r) = (vec![0f32; 24_000], vec![0f32; 24_000]);
-            for (a, b2) in l.chunks_mut(512).zip(r.chunks_mut(512)) { m.render(a, b2, &b.shared); }
-            let top = |v: &[f32]| v.iter().fold(0f32, |m, x| m.max(x.abs()));
-            (top(&l[..9600]), top(&l[20_000..]))
-        };
-        let (a, b2, c) = (run(127, 0), run(50, 0), run(127, 100));
-        assert!(a.0 > 0.2 && b2.0 < a.0 * 0.4 && a.1 < 1e-4 && c.1 > 0.01, "{a:?} {b2:?} {c:?}");
+    fn rows_are_heard_at_once() {
+        // a file on a row: heard at the mixer's end, louder with its slider, longer with more room; its tile switched
+        // on or off in the middle of the note
+        let s = Arc::new(Sound::new((0..96_000).map(|i| (i as f32 * 0.03).sin()).collect(), 48_000.0).unwrap());
+        let mut b = Band::new();
+        b.rate = 48_000;
+        b.shared.files.lock().unwrap().insert("/s.wav".into(), File::Ready(s));
+        let mut rows: [Row; 4] = Default::default();
+        rows[MELODY] = Row { sounds: vec![Tile::new(Frame::File("/s.wav".into()), None)], effects: vec![] };
+        b.set_rows(&rows, usual(0), None);
+        let mut m = Mixer::new(48_000);
+        let shared = b.shared.clone();
+        let mut top = |m: &mut Mixer, n: usize| { let (mut l, mut r) = (vec![0f32; n], vec![0f32; n]); for (a, c) in l.chunks_mut(512).zip(r.chunks_mut(512)) { m.render(a, c, &shared); } l[n / 2..].iter().fold(0f32, |t, x| t.max(x.abs())) };
+        b.set_volume(MELODY, 127); b.set_room(MELODY, 0);
+        m.event(Ev::On(MELODY, 60, 100), &b.shared);
+        let loud = top(&mut m, 9600);
+        rows[MELODY].sounds[0].on = false; b.set_rows(&rows, usual(0), None);
+        let off = top(&mut m, 9600);
+        rows[MELODY].sounds[0].on = true; b.set_rows(&rows, usual(0), None);
+        let on = top(&mut m, 9600);
+        b.set_volume(MELODY, 50); let soft = top(&mut m, 9600);
+        assert!(loud > 0.2 && off < 0.001 && on > loud * 0.8 && soft < loud * 0.4, "{loud} {off} {on} {soft}");
+        // an effect added while it sounds changes it; taken off the row, the sound fades and goes
+        b.set_volume(MELODY, 127); b.set_effect(MELODY, 100);
+        rows[MELODY].effects.push(Tile::new(Frame::Fx(0), None)); b.set_rows(&rows, usual(0), None);
+        assert_eq!(b.shared.set.lock().unwrap().effects[MELODY].len(), 1);
+        rows[MELODY] = Row::default(); b.set_rows(&rows, usual(0), None); top(&mut m, 9600);
+        std::thread::sleep(Duration::from_millis(950)); b.set_rows(&rows, usual(0), None);
+        assert!(b.shared.set.lock().unwrap().sounds[MELODY].is_empty() && b.leaving.is_empty());
+    }
+    #[test]
+    fn master_sync_keeps_time() {
+        // another FM-1 (pretend): start on the song's first beat, 24 ticks a beat, and stop
+        #[cfg(unix)]
+        {
+            use midir::os::unix::VirtualInput;
+            let name = format!("FM-1 pretend {}", std::process::id());
+            let got: Arc<Mutex<Vec<(Instant, u8)>>> = Default::default();
+            let g = got.clone();
+            let mut input = midir::MidiInput::new("t").unwrap(); input.ignore(midir::Ignore::None);
+            let Ok(_c) = input.create_virtual(&name, move |_, m, _| g.lock().unwrap().push((Instant::now(), m[0])), ()) else { return };
+            std::thread::sleep(Duration::from_millis(300));
+            let mut b = Band::new();
+            b.set_sync(true);
+            b.look(None, &default_parts());
+            b.shared.links.lock().unwrap().retain(|n, _| n.contains("pretend"));       // (never a real one)
+            assert_eq!(b.synced(), 1, "{:?}", b.outputs);
+            let mut song = b.song(); song.bpm = 120; for p in &mut song.parts { p.place = Place::Gear("none".into()); }
+            b.set_song(song);
+            b.start(false); std::thread::sleep(Duration::from_millis(2120 + 500)); b.stop(); b.finish(); std::thread::sleep(Duration::from_millis(100));
+            let v = got.lock().unwrap().clone();
+            let v: Vec<_> = v.into_iter().filter(|m| m.1 >= 0xF8).collect();
+            assert_eq!((v[0].1, v.last().unwrap().1), (0xFA, 0xFC));
+            let t: Vec<Instant> = v.iter().filter(|m| m.1 == 0xF8).map(|m| m.0).collect();
+            assert!(t.len() > 100);
+            let beat = (t[96] - t[0]).as_secs_f64() / 4.0;
+            assert!((beat - 0.5).abs() < 0.004, "{beat}");
+        }
     }
     #[test]
     fn sixty_four_steps() {
@@ -1050,7 +1216,7 @@ mod tests {
         assert_eq!(channel(CHORDS, &p[CHORDS], true), 15);      // the track picked on the FM-1, as before
         assert_eq!(channel(CHORDS, &p[CHORDS], false), 0);
         p[DRUMS].place = Place::Fm1; assert_eq!(channel(DRUMS, &p[DRUMS], true), 9);
-        p[BASS] = Part { on: true, place: Place::Gear("x".into()), channel: 16, octave: 0, program: None }; assert_eq!(channel(BASS, &p[BASS], true), 15);
+        p[BASS] = Part { on: true, place: Place::Gear("x".into()), channel: 16 }; assert_eq!(channel(BASS, &p[BASS], true), 15);
         p[BASS].place = Place::Computer; assert_eq!(channel(BASS, &p[BASS], true), 1);
     }
     /// The real sequencer playing a pretend synth (a MIDI port made here): every part on its channel, a part moved
@@ -1070,7 +1236,7 @@ mod tests {
         let c = |root| Step { chord: Chord { root, tones: vec![0, 4, 7] }, beats: 2 };
         song.steps = vec![c(0), c(7)];
         song.bpm = 200;
-        for p in &mut song.parts { *p = Part { on: true, place: Place::Gear(name.clone()), channel: 0, octave: 0, program: None }; }
+        for p in &mut song.parts { *p = Part { on: true, place: Place::Gear(name.clone()), channel: 0 }; }
         song.parts[CHORDS].channel = 5;
         let mut l = Line::new(true); l.put(crate::line::Note::new(0, 3, 0)); l.put(crate::line::Note::new(8, 8, 4));
         song.bass_line = Some(l);
