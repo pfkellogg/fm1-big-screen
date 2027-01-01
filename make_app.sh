@@ -12,6 +12,7 @@ cargo build --release $FEAT --target x86_64-apple-darwin
 
 VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 NAME="FM-1 Big Screen"; ID="com.pfkellogg.fm1-mirror"
+[ "$BANDTEST" = 1 ] && NAME="FM-1 Band Test" && ID="com.pfkellogg.fm1-mirror.bandtest"   # a test build, beside the normal app
 [ "$DEBUGGER" = 1 ] && NAME="FM-1 Debugger" && ID="com.pfkellogg.fm1-mirror.debugger"   # beside the normal app
 APP="dist/$NAME.app"
 rm -rf "$APP"

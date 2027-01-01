@@ -227,6 +227,11 @@ pub fn midi_file(steps: &[Step], bpm: u32, inversion: usize, octave: i8, bass: b
     f
 }
 
+/// A note of a drawn line under the mouse: whose line, the note, whether it was there before, the step pressed, and
+/// whether the mouse has left that step.
+#[derive(Clone, Copy)]
+struct Drawing { which: usize, note: crate::line::Note, was: bool, pressed: u8, moved: bool }
+
 /// The panel's state.
 pub struct Chords {
     pub home: Key,
@@ -260,9 +265,19 @@ pub struct Chords {
     /// Band (band.rs): drums and base on the computer, the chords on the FM-1, in a style
     pub band: crate::band::Band,
     pub(crate) band_style: usize,
-    band_drums: bool,
-    band_bass: bool,
-    band_chords: crate::band::ChordsOn,
+    band_parts: [crate::band::Part; 4],
+    /// your own bass line, whether it plays in place of the style's, and your melody (line.rs)
+    bass_line: crate::line::Line,
+    bass_mine: bool,
+    melody_line: crate::line::Line,
+    melody_sound: u8,
+    /// the bar shown of each, and the note being drawn
+    line_bar: [u8; 2],
+    drawing: Option<Drawing>,
+    /// the FM-1's own port, not listed as other gear
+    pub fm1_port: Option<String>,
+    band_kept: Option<String>,
+    band_looked: Option<Instant>,
     band_count_in: bool,
     band_delay: i64,
     groove: [[u8; 16]; 6],
@@ -280,7 +295,9 @@ impl Default for Chords {
         let k = Key { root: 0, mode: 0 };
         Chords { home: k, view: k, inversion: 0, octave: 0, bass: false, add_on_click: false, steps: vec![], bpm: 90, looping: true,
                  playing: None, sounding: vec![], held: None, release_at: None, held_since: None, current: None, heard: vec![], last_down: vec![], suggestions: vec![], note: String::new(), demo: Default::default(), rects: Default::default(),
-                 band: crate::band::Band::new(), band_style: 0, band_drums: true, band_bass: true, band_chords: crate::band::ChordsOn::Fm1, band_count_in: true, band_delay: 25, groove: crate::band::default_groove(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), quiz_out: Vec::new(), melody: Default::default() }
+                 band: crate::band::Band::new(), band_style: 0, band_parts: crate::band::default_parts(), bass_line: crate::line::Line::new(true), bass_mine: false, melody_line: crate::line::Line::new(false), melody_sound: 4,
+                 line_bar: [0; 2], drawing: None, fm1_port: None, band_kept: None, band_looked: None,
+                 band_count_in: true, band_delay: 25, groove: crate::band::default_groove(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), quiz_out: Vec::new(), melody: Default::default() }
     }
 }
 
@@ -609,7 +626,8 @@ impl Chords {
 
     /// The band: a style, Play with the band, what plays where, levels, and My groove's grid.
     fn band_ui(&mut self, ui: &mut egui::Ui, out: &mut Vec<Vec<u8>>) {
-        use crate::band::{ChordsOn, GROOVE_ROWS, STYLES};
+        use crate::band::{BASS, GROOVE_ROWS, MELODY, STYLES};
+        self.read_band();
         ui.separator();
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Band").strong());
@@ -621,32 +639,25 @@ impl Chords {
                 let r = ui.button("■ Stop the band"); self.mark("bandplay", r.rect);
                 if r.clicked() { self.band.stop(); }
             } else {
-                let r = ui.add_enabled(!self.steps.is_empty() || self.band_style >= 8, egui::Button::new("▶ Play with the band"))
-                    .on_hover_text("Drums and base on this computer, the chords on the FM-1: play along on the FM-1's keys");
+                let r = ui.add_enabled(!self.steps.is_empty() || self.band_style >= 8 || (self.bass_mine && self.band_parts[BASS].on && !self.bass_line.notes.is_empty()) || (self.band_parts[MELODY].on && !self.melody_line.notes.is_empty()), egui::Button::new("▶ Play with the band"))
+                    .on_hover_text("Each part plays where you pick below: play along on the FM-1's keys");
                 self.mark("bandplay", r.rect);
                 if r.clicked() { self.playing = None; self.off_all(out); self.band.start(self.band_count_in); }
             }
         });
-        ui.horizontal_wrapped(|ui| {
-            let r = ui.checkbox(&mut self.band_drums, "Drums"); self.mark("banddrums", r.rect);
-            let r = ui.checkbox(&mut self.band_bass, "Bass"); self.mark("bandbass", r.rect);
-            ui.label("Chords on");
-            for (v, n) in [(ChordsOn::Fm1, "FM-1"), (ChordsOn::Piano, "Piano"), (ChordsOn::Off, "Off")] {
-                let r = ui.selectable_value(&mut self.band_chords, v, n); self.mark(format!("bandchords{n}"), r.rect);
-            }
+        self.plays_on(ui);
+        ui.horizontal(|ui| {
             ui.checkbox(&mut self.band_count_in, "Count in").on_hover_text("One bar of sticks before the band starts");
-        });
-        ui.horizontal(|ui| {
-            for (i, n) in ["Drums", "Bass", "Piano"].iter().enumerate() {
-                let mut v = self.band.volume(i);
-                ui.label(egui::RichText::new(*n).size(13.0));
-                if ui.add(crate::proslider::ProSlider::new(&mut v, 0..=127).show_value(false)).changed() { self.band.set_volume(i, v); }
-            }
-        });
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("FM-1 timing").size(13.0)).on_hover_text("If the FM-1's chords sound early or late against the drums, move this");
+            ui.label(egui::RichText::new("Timing").size(13.0)).on_hover_text("If the FM-1 or your other gear sounds early or late against this computer, move this");
             ui.add(crate::proslider::ProSlider::new(&mut self.band_delay, -150..=150).suffix(" ms"));
         });
+        ui.horizontal(|ui| {
+            ui.label("Bass line");
+            let r = ui.selectable_value(&mut self.bass_mine, false, "The style's"); self.mark("bassstyle", r.rect);
+            let r = ui.selectable_value(&mut self.bass_mine, true, "My own"); self.mark("bassmine", r.rect);
+        });
+        if self.bass_mine { self.line_ui(ui, 0); }
+        if self.band_parts[crate::band::MELODY].on { self.line_ui(ui, 1); }
         if self.band_style == 8 {
             ui.label(egui::RichText::new("My groove: click a step to add a hit, again for an accent, again to clear").size(13.0).color(Color32::from_gray(170)));
             let at16 = None::<usize>;
@@ -701,8 +712,188 @@ impl Chords {
         // what the band plays, every frame (it reads it on the beat)
         self.band.set_song(crate::band::Song {
             steps: self.steps.clone(), bpm: self.bpm, inversion: self.inversion, octave: self.octave, style: self.band_style,
-            drums: self.band_drums, bass: self.band_bass, chords: self.band_chords, groove: self.groove, fm1_delay: self.band_delay, euclid: self.euclid,
+            parts: self.band_parts.clone(), bass_line: self.bass_mine.then(|| self.bass_line.clone()), melody: self.melody_line.clone(), melody_sound: self.melody_sound, key: self.home,
+            groove: self.groove, fm1_delay: self.band_delay, euclid: self.euclid,
         });
+        self.band.look(self.fm1_port.as_deref(), &self.band_parts);
+        self.band.keep();
+        if self.drawing.is_none() { self.keep_band(false); }
+    }
+
+    /// Each part of the band: on or off, where it plays, its channel, and how loud it is on this computer.
+    fn plays_on(&mut self, ui: &mut egui::Ui) {
+        use crate::band::{Place, PARTS};
+        let outputs = self.band.outputs.clone();
+        egui::Grid::new("plays-on").num_columns(4).spacing([8.0, 6.0]).show(ui, |ui| {
+            for t in ["Part", "Plays on", "Channel", "Loudness"] { ui.label(egui::RichText::new(t).strong().size(14.0)); }
+            ui.end_row();
+            for (i, name) in PARTS.iter().enumerate() {
+                let p = &mut self.band_parts[i];
+                let r = ui.checkbox(&mut p.on, *name);
+                self.rects.entry(format!("part{name}")).or_insert(r.rect);
+                let gone = matches!(&p.place, Place::Gear(n) if !outputs.contains(n));
+                let text = match &p.place { Place::Computer => "This computer".to_string(), Place::Fm1 => "FM-1".into(), Place::Gear(n) if gone => format!("{n}: unplugged"), Place::Gear(n) => n.clone() };
+                let mut shown = egui::RichText::new(text); if gone { shown = shown.color(Color32::from_rgb(255, 196, 40)); }
+                let r = egui::ComboBox::from_id_salt(("plays-on", i)).width(150.0).truncate().selected_text(shown).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut p.place, Place::Computer, "This computer");
+                    ui.selectable_value(&mut p.place, Place::Fm1, "FM-1");
+                    if !outputs.is_empty() { ui.separator(); }
+                    for o in &outputs { ui.selectable_value(&mut p.place, Place::Gear(o.clone()), o); }
+                });
+                self.rects.entry(format!("on{name}")).or_insert(r.response.rect);
+                if p.place == Place::Computer { ui.label("");
+                    let mut v = self.band.volume(i);
+                    if ui.add(crate::proslider::ProSlider::new(&mut v, 0..=127).show_value(false)).changed() { self.band.set_volume(i, v); }
+                } else {
+                    let usual = if p.place == Place::Fm1 { if i == 0 { "Usual (10)".to_string() } else { "Usual".into() } } else { format!("Usual ({})", crate::band::channel(i, &crate::band::Part { channel: 0, ..p.clone() }, false) + 1) };
+                    let r = egui::ComboBox::from_id_salt(("channel", i)).width(84.0).selected_text(if p.channel == 0 { usual.clone() } else { p.channel.to_string() }).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut p.channel, 0, usual.clone());
+                        for c in 1..=16u8 { ui.selectable_value(&mut p.channel, c, c.to_string()); }
+                    });
+                    r.response.on_hover_text("The MIDI channel the other instrument listens to. On the FM-1, \"Usual\" is the track picked on it");
+                    ui.label("");
+                }
+                ui.end_row();
+            }
+        });
+    }
+
+    /// Your own line on its grid: 0 the bass, 1 the melody. Click for a note, drag right to hold it, click it to take
+    /// it off.
+    fn line_ui(&mut self, ui: &mut egui::Ui, which: usize) {
+        use crate::line::{pitch, row_name, Note};
+        let (title, part, rows) = [("My bass line", crate::band::BASS, 8u8), ("My melody", crate::band::MELODY, 15)][which];
+        let key = self.home;
+        let chord = self.band.at().and_then(|i| self.steps.get(i)).or(self.steps.first()).map_or_else(|| key.stacked(0, 3), |s| s.chord.clone());
+        ui.label(egui::RichText::new(format!("{title}: click for a note, drag right to hold it, click it again to take it off")).size(13.0).color(Color32::from_gray(190)));
+        let (bar, line) = (&mut self.line_bar[which], if which == 0 { &mut self.bass_line } else { &mut self.melody_line });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Bars");
+            for n in 1..=4u8 { if ui.selectable_label(line.bars == n, n.to_string()).clicked() { line.bars = n; } }
+            if line.bars > 1 {
+                ui.separator(); ui.label("Show bar");
+                for n in 0..line.bars { ui.selectable_value(bar, n, (n + 1).to_string()); }
+            }
+        });
+        *bar = (*bar).min(line.bars - 1);
+        ui.horizontal_wrapped(|ui| {
+            ui.checkbox(&mut line.follow, "Follow the chords").on_hover_text("On: the line moves with each chord. Off: it plays the notes as you drew them");
+            ui.label("Octave");
+            if ui.small_button("−").clicked() { line.octave = (line.octave - 1).max(-2); }
+            ui.label(format!("{:+}", line.octave));
+            if ui.small_button("+").clicked() { line.octave = (line.octave + 1).min(2); }
+            if ui.add_enabled(!line.notes.is_empty(), egui::Button::new("Clear")).clicked() { line.notes.clear(); }
+        });
+        if which == 1 && self.band_parts[part].place == crate::band::Place::Computer {
+            let sounds = crate::band::MELODY_SOUNDS;
+            ui.horizontal(|ui| {
+                ui.label("Sound");
+                egui::ComboBox::from_id_salt("melody-sound").selected_text(sounds.iter().find(|s| s.1 == self.melody_sound).map_or("Electric piano", |s| s.0)).show_ui(ui, |ui| {
+                    for (n, p) in sounds { ui.selectable_value(&mut self.melody_sound, p, n); }
+                });
+            });
+        }
+        let line = if which == 0 { &mut self.bass_line } else { &mut self.melody_line };
+        let (names, h) = (44.0, if which == 0 { 22.0 } else { 18.0 });
+        let w = ((ui.available_width() - names - 2.0) / 16.0).clamp(18.0, 28.0);
+        let (r, resp) = ui.allocate_exact_size(egui::vec2(names + w * 16.0, h * rows as f32), Sense::click_and_drag());
+        self.rects.entry(format!("line{which}")).or_insert(r);
+        let first = self.line_bar[which] * 16;
+        let cell = |step: u8, row: u8| Rect::from_min_size(egui::pos2(r.min.x + names + step as f32 * w, r.max.y - (row + 1) as f32 * h), egui::vec2(w, h));
+        let find = |p: egui::Pos2| ((((p.x - r.min.x - names) / w).floor().clamp(0.0, 15.0)) as u8, ((r.max.y - p.y) / h).floor().clamp(0.0, rows as f32 - 1.0) as u8);
+        let mut hear = None;
+        // (the button itself, not egui's drag: that starts only after a few pixels)
+        let (pressed, down, pos) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_down(), i.pointer.interact_pos()));
+        if let Some(p) = pos {
+            if pressed && resp.contains_pointer() && p.x >= r.min.x + names {
+                let (s, row) = find(p);
+                let old = line.on_step(first + s).filter(|n| n.row == row);
+                let n = old.unwrap_or(Note { at: first + s, len: 1, row });
+                if old.is_none() { line.put(n); hear = Some(row); }
+                self.drawing = Some(Drawing { which, note: n, was: old.is_some(), pressed: first + s, moved: false });
+            } else if let Some(d) = self.drawing.as_mut().filter(|d| d.which == which && down) {
+                let to = first + find(p).0;
+                d.moved |= to != d.pressed;
+                if d.moved {
+                    // as far as the next note, never over it
+                    let at = d.note.at;
+                    let next = line.notes.iter().filter(|o| o.at > at).map(|o| o.at).min().unwrap_or(64);
+                    line.put(Note { len: (to.max(at) - at + 1).min(next - at), ..d.note });
+                }
+            }
+        }
+        if let Some(d) = self.drawing.filter(|d| d.which == which && !down) {
+            if d.was && !d.moved { line.take(d.note.at); }          // clicked, not stretched
+            self.drawing = None;
+        }
+        // the picture
+        let p = ui.painter();
+        let now = self.band.step().map(|k| (k % line.steps() as usize) as u8);
+        for row in 0..rows {
+            let root = row % 7 == 0;
+            p.text(egui::pos2(r.min.x + names - 6.0, cell(0, row).center().y), egui::Align2::RIGHT_CENTER, row_name(row, line, &key), FontId::proportional(14.0), if root { Color32::WHITE } else { Color32::from_gray(190) });
+            for s in 0..16 {
+                let lit = now == Some(first + s);
+                p.rect_filled(cell(s, row).shrink(1.0), 2.0, Color32::from_gray(if lit { 105 } else if s % 4 == 0 { 66 } else { 44 } + if root { 10 } else { 0 }));
+            }
+        }
+        let colour = if which == 0 { Color32::from_rgb(214, 132, 52) } else { Color32::from_rgb(90, 170, 250) };
+        for n in line.notes.iter().filter(|n| n.at < first + 16 && n.at + n.len > first) {
+            let (a, b) = (n.at.max(first) - first, (n.at + n.len).min(first + 16) - 1 - first);
+            let sounding = now.is_some_and(|s| n.at <= s && s < n.at + n.len);
+            p.rect_filled(cell(a, n.row).union(cell(b, n.row)).shrink(1.5), 4.0, if sounding { Color32::from_rgb(255, 220, 90) } else { colour });
+        }
+        if let Some(row) = hear {
+            let note = pitch(row, line, &key, &chord, crate::band::LOW[part]);
+            self.band.preview(part, note);
+        }
+    }
+
+    /// The band's choices and lines, kept in the settings folder (band.json): read the first time, written a second
+    /// after a change, and when the app closes.
+    fn band_json(&self) -> serde_json::Value {
+        use crate::band::Place;
+        serde_json::json!({
+            "style": self.band_style, "count_in": self.band_count_in, "delay": self.band_delay, "groove": self.groove, "euclid": self.euclid,
+            "bass_mine": self.bass_mine, "bass": self.bass_line.json(), "melody": self.melody_line.json(), "melody_sound": self.melody_sound,
+            "parts": self.band_parts.iter().map(|p| serde_json::json!({ "on": p.on, "channel": p.channel,
+                "place": match &p.place { Place::Computer => "computer", Place::Fm1 => "fm1", Place::Gear(_) => "gear" }, "gear": if let Place::Gear(n) = &p.place { n.as_str() } else { "" } })).collect::<Vec<_>>(),
+        })
+    }
+    fn take_band(&mut self, v: &serde_json::Value) {
+        use crate::band::{Place, STYLES};
+        if let Some(s) = v["style"].as_u64() { self.band_style = (s as usize).min(STYLES.len() - 1); }
+        if let Some(b) = v["count_in"].as_bool() { self.band_count_in = b; }
+        if let Some(d) = v["delay"].as_i64() { self.band_delay = d.clamp(-150, 150); }
+        for r in 0..6 {
+            for s in 0..16 { if let Some(x) = v["groove"][r][s].as_u64() { self.groove[r][s] = x.min(127) as u8; } }
+            if let (Some(h), Some(t)) = (v["euclid"][r][0].as_u64(), v["euclid"][r][1].as_u64()) { self.euclid[r] = (h.min(16) as u8, t.min(15) as u8); }
+        }
+        if let Some(b) = v["bass_mine"].as_bool() { self.bass_mine = b; }
+        self.bass_line = crate::line::Line::read(&v["bass"], self.bass_line.clone());
+        self.melody_line = crate::line::Line::read(&v["melody"], self.melody_line.clone());
+        if let Some(s) = v["melody_sound"].as_u64() { self.melody_sound = s.min(127) as u8; }
+        for (i, p) in self.band_parts.iter_mut().enumerate() {
+            let q = &v["parts"][i];
+            if let Some(b) = q["on"].as_bool() { p.on = b; }
+            if let Some(c) = q["channel"].as_u64() { p.channel = c.min(16) as u8; }
+            match (q["place"].as_str(), q["gear"].as_str()) { (Some("computer"), _) => p.place = Place::Computer, (Some("fm1"), _) => p.place = Place::Fm1, (Some("gear"), Some(n)) if !n.is_empty() => p.place = Place::Gear(n.into()), _ => {} }
+        }
+    }
+    fn band_path() -> Option<std::path::PathBuf> { Some(dirs::config_dir()?.join(crate::SETTINGS_DIR).join("band.json")) }
+    fn read_band(&mut self) {
+        if self.band_kept.is_some() || cfg!(test) { return; }
+        if let Some(v) = Self::band_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()) { self.take_band(&v); }
+        self.band_kept = Some(self.band_json().to_string());
+    }
+    pub fn keep_band(&mut self, now: bool) {
+        if cfg!(test) || self.band_kept.is_none() || (!now && self.band_looked.is_some_and(|t| t.elapsed() < Duration::from_secs(1))) { return; }
+        self.band_looked = Some(Instant::now());
+        let s = self.band_json().to_string();
+        if self.band_kept.as_ref() == Some(&s) { return; }
+        let Some(p) = Self::band_path() else { return };
+        let _ = p.parent().map(std::fs::create_dir_all);
+        if std::fs::write(p, &s).is_ok() { self.band_kept = Some(s); }
     }
 
     fn guide(&self, ui: &mut egui::Ui, down: &[u8]) {
@@ -737,6 +928,46 @@ impl Chords {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_line_is_drawn_with_the_mouse() {
+        use crate::line::Note;
+        let ctx = egui::Context::default();
+        let mut c = Chords::default();
+        c.bass_mine = true;
+        c.band_parts[crate::band::MELODY].on = true;
+        let frame = |c: &mut Chords, events: Vec<egui::Event>| {
+            let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(470.0, 3000.0))), events, ..Default::default() };
+            let _ = ctx.run(input, |ctx| { egui::CentralPanel::default().show(ctx, |ui| { c.rects.clear(); let mut out = vec![]; c.band_ui(ui, &mut out); }); });
+        };
+        for p in &mut c.band_parts { p.place = crate::band::Place::Fm1; }      // (no FM-1: nothing sounds)
+        for _ in 0..3 { frame(&mut c, vec![]); }
+        let r = c.rect("line0").unwrap();
+        let w = (r.width() - 44.0) / 16.0;
+        let at = |step: f32, row: f32| egui::pos2(r.min.x + 44.0 + (step + 0.5) * w, r.max.y - (row + 0.5) * 22.0);
+        let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let go = |c: &mut Chords, from: egui::Pos2, to: egui::Pos2| {
+            frame(c, vec![egui::Event::PointerMoved(from)]);
+            frame(c, vec![button(from, true)]);
+            if from != to { frame(c, vec![egui::Event::PointerMoved(to)]); }
+            frame(c, vec![button(to, false)]);
+            frame(c, vec![]);
+        };
+        go(&mut c, at(4.0, 2.0), at(4.0, 2.0));
+        assert_eq!(c.bass_line.notes, [Note { at: 4, len: 1, row: 2 }]);
+        go(&mut c, at(0.0, 0.0), at(9.0, 0.0));                                // held, up to the next note
+        assert_eq!(c.bass_line.notes, [Note { at: 0, len: 4, row: 0 }, Note { at: 4, len: 1, row: 2 }]);
+        go(&mut c, at(4.0, 2.0), at(7.0, 5.0));                                // an old note made longer
+        assert_eq!(c.bass_line.notes[1], Note { at: 4, len: 4, row: 2 });
+        go(&mut c, at(6.0, 2.0), at(6.0, 2.0));                                // clicked: off
+        assert_eq!(c.bass_line.notes, [Note { at: 0, len: 4, row: 0 }]);
+        assert!(c.melody_line.notes.is_empty());
+        // kept, and read again the same
+        let v: serde_json::Value = serde_json::from_str(&c.band_json().to_string()).unwrap();
+        c.band_parts[1] = crate::band::Part { on: false, place: crate::band::Place::Gear("Volca".into()), channel: 7 };
+        let v2 = c.band_json(); let mut d = Chords::default(); d.take_band(&v2);
+        assert_eq!(d.band_json(), v2); assert_ne!(v, v2);
+        d.take_band(&serde_json::json!({ "parts": 3, "style": 99, "groove": [[9999]], "bass": { "notes": [[200, 200, 200], "x"] } }));
+    }
     #[test]
     fn c_major_triads() {
         let k = Key { root: 0, mode: 0 };

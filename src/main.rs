@@ -15,6 +15,7 @@ mod chord;
 mod chords;
 mod chords_demo;
 mod band;
+mod line;
 mod analyze;
 mod train;
 mod melody;
@@ -2997,6 +2998,7 @@ impl App {
         }
         let felucca = self.shared.lock().unwrap().firmware.as_deref().is_some_and(|f| f.starts_with("FELUCCA"));
         self.chords.band.set_fm1(self.link.as_ref().map(|l| (l.out.clone(), felucca)));
+        self.chords.fm1_port = self.link.as_ref().map(|l| l.name.clone());
         let down = self.played.lock().unwrap().keys_down();
         let docs = std::path::PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_else(|| ".".into())).join("Documents");
         let mut open = true;
@@ -6147,6 +6149,8 @@ impl eframe::App for App {
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
         self.store();
+        self.chords.band.finish();      // (its notes let go on other gear too)
+        self.chords.keep_band(true);
         self.slots_stop();
         // closing: every key and the sustain pedal let go on the FM-1 first, so nothing is left sounding (the user's ask
         // 2026-12-26, after a note stuck when the app closed under a held key). Spaced out, as a burst over Wi-Fi can be
