@@ -376,7 +376,7 @@ mod tests {
         let d = std::env::temp_dir().join(format!("film-test-{}", std::process::id()));
         std::fs::create_dir_all(d.join("more")).unwrap();
         for f in ["b.WAV", "a.mp3", "note.txt", ".hidden.wav", "more/c.flac"] { std::fs::write(d.join(f), b"x").unwrap(); }
-        let names: Vec<String> = look_in(&d).iter().map(|p| p[d.to_string_lossy().len() + 1..].to_string()).collect();
+        let names: Vec<String> = look_in(&d).iter().map(|p| p[d.to_string_lossy().len() + 1..].replace('\\', "/")).collect();
         assert_eq!(names, ["a.mp3", "b.WAV", "more/c.flac"]);
         std::fs::remove_dir_all(&d).unwrap();
         assert!(look_in(&d).is_empty());

@@ -1172,7 +1172,7 @@ mod tests {
             let name = format!("FM-1 pretend {}", std::process::id());
             let got: Arc<Mutex<Vec<(Instant, u8)>>> = Default::default();
             let g = got.clone();
-            let mut input = midir::MidiInput::new("t").unwrap(); input.ignore(midir::Ignore::None);
+            let Ok(mut input) = midir::MidiInput::new("t") else { eprintln!("no MIDI on this computer"); return }; input.ignore(midir::Ignore::None);
             let Ok(_c) = input.create_virtual(&name, move |_, m, _| g.lock().unwrap().push((Instant::now(), m[0])), ()) else { return };
             std::thread::sleep(Duration::from_millis(300));
             let mut b = Band::new();
