@@ -279,6 +279,9 @@ pub struct Chords {
     band_kept: Option<String>,
     band_looked: Option<Instant>,
     band_count_in: bool,
+    band_people: bool,
+    band_fills: u8,
+    band_smooth: bool,
     band_delay: i64,
     groove: [[u8; 16]; 6],
     euclid: [(u8, u8); 6],
@@ -297,7 +300,7 @@ impl Default for Chords {
                  playing: None, sounding: vec![], held: None, release_at: None, held_since: None, current: None, heard: vec![], last_down: vec![], suggestions: vec![], note: String::new(), demo: Default::default(), rects: Default::default(),
                  band: crate::band::Band::new(), band_style: 0, band_parts: crate::band::default_parts(), bass_line: crate::line::Line::new(true), bass_mine: false, melody_line: crate::line::Line::new(false), melody_sound: 4,
                  line_bar: [0; 2], drawing: None, fm1_port: None, band_kept: None, band_looked: None,
-                 band_count_in: true, band_delay: 25, groove: crate::band::default_groove(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), quiz_out: Vec::new(), melody: Default::default() }
+                 band_count_in: true, band_people: true, band_fills: 4, band_smooth: true, band_delay: 25, groove: crate::band::default_groove(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), quiz_out: Vec::new(), melody: Default::default() }
     }
 }
 
@@ -530,6 +533,12 @@ impl Chords {
         let mut remove = None;
         ui.horizontal_wrapped(|ui| {
             if self.steps.is_empty() { ui.label(egui::RichText::new("Tick \"Clicking a chord adds it\", then click chords.").color(Color32::from_gray(170))); }
+            if self.steps.is_empty() {
+                // the four chords of a thousand songs, in this key (its steps 1, 5, 6 and 4)
+                let four: Vec<Chord> = [0, 4, 5, 3].iter().map(|&d| self.view.stacked(d, 3)).collect();
+                let r = ui.button(format!("Start with {}", four.iter().map(|c| c.name()).collect::<Vec<_>>().join("  "))); self.mark("four", r.rect);
+                if r.clicked() { self.home = self.view; self.steps = four.into_iter().map(|chord| Step { chord, beats: 4 }).collect(); }
+            }
             let now_i = self.playing.map(|(i, _)| i).or(self.band.at());
             for (i, s) in self.steps.iter_mut().enumerate() {
                 let text = format!("{} · {}", s.chord.name(), s.beats);
@@ -636,8 +645,8 @@ impl Chords {
             });
             self.mark("bandstyle", r.response.rect);
             if self.band.playing() {
-                let r = ui.button("■ Stop the band"); self.mark("bandplay", r.rect);
-                if r.clicked() { self.band.stop(); }
+                let r = ui.button(if self.band.ending() { "■ Ending… stop now" } else { "■ Stop the band" }); self.mark("bandplay", r.rect);
+                if r.clicked() { self.band.end(); }
             } else {
                 let r = ui.add_enabled(!self.steps.is_empty() || self.band_style >= 8 || (self.bass_mine && self.band_parts[BASS].on && !self.bass_line.notes.is_empty()) || (self.band_parts[MELODY].on && !self.melody_line.notes.is_empty()), egui::Button::new("▶ Play with the band"))
                     .on_hover_text("Each part plays where you pick below: play along on the FM-1's keys");
@@ -646,6 +655,16 @@ impl Chords {
             }
         });
         self.plays_on(ui);
+        ui.horizontal_wrapped(|ui| {
+            let r = ui.checkbox(&mut self.band_people, "Like real players").on_hover_text("No two bars quite the same, small differences in timing and loudness, and a real ending when you press Stop");
+            self.mark("people", r.rect);
+            let r = ui.checkbox(&mut self.band_smooth, "Smooth chords").on_hover_text("Each chord moves to the nearest notes, as a pianist's hand does");
+            self.mark("smoothchords", r.rect);
+        });
+        ui.horizontal(|ui| {
+            ui.label("Drum fill every");
+            for (n, t) in [(4u8, "4 bars"), (8, "8 bars"), (0, "Never")] { let r = ui.selectable_value(&mut self.band_fills, n, t); self.mark(format!("fills{n}"), r.rect); }
+        });
         ui.horizontal(|ui| {
             ui.checkbox(&mut self.band_count_in, "Count in").on_hover_text("One bar of sticks before the band starts");
             ui.label(egui::RichText::new("Timing").size(13.0)).on_hover_text("If the FM-1 or your other gear sounds early or late against this computer, move this");
@@ -713,6 +732,7 @@ impl Chords {
         self.band.set_song(crate::band::Song {
             steps: self.steps.clone(), bpm: self.bpm, inversion: self.inversion, octave: self.octave, style: self.band_style,
             parts: self.band_parts.clone(), bass_line: self.bass_mine.then(|| self.bass_line.clone()), melody: self.melody_line.clone(), melody_sound: self.melody_sound, key: self.home,
+            people: self.band_people, fills: self.band_fills, smooth: self.band_smooth,
             groove: self.groove, fm1_delay: self.band_delay, euclid: self.euclid,
         });
         self.band.look(self.fm1_port.as_deref(), &self.band_parts);
@@ -724,24 +744,24 @@ impl Chords {
     fn plays_on(&mut self, ui: &mut egui::Ui) {
         use crate::band::{Place, PARTS};
         let outputs = self.band.outputs.clone();
-        egui::Grid::new("plays-on").num_columns(4).spacing([8.0, 6.0]).show(ui, |ui| {
-            for t in ["Part", "Plays on", "Channel", "Loudness"] { ui.label(egui::RichText::new(t).strong().size(14.0)); }
+        egui::Grid::new("plays-on").num_columns(3).spacing([8.0, 6.0]).show(ui, |ui| {
+            for t in ["Part", "Plays on", "Loudness or channel"] { ui.label(egui::RichText::new(t).strong().size(16.0)); }
             ui.end_row();
             for (i, name) in PARTS.iter().enumerate() {
                 let p = &mut self.band_parts[i];
                 let r = ui.checkbox(&mut p.on, *name);
                 self.rects.entry(format!("part{name}")).or_insert(r.rect);
                 let gone = matches!(&p.place, Place::Gear(n) if !outputs.contains(n));
-                let text = match &p.place { Place::Computer => "This computer".to_string(), Place::Fm1 => "FM-1".into(), Place::Gear(n) if gone => format!("{n}: unplugged"), Place::Gear(n) => n.clone() };
+                let text = match &p.place { Place::Computer => "Computer".to_string(), Place::Fm1 => "FM-1".into(), Place::Gear(n) if gone => format!("{n}: unplugged"), Place::Gear(n) => n.clone() };
                 let mut shown = egui::RichText::new(text); if gone { shown = shown.color(Color32::from_rgb(255, 196, 40)); }
-                let r = egui::ComboBox::from_id_salt(("plays-on", i)).width(150.0).truncate().selected_text(shown).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut p.place, Place::Computer, "This computer");
+                let r = egui::ComboBox::from_id_salt(("plays-on", i)).width(190.0).truncate().selected_text(shown).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut p.place, Place::Computer, "Computer");
                     ui.selectable_value(&mut p.place, Place::Fm1, "FM-1");
                     if !outputs.is_empty() { ui.separator(); }
                     for o in &outputs { ui.selectable_value(&mut p.place, Place::Gear(o.clone()), o); }
                 });
                 self.rects.entry(format!("on{name}")).or_insert(r.response.rect);
-                if p.place == Place::Computer { ui.label("");
+                if p.place == Place::Computer {
                     let mut v = self.band.volume(i);
                     if ui.add(crate::proslider::ProSlider::new(&mut v, 0..=127).show_value(false)).changed() { self.band.set_volume(i, v); }
                 } else {
@@ -751,7 +771,6 @@ impl Chords {
                         for c in 1..=16u8 { ui.selectable_value(&mut p.channel, c, c.to_string()); }
                     });
                     r.response.on_hover_text("The MIDI channel the other instrument listens to. On the FM-1, \"Usual\" is the track picked on it");
-                    ui.label("");
                 }
                 ui.end_row();
             }
@@ -765,7 +784,7 @@ impl Chords {
         let (title, part, rows) = [("My bass line", crate::band::BASS, 8u8), ("My melody", crate::band::MELODY, 15)][which];
         let key = self.home;
         let chord = self.band.at().and_then(|i| self.steps.get(i)).or(self.steps.first()).map_or_else(|| key.stacked(0, 3), |s| s.chord.clone());
-        ui.label(egui::RichText::new(format!("{title}: click for a note, drag right to hold it, click it again to take it off")).size(13.0).color(Color32::from_gray(190)));
+        ui.label(egui::RichText::new(format!("{title}: click for a note, drag right to hold it, click it again to take it off")).size(15.0).color(Color32::from_gray(190)));
         let (bar, line) = (&mut self.line_bar[which], if which == 0 { &mut self.bass_line } else { &mut self.melody_line });
         ui.horizontal_wrapped(|ui| {
             ui.label("Bars");
@@ -795,7 +814,7 @@ impl Chords {
         }
         let line = if which == 0 { &mut self.bass_line } else { &mut self.melody_line };
         let (names, h) = (44.0, if which == 0 { 22.0 } else { 18.0 });
-        let w = ((ui.available_width() - names - 2.0) / 16.0).clamp(18.0, 28.0);
+        let w = ((ui.available_width().min(ui.clip_rect().width() - 16.0) - names - 2.0) / 16.0).clamp(18.0, 28.0);
         let (r, resp) = ui.allocate_exact_size(egui::vec2(names + w * 16.0, h * rows as f32), Sense::click_and_drag());
         self.rects.entry(format!("line{which}")).or_insert(r);
         let first = self.line_bar[which] * 16;
@@ -854,7 +873,7 @@ impl Chords {
     fn band_json(&self) -> serde_json::Value {
         use crate::band::Place;
         serde_json::json!({
-            "style": self.band_style, "count_in": self.band_count_in, "delay": self.band_delay, "groove": self.groove, "euclid": self.euclid,
+            "style": self.band_style, "people": self.band_people, "fills": self.band_fills, "smooth": self.band_smooth, "count_in": self.band_count_in, "delay": self.band_delay, "groove": self.groove, "euclid": self.euclid,
             "bass_mine": self.bass_mine, "bass": self.bass_line.json(), "melody": self.melody_line.json(), "melody_sound": self.melody_sound,
             "parts": self.band_parts.iter().map(|p| serde_json::json!({ "on": p.on, "channel": p.channel,
                 "place": match &p.place { Place::Computer => "computer", Place::Fm1 => "fm1", Place::Gear(_) => "gear" }, "gear": if let Place::Gear(n) = &p.place { n.as_str() } else { "" } })).collect::<Vec<_>>(),
@@ -864,6 +883,9 @@ impl Chords {
         use crate::band::{Place, STYLES};
         if let Some(s) = v["style"].as_u64() { self.band_style = (s as usize).min(STYLES.len() - 1); }
         if let Some(b) = v["count_in"].as_bool() { self.band_count_in = b; }
+        if let Some(b) = v["people"].as_bool() { self.band_people = b; }
+        if let Some(b) = v["smooth"].as_bool() { self.band_smooth = b; }
+        if let Some(n) = v["fills"].as_u64() { self.band_fills = if matches!(n, 0 | 4 | 8) { n as u8 } else { 4 }; }
         if let Some(d) = v["delay"].as_i64() { self.band_delay = d.clamp(-150, 150); }
         for r in 0..6 {
             for s in 0..16 { if let Some(x) = v["groove"][r][s].as_u64() { self.groove[r][s] = x.min(127) as u8; } }

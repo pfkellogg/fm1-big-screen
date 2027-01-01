@@ -149,6 +149,12 @@ pub struct Song {
     pub melody: Line,
     pub melody_sound: u8,
     pub key: Key,
+    /// plays like people: no two bars quite the same, small differences in timing and loudness, an ending
+    pub people: bool,
+    /// a drum fill in the last bar of every 4 or 8 (0: none)
+    pub fills: u8,
+    /// each chord goes to the nearest notes of the next
+    pub smooth: bool,
     pub groove: [[u8; 16]; 6],
     /// milliseconds the FM-1's and other gear's notes go out later (+) or earlier (-) than the computer's
     pub fm1_delay: i64,
@@ -203,6 +209,8 @@ struct Shared {
     volumes: [AtomicI64; 4],
     /// the 16th sounding now, from the song's start (for the grids), usize::MAX when stopped
     step: AtomicUsize,
+    /// Stop was pressed: the band plays to the end of the bar, one last chord, and stops by itself
+    ending: AtomicBool,
     /// the sequencer's thread hasn't finished letting go of its notes
     running: AtomicBool,
     /// the computer's synth is open (else nothing is queued for it)
@@ -273,11 +281,11 @@ pub fn bass_note(c: &Chord, next: &Chord, tone: char) -> u8 {
 
 impl Band {
     pub fn new() -> Band {
-        let song = Song { steps: vec![], bpm: 90, inversion: 0, octave: 0, style: 0, parts: default_parts(), bass_line: None, melody: Line::new(false), melody_sound: 4, key: Key { root: 0, mode: 0 }, groove: default_groove(), fm1_delay: 0, euclid: default_euclid() };
+        let song = Song { steps: vec![], bpm: 90, inversion: 0, octave: 0, style: 0, parts: default_parts(), bass_line: None, melody: Line::new(false), melody_sound: 4, key: Key { root: 0, mode: 0 }, people: true, fills: 4, smooth: true, groove: default_groove(), fm1_delay: 0, euclid: default_euclid() };
         let shared = Arc::new(Shared {
             song: Mutex::new(song), queue: Mutex::new(VecDeque::new()), fm1: Mutex::new(None), playing: AtomicBool::new(false),
             at: AtomicUsize::new(usize::MAX), volumes: [AtomicI64::new(100), AtomicI64::new(100), AtomicI64::new(90), AtomicI64::new(100)],
-            step: AtomicUsize::new(usize::MAX), running: AtomicBool::new(false), synth: AtomicBool::new(false), gear: Mutex::new(HashMap::new()),
+            step: AtomicUsize::new(usize::MAX), ending: AtomicBool::new(false), running: AtomicBool::new(false), synth: AtomicBool::new(false), gear: Mutex::new(HashMap::new()),
         });
         Band { shared, _stream: None, error: None, outputs: vec![], scanner: None, looked: None }
     }
@@ -412,12 +420,18 @@ impl Band {
         self.finish();          // (the last one's thread, still letting go)
         self.error = None;
         if self.wants_synth() && !self.open() { return; }
+        self.shared.ending.store(false, Ordering::Relaxed);
         self.shared.playing.store(true, Ordering::Relaxed);
         self.shared.running.store(true, Ordering::Relaxed);
         let shared = self.shared.clone();
         std::thread::spawn(move || sequencer(shared, count_in));
     }
 
+    /// A real ending, when it plays like people: a second call stops at once.
+    pub fn end(&self) {
+        if !self.shared.song.lock().unwrap().people || self.shared.ending.swap(true, Ordering::Relaxed) { self.stop(); }
+    }
+    pub fn ending(&self) -> bool { self.playing() && self.shared.ending.load(Ordering::Relaxed) }
     pub fn stop(&self) { self.shared.playing.store(false, Ordering::Relaxed); }
 }
 
@@ -427,6 +441,154 @@ pub fn default_groove() -> [[u8; 16]; 6] {
 }
 
 fn vel(c: char) -> u8 { match c { 'X' => 118, 'x' => 96, 'o' => 52, _ => 0 } }
+
+/// What starts on a 16th: the part, the note, how loud, how long (16ths), and how late (microseconds).
+#[derive(Clone, PartialEq, Debug)]
+struct Hit { part: usize, note: u8, vel: u8, len: u64, late: u64 }
+
+/// Chance, the same for the same place in the same song: 0 up to (not with) 1.
+fn chance(seed: u64, k: u64, what: u64) -> f64 {
+    let mut z = seed.wrapping_add(k.wrapping_mul(0x9E3779B97F4A7C15)).wrapping_add(what.wrapping_mul(0xD1B54A32D192ED03));
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D049BB133111EB);
+    ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
+}
+
+const CRASH: u8 = 49;
+const TOM_HI: u8 = 48;
+const TOM_MID: u8 = 45;
+const TOM_LO: u8 = 41;
+const TIMBALE_HI: u8 = 65;
+const TIMBALE_LO: u8 = 66;
+/// Drum fills over the last two beats: s a soft snare, S a loud one, h m l the toms high to low, t T the timbales.
+const FILLS_BIG: [&str; 6] = ["S.SSh.ml", "SSSShhll", "..SSmmll", "S..S..Sl", "shSmshSl", "....SSSS"];
+const FILLS_LIGHT: [&str; 4] = ["......ss", "....s.ss", "..s..s.S", "....h.ml"];
+const FILLS_LATIN: [&str; 4] = ["t.tt.tT.", "....ttTT", "t..t..TT", "..tt.tTt"];
+
+/// The drums on 16th `kk` of the song: the style's pattern, a little different from bar to bar (your own groove stays
+/// as you drew it), and the fills.
+fn drummer(song: &Song, st: &Style, kk: u64, seed: u64, ending: bool) -> Vec<(u8, u8)> {
+    let (s, bar) = ((kk % 16) as usize, kk / 16);
+    let mut out = drum_hits(song, st, s);
+    let big = matches!(song.style, 0..=2 | 8 | 9);
+    let latin = matches!(song.style, 5 | 6);
+    let every = song.fills as u64;
+    let fill = ending || (every > 0 && bar % every == every - 1);
+    if song.people && song.style < 8 && !(fill && s >= 8) {
+        let c = |what| chance(seed, kk, what);
+        if s % 4 != 0 { out.retain(|&(n, v)| v >= 110 || !matches!(n, HAT | SHAKER | SNARE) || c(n as u64) > 0.05); }      // one left out
+        if big && s % 2 == 1 && !out.iter().any(|h| h.0 == SNARE) && c(1) < 0.10 { out.push((SNARE, 34)); }                // a ghost note
+        if big && matches!(s, 7 | 10) && bar % 2 == 1 && !out.iter().any(|h| h.0 == KICK) && c(2) < 0.35 { out.push((KICK, 84)); }
+        if big && s == 14 && bar % 2 == 1 && c(3) < 0.3 { for h in &mut out { if h.0 == HAT { h.0 = OPEN; } } }
+    }
+    if fill && s >= 8 {
+        let set: &[&str] = if latin { &FILLS_LATIN } else if big { &FILLS_BIG } else { &FILLS_LIGHT };
+        let f = set[(chance(seed, bar, 4) * set.len() as f64) as usize].as_bytes()[s - 8];
+        out.retain(|h| !matches!(h.0, SNARE | CLAP | HAT | OPEN | STICK));
+        let (note, v) = match f { b's' => (SNARE, 62), b'S' => (SNARE, 108), b'h' => (TOM_HI, 100), b'm' => (TOM_MID, 102), b'l' => (TOM_LO, 108), b't' => (TIMBALE_HI, 92), b'T' => (TIMBALE_LO, 104), _ => (0, 0) };
+        if v > 0 { out.push((note, v - if big || latin { 0 } else { v / 6 } + s as u8 - 8)); }        // (growing towards the next bar)
+    }
+    if s == 0 && bar > 0 && every > 0 && bar % every == 0 { out.push((CRASH, if big { 100 } else { 58 })); }
+    out
+}
+
+/// The voicing of `chord` nearest to the last one: each finger moves as little as it can. `middle`: where the hand
+/// stays, so it never wanders off.
+fn nearest(last: &[u8], chord: &Chord, middle: f64) -> Vec<u8> {
+    let away = |n: u8, of: &[u8]| of.iter().map(|&m| (n as i32 - m as i32).abs()).min().unwrap_or(0) as f64;
+    let mut best: Option<(f64, Vec<u8>)> = None;
+    for inversion in 0..chord.tones.len().max(1) {
+        for octave in -2i8..=2 {
+            let mut v = chord.voicing(inversion, octave, false);
+            if v.is_empty() { continue; }
+            v.sort();
+            let mid = v.iter().map(|&n| n as f64).sum::<f64>() / v.len() as f64;
+            let cost = v.iter().map(|&n| away(n, last)).sum::<f64>() + last.iter().map(|&n| away(n, &v)).sum::<f64>() + (mid - middle).powi(2) * 0.06;
+            if best.as_ref().is_none_or(|b| cost < b.0 - 1e-9) { best = Some((cost, v)); }
+        }
+    }
+    best.map(|b| b.1).unwrap_or_default()
+}
+
+/// The hand of the chord player: the step it's on, and its notes.
+#[derive(Default)]
+struct Hand { on: Option<usize>, notes: Vec<u8> }
+impl Hand {
+    fn to(&mut self, song: &Song, idx: usize, chord: &Chord) -> &[u8] {
+        let plain = chord.voicing(song.inversion, song.octave, false);
+        if !song.smooth { self.notes = plain; self.on = None; return &self.notes; }
+        if self.on != Some(idx) {
+            // (the first chord as you set it: its inversion and octave; the hand stays about there)
+            let first = song.steps.first().map(|s| s.chord.voicing(song.inversion, song.octave, false)).unwrap_or_default();
+            let middle = first.iter().map(|&n| n as f64).sum::<f64>() / first.len().max(1) as f64;
+            self.notes = if self.notes.is_empty() { plain } else { nearest(&self.notes, chord, middle) };
+            self.on = Some(idx);
+        }
+        &self.notes
+    }
+}
+
+/// Everything that starts on 16th `kk` of the song.
+fn play(song: &Song, kk: u64, seed: u64, hand: &mut Hand, ending: bool) -> Vec<Hit> {
+    let st = style(song.style);
+    let s = (kk % 16) as u8;
+    let mut hits: Vec<Hit> = vec![];
+    let hit = |part, note, vel, len| Hit { part, note, vel, len, late: 0 };
+    let here = chord_at(&song.steps, kk);
+    // (with no progression, a line of your own plays over the home key's first chord)
+    let home = song.key.stacked(0, 3);
+    for (note, v) in drummer(song, st, kk, seed, ending) { hits.push(hit(DRUMS, note, v, 1)); }
+    let chord = here.map_or(&home, |h| h.1);
+    if let Some(l) = &song.bass_line {
+        if let Some(n) = l.starts(kk) { hits.push(hit(BASS, pitch(n.row, l, &song.key, chord, LOW[BASS]), if n.at % 16 == 0 { 104 } else { 92 }, n.len as u64)); }
+    } else if let Some((_, chord, next, _)) = here {
+        for &(bs, len, tone) in st.bass {
+            if bs != s { continue; }
+            // now and then the octave above, off the beat
+            let up = song.people && tone == 'R' && bs % 4 != 0 && chance(seed, kk, 5) < 0.18;
+            hits.push(hit(BASS, bass_note(chord, next, if up { '8' } else { tone }), if bs == 0 { 104 } else { 90 }, len as u64));
+        }
+    }
+    if let Some(n) = song.melody.starts(kk) { hits.push(hit(MELODY, pitch(n.row, &song.melody, &song.key, chord, LOW[MELODY]), if n.at % 4 == 0 { 100 } else { 88 }, n.len as u64)); }
+    if let Some((idx, chord, _, change)) = here {
+        let c = st.comp.iter().find(|c| c.0 == s).map(|c| c.1).or(if change && st.held { Some(8) } else { None });
+        let rest = song.people && !change && s != 0 && st.comp.len() > 2 && chance(seed, kk, 6) < 0.12;       // a hit left out
+        if let (Some(len), false) = (c, rest) {
+            // a chord's notes never outlast the chord
+            let mut k = kk % (sixteenths(&song.steps) as u64).max(1);
+            let mut left = 0u64;
+            for st2 in &song.steps { let l = st2.beats as u64 * 4; if k < l { left = l - k; break; } k -= l; }
+            for &n in hand.to(song, idx, chord) { hits.push(hit(CHORDS, n, 92, (len as u64).min(left.max(1)))); }
+        }
+    }
+    if song.people { hands(&mut hits, kk, seed); }
+    hits
+}
+
+/// Real hands: a little louder or softer, a few milliseconds late (never early, so a note's end stays before the next
+/// one's start), a chord's notes one just after the other.
+fn hands(hits: &mut [Hit], kk: u64, seed: u64) {
+    let mut finger = 0u64;
+    let chord = chance(seed, kk, 7);
+    for (i, h) in hits.iter_mut().enumerate() {
+        let (a, b) = (chance(seed, kk, 20 + i as u64), chance(seed, kk, 60 + i as u64));
+        let wide = match h.part { CHORDS => { finger += 1; h.late = (chord * 5000.0) as u64 + (finger - 1) * 3500; 8.0 } DRUMS if h.note == KICK => { h.late = (b * 4000.0) as u64; 8.0 } DRUMS => { h.late = (b * 8000.0) as u64; 14.0 } _ => { h.late = 2000 + (b * 7000.0) as u64; 10.0 } };
+        h.vel = (h.vel as f64 + (a - 0.5) * 2.0 * wide).round().clamp(18.0, 127.0) as u8;
+    }
+}
+
+/// The ending: the home chord (the progression's own, if it has one) held, with the bass's root, the kick and a crash.
+fn last_hits(song: &Song, hand: &mut Hand, seed: u64) -> Vec<Hit> {
+    let hit = |part, note, vel, len| Hit { part, note, vel, len, late: 0 };
+    let soft = !matches!(song.style, 0..=2 | 8 | 9);
+    let mut out = vec![hit(DRUMS, CRASH, if soft { 66 } else { 108 }, 1), hit(DRUMS, KICK, if soft { 76 } else { 110 }, 1)];
+    let home = song.key.stacked(0, 3);
+    let c = song.steps.iter().find(|s| s.chord.root == song.key.root).or(song.steps.first()).map(|s| s.chord.clone());
+    if c.is_some() || song.bass_line.is_some() { let c = c.as_ref().unwrap_or(&home); out.push(hit(BASS, bass_note(c, c, 'R'), 104, 14)); }
+    if let Some(c) = &c { for &n in hand.to(song, usize::MAX, c) { out.push(hit(CHORDS, n, 96, 14)); } }
+    hands(&mut out, 0, seed);
+    out
+}
 
 /// A note sounding: the 16th it ends, its part, where it went and on which channel (its end goes the same way, also
 /// when the part has been moved since).
@@ -438,6 +600,9 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
     let mut out_q: Vec<(Instant, Place, [u8; 3])> = Vec::new();     // the FM-1's and other gear's, sent when due
     let mut held: Vec<Held> = Vec::new();
     let mut programs = None;
+    let mut hand = Hand::default();
+    let mut over: Option<u64> = None;       // the ending's last chord is sounding: the 16th it's over
+    let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64);
     let lead: u64 = if count_in { 16 } else { 0 };
     let mut k: u64 = 0;           // the next 16th to schedule
     let mut song = shared.song.lock().unwrap().clone();
@@ -452,7 +617,7 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
         let felucca = shared.felucca();
         let sixteenth = Duration::from_secs_f64(60.0 / song.bpm.max(20) as f64 / 4.0);
         let st = style(song.style);
-        let s = (k % 16) as u8;
+        let s = (k % 16) as u8;             // (the count-in is a whole bar: the song's 16ths fall the same)
         let swing_off = if st.swing && s % 4 == 2 { sixteenth.mul_f64(0.66) } else { Duration::ZERO };
         let at = t_k + swing_off;
         let out_at = if song.fm1_delay >= 0 { at + Duration::from_millis(song.fm1_delay as u64) } else { at.checked_sub(Duration::from_millis((-song.fm1_delay) as u64)).unwrap_or(at) };
@@ -463,39 +628,18 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
         };
         // notes ending now
         held.retain(|h| if h.end <= k { end(&mut q, &mut out_q, h); false } else { true });
-        // what starts on this 16th: (part, note, loudness, length)
-        let mut hits: Vec<(usize, u8, u8, u64)> = vec![];
-        if k < lead {
-            if k % 4 == 0 { hits.push((DRUMS, STICK, if k == 0 { 110 } else { 80 }, 1)); }
+        let ending = shared.ending.load(Ordering::Relaxed);
+        if over.is_some_and(|o| k >= o) || (ending && k < lead) { shared.playing.store(false, Ordering::Relaxed); }
+        let hits = if k < lead {
+            if k % 4 == 0 { vec![Hit { part: DRUMS, note: STICK, vel: if k == 0 { 110 } else { 80 }, len: 1, late: 0 }] } else { vec![] }
+        } else if over.is_some() {
+            vec![]
         } else {
             let kk = k - lead;
             shared.step.store(kk as usize, Ordering::Relaxed);
-            let here = chord_at(&song.steps, kk);
-            if let Some((idx, ..)) = here { shared.at.store(idx, Ordering::Relaxed); }
-            for (note, v) in drum_hits(&song, st, s as usize) { hits.push((DRUMS, note, v, 1)); }
-            // (with no progression, a line of your own plays over the home key's first chord)
-            let home = song.key.stacked(0, 3);
-            let chord = here.map_or(&home, |h| h.1);
-            if let Some(l) = &song.bass_line {
-                if let Some(n) = l.starts(kk) { hits.push((BASS, pitch(n.row, l, &song.key, chord, LOW[BASS]), if n.at % 16 == 0 { 104 } else { 92 }, n.len as u64)); }
-            } else if let Some((_, chord, next, _)) = here {
-                for &(bs, len, tone) in st.bass { if bs == s { hits.push((BASS, bass_note(chord, next, tone), if bs == 0 { 104 } else { 90 }, len as u64)); } }
-            }
-            if let Some(n) = song.melody.starts(kk) { hits.push((MELODY, pitch(n.row, &song.melody, &song.key, chord, LOW[MELODY]), if n.at % 4 == 0 { 100 } else { 88 }, n.len as u64)); }
-            if let Some((_, chord, _, change)) = here {
-                let hit = st.comp.iter().find(|c| c.0 == s).map(|c| c.1).or(if change && st.held { Some(8) } else { None });
-                if let Some(len) = hit {
-                    // a chord's notes never outlast the chord
-                    let left = {
-                        let mut kk = kk % (sixteenths(&song.steps) as u64).max(1);
-                        let mut rem = 0u64;
-                        for st2 in &song.steps { let l = st2.beats as u64 * 4; if kk < l { rem = l - kk; break; } kk -= l; }
-                        rem
-                    };
-                    for n in chord.voicing(song.inversion, song.octave, false) { hits.push((CHORDS, n, 92, (len as u64).min(left.max(1)))); }
-                }
-            }
-        }
+            if let Some((idx, ..)) = chord_at(&song.steps, kk) { shared.at.store(idx, Ordering::Relaxed); }
+            if ending && s == 0 { over = Some(k + 16); last_hits(&song, &mut hand, seed) } else { play(&song, kk, seed, &mut hand, ending) }
+        };
         // the computer's sounds
         let want = (st.bass_program, song.melody_sound);
         if synth && programs != Some(want) {
@@ -506,20 +650,21 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
         }
         // a chord or a melody note: what's still sounding of its part stops first
         for part in [CHORDS, MELODY] {
-            if hits.iter().any(|h| h.0 == part) { held.retain(|h| if h.part == part { end(&mut q, &mut out_q, h); false } else { true }); }
+            if hits.iter().any(|h| h.part == part) { held.retain(|h| if h.part == part { end(&mut q, &mut out_q, h); false } else { true }); }
         }
-        for (part, note, v, len) in hits {
+        for Hit { part, note, vel: v, len, late } in hits {
+            let late = Duration::from_micros(late);
             let p = &song.parts[part];
             if !p.on { continue; }
             let ch = channel(part, p, felucca);
             if p.place == Place::Computer {
                 if !synth { continue; }
-                q.push_back((at, Ev::On(ch, note, if part == CHORDS { 84 } else { v })));
+                q.push_back((at + late, Ev::On(ch, note, if part == CHORDS { (v as u32 * 84 / 92) as u8 } else { v })));
                 if part == DRUMS { continue; }                  // (the synth's drums ring by themselves)
             } else {
                 // the same note still held there (two parts on one channel, or a drum again): ended first
                 held.retain(|h| if h.to == p.place && h.ch == ch && h.note == note { end(&mut q, &mut out_q, h); false } else { true });
-                out_q.push((out_at, p.place.clone(), [0x90 | ch, note, v]));
+                out_q.push((out_at + late, p.place.clone(), [0x90 | ch, note, v]));
             }
             held.push(Held { end: k + len.max(1), part, to: p.place.clone(), ch, note });
         }
@@ -559,6 +704,55 @@ mod tests {
             let song = Song { style: i, ..Band::new().song() };
             let hits: usize = (0..16).map(|s| drum_hits(&song, style(i), s).len()).sum();
             assert!(hits > 0, "{} is silent", STYLES[i]);
+        }
+    }
+    fn song4(style: usize) -> Song {
+        let c = |root, minor| Step { chord: Chord { root, tones: if minor { vec![0, 3, 7] } else { vec![0, 4, 7] } }, beats: 4 };
+        Song { style, steps: vec![c(0, false), c(7, false), c(9, true), c(5, false)], ..Band::new().song() }
+    }
+    fn bars(song: &Song, n: u64, seed: u64) -> Vec<Vec<Hit>> { let mut h = Hand::default(); (0..n * 16).map(|k| play(song, k, seed, &mut h, false)).collect() }
+    #[test]
+    fn like_people() {
+        for style in 0..STYLES.len() {
+            let song = song4(style);
+            let a = bars(&song, 16, 7);
+            assert_eq!(a, bars(&song, 16, 7));
+            let bar = |b: usize| a[b * 16..b * 16 + 16].iter().flatten().map(|h| (h.part, h.note, h.vel)).collect::<Vec<_>>();
+            assert!((1..16).all(|b| bar(b) != bar(b - 1)), "{}: two bars the same", STYLES[style]);
+            assert!(a.iter().flatten().all(|h| h.vel > 0 && h.late <= 20000), "{}", STYLES[style]);
+            // the crash after every fill, and only there; toms and timbales only in the fills
+            for (k, hits) in a.iter().enumerate() {
+                assert_eq!(hits.iter().any(|h| h.part == DRUMS && h.note == CRASH), k > 0 && k % 64 == 0, "{} {k}", STYLES[style]);
+                if hits.iter().any(|h| h.part == DRUMS && matches!(h.note, TOM_HI | TOM_MID | TOM_LO | TIMBALE_HI | TIMBALE_LO)) { assert!(k % 64 >= 56, "{} {k}", STYLES[style]); }
+            }
+            // switched off: every bar as it's written
+            let off = Song { people: false, fills: 0, smooth: false, ..song.clone() };
+            let b = bars(&off, 8, 7);
+            assert_eq!(b[..64], b[64..]);
+            for (k, hits) in b.iter().enumerate() { assert_eq!(hits.iter().filter(|h| h.part == DRUMS).map(|h| (h.note, h.vel)).collect::<Vec<_>>(), drum_hits(&off, super::style(style), k % 16)); }
+        }
+        // your own groove: the notes you drew, outside the fills
+        let song = song4(8);
+        for (k, hits) in bars(&song, 4, 3).iter().enumerate().take(56) {
+            assert_eq!(hits.iter().filter(|h| h.part == DRUMS).map(|h| h.note).collect::<Vec<_>>(), drum_hits(&song, style(8), k % 16).iter().map(|h| h.0).collect::<Vec<_>>());
+        }
+    }
+    #[test]
+    fn smooth_chords() {
+        let song = song4(0);
+        let mut h = Hand::default();
+        let v: Vec<Vec<u8>> = song.steps.iter().enumerate().map(|(i, s)| h.to(&song, i, &s.chord).to_vec()).collect();
+        assert_eq!(v[0], [48, 52, 55]);
+        for w in v.windows(2) { for (a, b) in w[0].iter().zip(&w[1]) { assert!((*a as i32 - *b as i32).abs() <= 5, "{v:?}"); } }
+        // the right notes, and the hand stays where it is, however long it plays
+        let key = Key { root: 2, mode: 0 };
+        for k in 0..2000usize {
+            let c = key.fifths((k / 7) as i32).stacked((chance(5, k as u64, 1) * 7.0) as usize, 3 + k % 2);
+            let n = h.to(&song, k + 10, &c).to_vec();
+            let mut pcs: Vec<u8> = n.iter().map(|x| x % 12).collect(); pcs.sort(); pcs.dedup();
+            let mut want = c.pcs(); want.sort(); want.dedup();
+            assert_eq!(pcs, want);
+            assert!(n.iter().all(|x| (36..76).contains(x)), "{n:?}");
         }
     }
     #[test]
@@ -603,7 +797,7 @@ mod tests {
         std::thread::sleep(Duration::from_millis(900));
         b.finish();
         std::thread::sleep(Duration::from_millis(100));
-        let got = got.lock().unwrap().clone();
+        let log = got; let got = log.lock().unwrap().clone();
         let mut on = std::collections::HashMap::new();
         for (_, m) in &got { let e = on.entry((m[0] & 15, m[1])).or_insert(0); if m[0] & 0xF0 == 0x90 { *e += 1; assert!(*e == 1, "struck twice {m:?}"); } else { *e = 0; } }
         assert!(on.values().all(|&v| v == 0), "left on: {on:?}");
@@ -614,6 +808,21 @@ mod tests {
         assert_eq!(first(2).1[1], 36);                           // my bass: the root of C, then the fifth of G
         assert_eq!(got.iter().filter(|(_, m)| m[0] == 0x91).nth(1).unwrap().1[1], 38);
         assert_eq!(first(3).1[1], 72);
+        drop(on);
+        // Stop, like people: it plays to the end of the bar, one last chord, and is done by itself
+        let before = got.len();
+        b.start(false);
+        std::thread::sleep(Duration::from_millis(400));
+        b.end();
+        assert!(b.ending() && b.playing());
+        std::thread::sleep(Duration::from_millis(3000));
+        assert!(!b.playing(), "it never ended");
+        let all = log.lock().unwrap().clone();
+        let tail = &all[before..];
+        let mut on = std::collections::HashMap::new();
+        for (_, m) in tail { *on.entry((m[0] & 15, m[1])).or_insert(0) = (m[0] & 0xF0 == 0x90) as i32; }
+        assert!(on.values().all(|&v| v == 0), "left on after the ending: {on:?}");
+        assert!(tail.iter().any(|(_, m)| m[0] == 0x99 && m[1] == CRASH));
         let gap = first(2).0 - first(10).0;
         assert!((1150..1260).contains(&(gap.as_millis() as i32)), "the count-in took {gap:?}");
     }
