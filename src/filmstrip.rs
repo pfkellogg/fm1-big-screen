@@ -22,6 +22,8 @@ pub struct Strip {
     /// the frame in the light (it goes round), where the film is, and since when it's there
     at: i64, pos: f32, since: Instant, sounded: bool,
     pub paused: bool,
+    /// when it opened (the page scrolls to it)
+    pub opened: Instant,
     scan: Option<mpsc::Receiver<Vec<String>>>,
     scanned: Instant,
 }
@@ -144,7 +146,7 @@ pub fn draw(p: &egui::Painter, r: Rect, part: usize, usual: u8, f: &Frame, band:
 
 impl Strip {
     pub fn new(part: usize, tab: Tab, now: Option<u8>) -> Strip {
-        let mut s = Strip { part, drum: None, tab, frames: vec![], at: 0, pos: -1.0, since: Instant::now(), sounded: false, paused: false, scan: None, scanned: Instant::now() };
+        let mut s = Strip { part, drum: None, tab, frames: vec![], at: 0, pos: -1.0, since: Instant::now(), sounded: false, paused: false, opened: Instant::now(), scan: None, scanned: Instant::now() };
         s.open(tab);
         if let Some(i) = now.and_then(|n| s.frames.iter().position(|f| *f == Frame::Own(n))) { s.at = i as i64; s.pos = i as f32 - 1.0; }
         s

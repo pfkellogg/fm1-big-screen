@@ -331,6 +331,7 @@ pub struct Chords {
     strip: Option<crate::filmstrip::Strip>,
     /// a sound on its way to one of the FM-1's slots (main.rs takes it there)
     pub to_slot: Option<(crate::fit::Source, String)>,
+    film_row: Option<usize>,
     sounds_folder: Option<String>,
     /// being played in (Record), and how it was before the last time (Undo)
     take: Option<Take>,
@@ -358,7 +359,7 @@ impl Default for Chords {
                  playing: None, sounding: vec![], held: None, release_at: None, held_since: None, current: None, heard: vec![], last_down: vec![], suggestions: vec![], note: String::new(), demo: Default::default(), rects: Default::default(),
                  band: crate::band::Band::new(), band_style: 0, band_feel: 0, alone: false, band_parts: crate::band::default_parts(), bass_line: crate::line::Line::new(true), bass_mine: false, melody_line: crate::line::Line::new(false), rows: std::array::from_fn(|_| crate::tiles::Row::usual()), tile_drag: None, bandleader: false, band_tab: 0, guitars: vec![], song_changed: None,
                  line_bar: [0; 2], drawing: None, fm1_port: None, band_kept: None, band_looked: None,
-                 band_count_in: true, band_people: true, band_fills: 4, band_smooth: true, band_delay: 25, groove: crate::band::default_groove(), groove_bars: 1, groove_bar: 0, strip: None, to_slot: None, sounds_folder: None, take: None, before: None, quiet: vec![],
+                 band_count_in: true, band_people: true, band_fills: 4, band_smooth: true, band_delay: 25, groove: crate::band::default_groove(), groove_bars: 1, groove_bar: 0, strip: None, to_slot: None, film_row: None, sounds_folder: None, take: None, before: None, quiet: vec![],
                  song_name: String::new(), song_open: String::new(), song_saved: String::new(), song_ask: None, song_says: String::new(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), quiz_out: Vec::new(), melody: Default::default() }
     }
 }
@@ -756,8 +757,7 @@ impl Chords {
         }
         if let Some(e) = &self.band.error { ui.label(egui::RichText::new(e).color(Color32::from_rgb(255, 196, 40))); }
         ui.add_space(4.0);
-        self.songs_ui(ui);
-        self.record_ui(ui, out);
+        self.songs_ui(ui, out);
         ui.add_space(8.0);
         ui.horizontal(|ui| for (i, t) in TABS.iter().enumerate() {
             let on = self.band_tab == i;
@@ -799,15 +799,17 @@ impl Chords {
             "part" => { self.band_parts[part].on = w.get(2) == Some(&"on"); return Some(format!("part{}", crate::band::PARTS[part])); }
             "strip" => {
                 let tab = if fx { Tab::Effects } else if w.contains(&"mine") { Tab::Mine } else { Tab::Own };
-                self.strip = Some(Strip::new(part, tab, None)); return Some(format!("add{part}{}", if fx { "fx" } else { "" }));
+                self.strip = Some(Strip::new(part, tab, None));
             }
-            "show" => { let s = self.strip.as_mut()?; let i = s.find(s.part, &w[1..].join(" "))?; s.show(i); }
+            "place" => { self.band_parts[part].place = if w.contains(&"fm1") { crate::band::Place::Fm1 } else { crate::band::Place::Computer }; self.band_parts[part].channel = num(3).unwrap_or(0) as u8; self.film_row = Some(part); return Some(format!("on{}", crate::band::PARTS[part])); }
+            "show" => { let s = self.strip.as_mut()?; let i = s.find(s.part, &w[1..].join(" "))?; s.show(i); s.paused = true; }
             "use" => { let s = self.strip.take()?; if let Some(f) = s.lit() { self.used(s.part, s.drum, Done::Use(f)); } }
             "shut" => self.strip = None,
             "toslot" => { let s = self.strip.as_ref()?; let f = s.lit()?; self.to_slot = crate::filmstrip::for_slot(&f).map(|x| (x, crate::filmstrip::name(s.part, 0, &f))); return Some("toslot".into()); }
             "tape" => if w.get(1) == Some(&"on") { self.band.tape(None); } else { self.band.tape(Some(std::path::Path::new(&w[1..].join(" ")))); },
             "start" => { self.off_all(&mut vec![]); self.band_end(); self.band.start(false); return Some("bandplay".into()); }
             "tile" => {
+                self.film_row = Some(part);
                 let i = num(2)? as usize;
                 let v = if fx { &mut self.rows[part].effects } else { &mut self.rows[part].sounds };
                 let t = v.get_mut(i)?;
@@ -937,12 +939,12 @@ impl Chords {
     }
 
     /// The song's name, Save, Open, New and Delete.
-    fn songs_ui(&mut self, ui: &mut egui::Ui) {
+    fn songs_ui(&mut self, ui: &mut egui::Ui, out: &mut Vec<Vec<u8>>) {
         // (a plug-in's settings can be long: not compared every frame)
         let changed = match self.song_changed { Some((t, c)) if t.elapsed() < Duration::from_millis(400) => c, _ => { let c = self.changed(); self.song_changed = Some((Instant::now(), c)); c } };
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("Song").strong());
-            let r = ui.add(egui::TextEdit::singleline(&mut self.song_name).hint_text("Name your song").desired_width(240.0)); self.mark("songname", r.rect);
+            let r = ui.add(egui::TextEdit::singleline(&mut self.song_name).hint_text("Name your song").desired_width((ui.available_width() - 900.0).clamp(150.0, 300.0))); self.mark("songname", r.rect);
             let r = ui.add_enabled(song_file(&self.song_name).is_some() && (changed || self.song_name != self.song_open), egui::Button::new("Save")).on_hover_text("Keeps the chords, tempo, drums, lines and sounds"); self.mark("songsave", r.rect);
             if r.clicked() { self.save_song(false); }
             let r = egui::ComboBox::from_id_salt("open-song").width(70.0).selected_text("Open").show_ui(ui, |ui| {
@@ -955,7 +957,10 @@ impl Chords {
             let r = ui.button("New"); self.mark("songnew", r.rect);
             if r.clicked() { if changed { self.song_ask = Some(Ask::New); } else { self.new_song(); } }
             if !self.song_open.is_empty() { let r = ui.button("Delete"); self.mark("songdelete", r.rect); if r.clicked() { self.song_ask = Some(Ask::Delete); } }
+            ui.add_space(18.0);
+            self.record_ui(ui, out);
         });
+        self.recording_ui(ui);
         if let Some(ask) = self.song_ask.clone() {
             let (text, yes, no) = match &ask {
                 Ask::Open(_) | Ask::New => ("Save the song you have now first?".to_string(), "Save it", Some("Don't save")),
@@ -1051,7 +1056,7 @@ impl Chords {
     /// Record: play a part on the keys and the band keeps it.
     fn record_ui(&mut self, ui: &mut egui::Ui, out: &mut Vec<Vec<u8>>) {
         use crate::band::{BASS, DRUMS, MELODY};
-        ui.horizontal(|ui| {
+        {
             ui.label(egui::RichText::new("Record").strong());
             for (part, name) in [(DRUMS, "Drums"), (BASS, "Bass"), (MELODY, "Melody")] {
                 let on = self.take.as_ref().is_some_and(|t| t.part == part);
@@ -1062,10 +1067,13 @@ impl Chords {
             }
             let r = ui.add_enabled(self.before.is_some() && self.take.is_none(), egui::Button::new("Undo")).on_hover_text("Takes off what you last played in"); self.mark("recundo", r.rect);
             if r.clicked() { if let Some(b) = self.before.take() { self.groove = b.groove; self.groove_bars = b.groove_bars; self.band_style = b.style; self.bass_line = b.bass; self.bass_mine = b.bass_mine; self.melody_line = b.melody; } }
-        });
+        }
+    }
+    /// While it's recording: what to do, and how much came.
+    fn recording_ui(&mut self, ui: &mut egui::Ui) {
         if let Some(t) = &self.take {
             let counting = self.band.step().is_none();
-            let text = match (counting, t.part == DRUMS) {
+            let text = match (counting, t.part == crate::band::DRUMS) {
                 (true, _) => "Get ready: 1, 2, 3, 4…".to_string(),
                 (_, true) => format!("Recording. C kick, D snare, E clap, F hat, G open hat, A ride. Hits so far: {}", t.got),
                 _ => format!("Recording, one note at a time. It goes round, so you can play over it. Notes so far: {}", t.got),
@@ -1226,53 +1234,72 @@ impl Chords {
         let outputs = self.band.outputs.clone();
         let (grey, amber) = (Color32::from_gray(190), Color32::from_rgb(255, 196, 40));
         for (i, name) in PARTS.iter().enumerate() {
-            egui::Frame::new().fill(Color32::from_gray(36)).corner_radius(12.0).inner_margin(14.0).show(ui, |ui| {
+            let row = egui::Frame::new().fill(Color32::from_gray(36)).corner_radius(12.0).inner_margin(egui::Margin::symmetric(14, 10)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    let p = &mut self.band_parts[i];
-                    let r = ui.allocate_ui_with_layout(egui::vec2(112.0, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.set_min_width(112.0); ui.checkbox(&mut p.on, egui::RichText::new(*name).size(20.0).strong()) }).inner;
-                    self.rects.entry(format!("part{name}")).or_insert(r.rect);
-                    let gone = matches!(&p.place, Place::Gear(n) if !outputs.contains(n));
-                    let text = match &p.place { Place::Computer => "Computer".to_string(), Place::Fm1 => "FM-1".into(), Place::Gear(n) if gone => format!("{n}: unplugged"), Place::Gear(n) => n.clone() };
-                    let mut shown = egui::RichText::new(text); if gone { shown = shown.color(amber); }
-                    let r = egui::ComboBox::from_id_salt(("plays-on", i)).width(150.0).truncate().selected_text(shown).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut p.place, Place::Computer, "Computer");
-                        ui.selectable_value(&mut p.place, Place::Fm1, "FM-1");
-                        if !outputs.is_empty() { ui.separator(); }
-                        for o in &outputs { ui.selectable_value(&mut p.place, Place::Gear(o.clone()), o); }
-                    });
-                    self.rects.entry(format!("on{name}")).or_insert(r.response.rect);
-                    ui.add_space(16.0);
-                    if self.band_parts[i].place == Place::Computer {
-                        let fx = if self.rows[i].effects.is_empty() { crate::mix::EFFECTS[i] } else { "Effects" };
-                        ui.spacing_mut().slider_width = ((ui.available_width() - 290.0) / 3.0).clamp(70.0, 180.0);
-                        let mut one = |ui: &mut egui::Ui, title: &str, mut v: i64, top: i64| { ui.label(egui::RichText::new(title).size(15.0).color(grey)); ui.add(ProSlider::new(&mut v, 0..=top).show_value(false)).changed().then_some(v) };
-                        if let Some(v) = one(ui, "Loudness", self.band.volume(i), 127) { self.band.set_volume(i, v); }
-                        if let Some(v) = one(ui, fx, self.band.effect(i), 100) { self.band.set_effect(i, v); }
-                        if let Some(v) = one(ui, "Room", self.band.room(i), 100) { self.band.set_room(i, v); }
-                    } else {
+                // one row a player: who and where on the left, its sounds in the middle, its sliders on the right
+                const LEFT: f32 = 158.0;
+                const RIGHT: f32 = 268.0;
+                let computer = self.band_parts[i].place == Place::Computer;
+                let middle = (ui.available_width() - LEFT - RIGHT - 2.0 * ui.spacing().item_spacing.x).max(200.0);
+                ui.horizontal_top(|ui| {
+                    ui.allocate_ui_with_layout(egui::vec2(LEFT, 100.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                        ui.set_width(LEFT);
+                        ui.add_space(8.0);
                         let p = &mut self.band_parts[i];
-                        let usual = if p.place == Place::Fm1 { if i == 0 { "Usual (10)".to_string() } else { "Usual".into() } } else { format!("Usual ({})", crate::band::channel(i, &crate::band::Part { channel: 0, ..p.clone() }, false) + 1) };
-                        ui.label(egui::RichText::new("Channel").size(15.0).color(grey));
-                        let r = egui::ComboBox::from_id_salt(("channel", i)).width(100.0).selected_text(if p.channel == 0 { usual.clone() } else { p.channel.to_string() }).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut p.channel, 0, usual.clone());
-                            for c in 1..=16u8 { ui.selectable_value(&mut p.channel, c, c.to_string()); }
+                        let r = ui.checkbox(&mut p.on, egui::RichText::new(*name).size(21.0).strong());
+                        self.rects.entry(format!("part{name}")).or_insert(r.rect);
+                        let gone = matches!(&p.place, Place::Gear(n) if !outputs.contains(n));
+                        let text = match &p.place { Place::Computer => "Computer".to_string(), Place::Fm1 => "FM-1".into(), Place::Gear(n) if gone => format!("{n}: unplugged"), Place::Gear(n) => n.clone() };
+                        let mut shown = egui::RichText::new(text); if gone { shown = shown.color(amber); }
+                        let r = egui::ComboBox::from_id_salt(("plays-on", i)).width(138.0).truncate().selected_text(shown).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut p.place, Place::Computer, "Computer");
+                            ui.selectable_value(&mut p.place, Place::Fm1, "FM-1");
+                            if !outputs.is_empty() { ui.separator(); }
+                            for o in &outputs { ui.selectable_value(&mut p.place, Place::Gear(o.clone()), o); }
                         });
-                        r.response.on_hover_text("The MIDI channel the other instrument listens to. On the FM-1, \"Usual\" is the track picked on it");
-                        ui.label(egui::RichText::new("Its own knobs set its sound").size(15.0).color(grey));
+                        self.rects.entry(format!("on{name}")).or_insert(r.response.rect);
+                    });
+                    ui.allocate_ui_with_layout(egui::vec2(if computer { middle } else { middle + RIGHT }, 100.0), egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true), |ui| {
+                        if computer {
+                            ui.set_width(middle);
+                            self.tiles_ui(ui, i, false);
+                            ui.add_space(14.0);
+                            self.tiles_ui(ui, i, true);
+                        } else {
+                            ui.add_space(8.0);
+                            let p = &mut self.band_parts[i];
+                            let usual = if p.place == Place::Fm1 { if i == 0 { "Usual (10)".to_string() } else { "Usual".into() } } else { format!("Usual ({})", crate::band::channel(i, &crate::band::Part { channel: 0, ..p.clone() }, false) + 1) };
+                            ui.label(egui::RichText::new("Channel").size(15.0).color(grey));
+                            let r = egui::ComboBox::from_id_salt(("channel", i)).width(100.0).selected_text(if p.channel == 0 { usual.clone() } else { p.channel.to_string() }).show_ui(ui, |ui| {
+                                ui.selectable_value(&mut p.channel, 0, usual.clone());
+                                for c in 1..=16u8 { ui.selectable_value(&mut p.channel, c, c.to_string()); }
+                            });
+                            r.response.on_hover_text("The MIDI channel the other instrument listens to. On the FM-1, \"Usual\" is the track picked on it");
+                            ui.label(egui::RichText::new("Its own knobs set its sound").size(15.0).color(grey));
+                        }
+                    });
+                    if computer {
+                        ui.allocate_ui_with_layout(egui::vec2(RIGHT, 100.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                            ui.add_space(4.0);
+                            ui.spacing_mut().item_spacing.y = 6.0;
+                            let fx = if self.rows[i].effects.is_empty() { crate::mix::EFFECTS[i] } else { "Effects" };
+                            ui.spacing_mut().slider_width = 160.0;
+                            let mut one = |ui: &mut egui::Ui, title: &str, mut v: i64, top: i64| ui.horizontal(|ui| {
+                                ui.allocate_ui_with_layout(egui::vec2(84.0, 26.0), egui::Layout::left_to_right(egui::Align::Center), |ui| { ui.set_min_width(84.0); ui.label(egui::RichText::new(title).size(15.0).color(grey)); });
+                                ui.add(ProSlider::new(&mut v, 0..=top).show_value(false)).changed().then_some(v)
+                            }).inner;
+                            if let Some(v) = one(ui, "Loudness", self.band.volume(i), 127) { self.band.set_volume(i, v); }
+                            if let Some(v) = one(ui, fx, self.band.effect(i), 100) { self.band.set_effect(i, v); }
+                            if let Some(v) = one(ui, "Room", self.band.room(i), 100) { self.band.set_room(i, v); }
+                        });
                     }
                 });
-                if self.band_parts[i].place == Place::Computer {
-                    ui.add_space(4.0);
-                    ui.horizontal_wrapped(|ui| {
-                        self.tiles_ui(ui, i, false);
-                        ui.add_space(18.0);
-                        self.tiles_ui(ui, i, true);
-                    });
-                    if self.strip.as_ref().is_some_and(|s| s.part == i) { ui.add_space(8.0); self.strip_ui(ui); }
+                if computer {
+                    if self.strip.as_ref().is_some_and(|s| s.part == i) { ui.add_space(8.0); let r = ui.scope(|ui| self.strip_ui(ui)).response.rect; if self.strip.as_ref().is_some_and(|s| s.opened.elapsed().as_millis() < 700) { ui.scroll_to_rect(r.expand(10.0), None); } }
                 }
-            });
-            ui.add_space(6.0);
+            }).response.rect;
+            if self.film_row == Some(i) { self.film_row = None; ui.scroll_to_rect(row, None); }
+            ui.add_space(2.0);
         }
     }
 

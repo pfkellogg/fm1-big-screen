@@ -530,7 +530,7 @@ impl Band {
     /// Stops, and waits (a moment) until every note is let go: the app is closing.
     /// Keeps what's heard from now on, for a film (true), or writes it to a file.
     pub fn tape(&mut self, to: Option<&std::path::Path>) {
-        let Some(p) = to else { self.open(); *self.shared.tape.lock().unwrap() = Some(Vec::with_capacity(48_000 * 2 * 240)); return };
+        let Some(p) = to else { self.open(); *self.shared.tape.lock().unwrap() = Some(Vec::with_capacity(48_000 * 2 * 240)); if let Ok(d) = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH) { eprintln!("tape from {:.3}", d.as_secs_f64()); } return };
         let Some(t) = self.shared.tape.lock().unwrap().take() else { return };
         let _ = crate::sampler::write_wav(p, &crate::sampler::Sample { l: t.iter().step_by(2).copied().collect(), r: t.iter().skip(1).step_by(2).copied().collect(), rate: self.rate as f32 });
     }

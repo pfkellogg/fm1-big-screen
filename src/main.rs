@@ -3059,12 +3059,14 @@ impl App {
         if self.chords.guitars.is_empty() { self.chords.guitars = self.guitar_tex.clone(); }
         let main = ctx.input(|i| i.viewport().outer_rect);
         // FM1_BAND_SIZE=1600x900: that size (filming)
-        let (w, h) = std::env::var("FM1_BAND_SIZE").ok().and_then(|v| { let (w, h) = v.split_once('x')?; Some((w.parse().ok()?, h.parse().ok()?)) }).unwrap_or((1060.0f32, 860.0f32));
-        let mut builder = egui::ViewportBuilder::default().with_title("Bandleader").with_icon(app_icon()).with_inner_size([w, h]).with_min_inner_size([860.0, 560.0]);
+        let (w, h) = std::env::var("FM1_BAND_SIZE").ok().and_then(|v| { let (w, h) = v.split_once('x')?; Some((w.parse().ok()?, h.parse().ok()?)) }).unwrap_or((1240.0f32, 870.0f32));
+        let mut builder = egui::ViewportBuilder::default().with_title("Bandleader").with_icon(app_icon()).with_inner_size([w, h]).with_min_inner_size([1130.0, 560.0]);
         if let Some(r) = main {
             let x = if r.max.x + 8.0 + w <= 1920.0 { r.max.x + 8.0 } else if r.min.x - 8.0 - w >= 0.0 { r.min.x - 8.0 - w } else { 1920.0 - w - 8.0 };
             builder = builder.with_position(egui::pos2(x, r.min.y.min(120.0)));
         }
+        // FM1_ZOOM=1.5: everything bigger (filming)
+        if let Some(z) = std::env::var("FM1_ZOOM").ok().and_then(|z| z.parse::<f32>().ok()) { if ctx.zoom_factor() != z { ctx.set_zoom_factor(z); } }
         let chords = &mut self.chords;
         let alone = !self.chords_open;
         let mut open = true;
