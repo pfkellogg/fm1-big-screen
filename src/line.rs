@@ -5,7 +5,8 @@
 use crate::chords::{Chord, Key, NOTE_NAMES};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Note { pub at: u8, pub len: u8, pub row: u8 }
+pub struct Note { pub at: u8, pub len: u8, pub row: u8, /** semitones above or below the row: a black key, or another octave (played in) */ pub off: i8, /** how hard it was played; 0: drawn */ pub vel: u8 }
+impl Note { pub fn new(at: u8, len: u8, row: u8) -> Note { Note { at, len, row, off: 0, vel: 0 } } }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Line { pub notes: Vec<Note>, pub bars: u8, pub follow: bool, pub octave: i8 }
@@ -31,14 +32,14 @@ impl Line {
         self.notes.sort_by_key(|o| o.at);
     }
     pub fn json(&self) -> serde_json::Value {
-        serde_json::json!({ "bars": self.bars, "follow": self.follow, "octave": self.octave, "notes": self.notes.iter().map(|n| [n.at, n.len, n.row]).collect::<Vec<_>>() })
+        serde_json::json!({ "bars": self.bars, "follow": self.follow, "octave": self.octave, "notes": self.notes.iter().map(|n| [n.at as i32, n.len as i32, n.row as i32, n.off as i32, n.vel as i32]).collect::<Vec<_>>() })
     }
     pub fn read(v: &serde_json::Value, old: Line) -> Line {
         let Some(a) = v["notes"].as_array() else { return old };
         let mut l = Line { notes: vec![], bars: v["bars"].as_u64().unwrap_or(1).clamp(1, 4) as u8, follow: v["follow"].as_bool().unwrap_or(old.follow), octave: v["octave"].as_i64().unwrap_or(0).clamp(-2, 2) as i8 };
         for n in a {
             let g = |i: usize| n[i].as_u64().unwrap_or(0).min(64) as u8;
-            if g(2) < 15 { l.put(Note { at: g(0), len: g(1), row: g(2) }); }
+            if g(2) < 15 { l.put(Note { off: n[3].as_i64().unwrap_or(0).clamp(-120, 120) as i8, vel: n[4].as_u64().unwrap_or(0).min(127) as u8, ..Note::new(g(0), g(1), g(2)) }); }
         }
         l
     }
@@ -63,6 +64,17 @@ pub fn pitch(row: u8, line: &Line, key: &Key, chord: &Chord, low: i32) -> u8 {
     (low + (root as i32 - low).rem_euclid(12) + up + oct * 12).clamp(0, 127) as u8
 }
 
+/// The row for a note played on the keys, and how far it is from it: the nearest row, in another octave when the grid
+/// doesn't reach that far.
+pub fn fit(played: i32, rows: u8, line: &Line, key: &Key, chord: &Chord, low: i32) -> (u8, i8) {
+    let p = |r: u8| pitch(r, line, key, chord, low) as i32;
+    let mut on = played;
+    while on > p(rows - 1) + 1 { on -= 12; }
+    while on < p(0) - 1 { on += 12; }
+    let row = (0..rows).min_by_key(|&r| (p(r) - on).abs()).unwrap_or(0);
+    (row, (played - p(row)).clamp(-120, 120) as i8)
+}
+
 /// What a row is called: the note, or its place in the chord.
 pub fn row_name(row: u8, line: &Line, key: &Key) -> String {
     if line.follow { if row % 7 == 0 { "Root".into() } else { format!("{}", row % 7 + 1) } }
@@ -72,7 +84,7 @@ pub fn row_name(row: u8, line: &Line, key: &Key) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn n(at: u8, len: u8, row: u8) -> Note { Note { at, len, row } }
+    fn n(at: u8, len: u8, row: u8) -> Note { Note::new(at, len, row) }
     #[test]
     fn one_note_at_a_time() {
         let mut l = Line::new(true);
@@ -94,6 +106,17 @@ mod tests {
         assert_eq!(Line::read(&l.json(), Line::new(true)), l);
         assert_eq!(Line::read(&serde_json::Value::Null, l.clone()), l);
         l.bars = 1; assert_eq!(l.starts(1), None);                 // (bar 2 waits, it isn't played)
+    }
+    #[test]
+    fn played_notes_fit() {
+        // every note played is kept exactly, whatever the key, the chord and the grid
+        for follow in [false, true] { for root in 0..12 { for deg in 0..7 { for (rows, low) in [(8, 28), (15, 55)] { for played in 12..110 {
+            let k = Key { root, mode: 0 }; let c = k.stacked(deg, 3); let l = Line::new(follow);
+            let (row, off) = fit(played, rows, &l, &k, &c, low);
+            assert!(row < rows); assert_eq!(pitch(row, &l, &k, &c, low) as i32 + off as i32, played);
+        } } } } }
+        let k = Key { root: 0, mode: 0 }; let l = Line::new(false);
+        assert_eq!(fit(64, 15, &l, &k, &k.stacked(0, 3), 55), (2, 0));     // E is the third row of C major
     }
     #[test]
     fn rows_are_notes() {

@@ -105,6 +105,8 @@ pub const BASS: usize = 1;
 pub const CHORDS: usize = 2;
 pub const MELODY: usize = 3;
 /// The computer synth's channel for each part; also other gear's, until one is picked.
+/// How much room each part starts with.
+const ROOMS: [i64; 4] = [12, 0, 25, 30];
 const CHANNEL: [u8; 4] = [9, 1, 0, 2];
 /// The lowest root of a drawn bass line and melody (line.rs).
 pub const LOW: [i32; 4] = [0, 28, 0, 55];
@@ -113,14 +115,15 @@ pub const MELODY_SOUNDS: [(&str, u8); 6] = [("Electric piano", 4), ("Vibraphone"
 
 /// Where a part plays. Gear: a MIDI output by its name.
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Place { Computer, Fm1, Gear(String) }
+pub enum Place { Computer, Fm1, Gear(String), /** a sound file on this computer, by its path */ Sample(String) }
+impl Place { fn inside(&self) -> bool { matches!(self, Place::Computer | Place::Sample(_)) } }
 
 /// A part: on or off, where it plays, and its channel (1 to 16; 0 picks the usual one).
 #[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Part { pub on: bool, pub place: Place, pub channel: u8 }
+pub struct Part { pub on: bool, pub place: Place, pub channel: u8, /** its sample played this many octaves up or down */ pub octave: i8, /** its sound on this computer; None: the usual */ pub program: Option<u8> }
 
 pub fn default_parts() -> [Part; 4] {
-    let p = |on, place| Part { on, place, channel: 0 };
+    let p = |on, place| Part { on, place, channel: 0, octave: 0, program: None };
     [p(true, Place::Computer), p(true, Place::Computer), p(true, Place::Fm1), p(false, Place::Computer)]
 }
 
@@ -128,12 +131,14 @@ pub fn default_parts() -> [Part; 4] {
 /// (main.rs screen_key_msg), the drums on 10.
 pub fn channel(part: usize, p: &Part, felucca: bool) -> u8 {
     match (&p.place, p.channel) {
-        (Place::Computer, _) => CHANNEL[part],
+        (Place::Computer | Place::Sample(_), _) => CHANNEL[part],
         (_, c @ 1..=16) => c - 1,
         (Place::Fm1, _) => if part == DRUMS { 9 } else if felucca { 15 } else { 0 },
         (Place::Gear(_), _) => CHANNEL[part],
     }
 }
+
+pub type Groove = [[u8; 64]; 6];
 
 /// What the band plays: the panel sets it every frame; the sequencer reads it on each 16th.
 #[derive(Clone)]
@@ -155,7 +160,15 @@ pub struct Song {
     pub fills: u8,
     /// each chord goes to the nearest notes of the next
     pub smooth: bool,
-    pub groove: [[u8; 16]; 6],
+    /// My groove: 16 steps a bar, one to four bars
+    pub groove: Groove,
+    pub groove_bars: u8,
+    /// your own sounds for My groove's six drums
+    pub kit: [Option<String>; 6],
+    /// just played in, and heard as it was played: (part, drum note or 0, 16th of the song) not played again there
+    pub quiet: Vec<(usize, u8, u64)>,
+    /// a stick on each beat, and no other drums
+    pub click: bool,
     /// milliseconds the FM-1's and other gear's notes go out later (+) or earlier (-) than the computer's
     pub fm1_delay: i64,
     /// Euclid: for each of GROOVE_ROWS, the hits spread evenly over 16 steps, and how far the pattern is turned
@@ -164,9 +177,11 @@ pub struct Song {
 
 /// A Euclidean rhythm (Toussaint): `hits` spread as evenly as they go over 16 steps, turned `rotate` steps.
 /// The drum hits on 16th `s` (note, velocity) for the song's style: its pattern, My groove's grid or Euclid's circles.
-fn drum_hits(song: &Song, st: &Style, s: usize) -> Vec<(u8, u8)> {
+fn drum_hits(song: &Song, st: &Style, kk: usize) -> Vec<(u8, u8)> {
     let mut out = vec![];
+    let s = kk % 16;
     if song.style == 8 {
+        let s = kk % (song.groove_bars.clamp(1, 4) as usize * 16);
         for (row, (_, note)) in GROOVE_ROWS.iter().enumerate() {
             let v = song.groove[row][s];
             if v > 0 { out.push((*note, v)); }
@@ -197,7 +212,129 @@ pub fn euclid(hits: u8, rotate: u8) -> [bool; 16] {
 
 pub fn default_euclid() -> [(u8, u8); 6] { [(5, 0), (2, 4), (0, 0), (11, 0), (3, 2), (0, 0)] }
 
-enum Ev { On(u8, u8, u8), Off(u8, u8), Volume(u8, u8), Program(u8, u8) }
+enum Ev { On(u8, u8, u8), Off(u8, u8), Program(u8, u8), /** a sample: its part (the drums': 10 + the drum), the note, how loud */ Play(Arc<Sound>, usize, u8, u8), Stop(usize, u8) }
+
+/// A sound file, ready to play: one channel, its rate, and the pitch it was heard at (Hz).
+pub struct Sound { /** its picture */ pub shape: Vec<f32>, x: Vec<f32>, rate: f32, pub hz: f32, /** false: no clear pitch, taken as middle C */ pub tuned: bool }
+
+/// A connected file: being read, ready, or why not.
+#[derive(Clone)]
+pub enum File { Reading, Ready(Arc<Sound>), Bad(String) }
+
+const LONGEST: f32 = 30.0;      // seconds kept of a file
+
+impl Sound {
+    fn new(mut x: Vec<f32>, rate: f32) -> Result<Sound, String> {
+        let top = x.iter().fold(0f32, |m, v| m.max(v.abs()));
+        if top < 1e-4 || !top.is_finite() || rate < 1000.0 { return Err("There's only silence in this file".into()); }
+        // it starts with the sound itself, so it's on the beat
+        let a = x.iter().position(|v| v.abs() > top * 0.02).unwrap_or(0).saturating_sub((rate * 0.002) as usize);
+        x.drain(..a);
+        x.truncate((rate * LONGEST) as usize);
+        for v in &mut x { *v *= 0.9 / top; }
+        // its pitch: the middle one of what's heard over its first two seconds, after the attack
+        let mut heard: Vec<f32> = (0..24).filter_map(|i| { let a = (rate * (0.05 + i as f32 * 0.08)) as usize; x.get(a..a + 4096).and_then(|w| crate::pitch::detect(w, rate)) }).collect();
+        heard.sort_by(|a, b| a.total_cmp(b));
+        let hz = heard.get(heard.len() / 2).copied();
+        Ok(Sound { shape: crate::mix::picture(&x, 40), x, rate, hz: hz.unwrap_or(261.63), tuned: hz.is_some() })
+    }
+    /// "C3", as the note rows call them (middle C is C4).
+    pub fn note(&self) -> String {
+        let n = (69.0 + 12.0 * (self.hz / 440.0).log2()).round() as i32;
+        format!("{}{}", crate::chords::NOTE_NAMES[n.rem_euclid(12) as usize], n.div_euclid(12) - 1)
+    }
+}
+
+/// A sample sounding.
+struct Voice { s: Arc<Sound>, who: usize, note: u8, pos: f64, step: f64, gain: f32, /** let go: fades */ off: bool, fade: f32 }
+impl Voice {
+    fn new(s: Arc<Sound>, who: usize, note: u8, vel: u8, rate: f32) -> Voice {
+        let up = if who >= 10 { 1.0 } else { 440.0 * 2f64.powf((note as f64 - 69.0) / 12.0) / s.hz as f64 };
+        let gain = (vel as f32 / 127.0).powf(1.4) * if who == CHORDS { 0.38 } else { 0.7 };
+        Voice { step: up * s.rate as f64 / rate as f64, s, who, note, pos: 0.0, gain, off: false, fade: 1.0 }
+    }
+    /// Adds itself; false when it's over.
+    fn add(&mut self, l: &mut [f32], r: &mut [f32], rate: f32) -> bool {
+        let down = 1.0 / (rate * 0.06);
+        for (a, b) in l.iter_mut().zip(r) {
+            let i = self.pos as usize;
+            if i + 1 >= self.s.x.len() || self.fade <= 0.0 { return false; }
+            let f = (self.pos - i as f64) as f32;
+            let v = (self.s.x[i] + (self.s.x[i + 1] - self.s.x[i]) * f) * self.gain * self.fade;
+            *a += v; *b += v;
+            self.pos += self.step;
+            if self.off { self.fade -= down; }
+        }
+        true
+    }
+}
+
+/// The band's sound on this computer: a synth, samples, loudness, effect and room for each part.
+struct Mixer { rate: f32, synths: Vec<Option<rustysynth::Synthesizer>>, voices: [Vec<Voice>; 4], fx: [crate::mix::Fx; 4], room: crate::mix::Room, l: Vec<f32>, r: Vec<f32>, send: Vec<f32> }
+impl Mixer {
+    fn new(font: Option<&Arc<rustysynth::SoundFont>>, rate: u32) -> Option<Mixer> {
+        let mut settings = rustysynth::SynthesizerSettings::new(rate as i32);
+        settings.maximum_polyphony = 48;
+        settings.enable_reverb_and_chorus = false;      // (the room is ours)
+        let mut synths = vec![];
+        for ch in CHANNEL {
+            synths.push(match font { Some(f) => { let mut s = rustysynth::Synthesizer::new(f, &settings).ok()?; s.process_midi_message(ch as i32, 0xB0, 7, 127); Some(s) } None => None });
+        }
+        let r = rate as f32;
+        Some(Mixer { rate: r, synths, voices: Default::default(), fx: std::array::from_fn(|i| crate::mix::Fx::new(i, r)), room: crate::mix::Room::new(r), l: vec![], r: vec![], send: vec![] })
+    }
+    fn event(&mut self, e: Ev) {
+        let part = |ch: u8| CHANNEL.iter().position(|c| *c == ch).unwrap_or(0);
+        match e {
+            Ev::Play(s, who, n, v) => {
+                // one at a time in a bass, a melody or a drum; a closed hat stops the open one
+                let all = &mut self.voices[if who >= 10 { DRUMS } else { who }];
+                for o in all.iter_mut() { if o.who == who && (who != CHORDS || o.note == n) || who == 13 && o.who == 14 { o.off = true; } }
+                if all.len() >= 24 { all.remove(0); }
+                all.push(Voice::new(s, who, n, v, self.rate));
+            }
+            Ev::Stop(who, n) => for o in &mut self.voices[if who >= 10 { DRUMS } else { who }] { if o.who == who && o.note == n { o.off = true; } },
+            Ev::On(ch, n, v) => if let Some(s) = &mut self.synths[part(ch)] { s.note_on(ch as i32, n as i32, v as i32) },
+            Ev::Off(ch, n) => if let Some(s) = &mut self.synths[part(ch)] { s.note_off(ch as i32, n as i32) },
+            Ev::Program(ch, p) => if let Some(s) = &mut self.synths[part(ch)] { s.process_midi_message(ch as i32, 0xC0, p as i32, 0) },
+        }
+    }
+    fn render(&mut self, l: &mut [f32], r: &mut [f32], shared: &Shared) {
+        let n = l.len();
+        for v in [&mut self.l, &mut self.r, &mut self.send] { if v.len() < n { v.resize(n, 0.0); } }
+        l.fill(0.0); r.fill(0.0); self.send[..n].fill(0.0);
+        let bpm = shared.bpm.load(Ordering::Relaxed) as f32;
+        for p in 0..4 {
+            let (bl, br) = (&mut self.l[..n], &mut self.r[..n]);
+            match &mut self.synths[p] { Some(s) => s.render(bl, br), None => { bl.fill(0.0); br.fill(0.0); } }
+            for x in bl.iter_mut().chain(br.iter_mut()) { *x *= 3.0; }
+            let rate = self.rate;
+            self.voices[p].retain_mut(|v| v.add(bl, br, rate));
+            let gain = (shared.volumes[p].load(Ordering::Relaxed) as f32 / 127.0).powi(2);
+            self.fx[p].run(bl, br, rate, bpm, shared.effects[p].load(Ordering::Relaxed) as f32 / 100.0, gain);
+            let send = (shared.room[p].load(Ordering::Relaxed) as f32 / 100.0).powf(1.5) * 0.5;
+            for i in 0..n { l[i] += bl[i]; r[i] += br[i]; self.send[i] += (bl[i] + br[i]) * send; }
+        }
+        self.room.add(&self.send[..n], l, r);
+    }
+}
+
+/// The sound each part uses on this computer's synth.
+fn programs_of(song: &Song) -> [u8; 4] {
+    let usual = [0, style(song.style).bass_program, 0, song.melody_sound];
+    std::array::from_fn(|i| song.parts[i].program.unwrap_or(usual[i]))
+}
+
+/// My groove's row for a drum note, for your own sounds (toms, crash and the Latin drums stay the synth's).
+fn drum_row(note: u8) -> Option<usize> {
+    Some(match note { KICK | 35 => 0, SNARE | STICK | 40 => 1, CLAP => 2, HAT | PEDAL | SHAKER => 3, OPEN => 4, RIDE | 59 | 53 => 5, _ => return None })
+}
+/// The row for a drum played on the keys: a drum pad's or the FM-1's drum track's own note (channel 10), else by the
+/// white keys: C kick, D snare, E clap, F hat, G open hat, A ride.
+pub fn drum_key(note: u8, channel: u8) -> Option<usize> {
+    if channel == 9 { return drum_row(note).or(match note { 41 | 43 | 45 | 47 | 48 | 50 => Some(1), 49 | 57 | 55 => Some(5), _ => None }); }
+    match note % 12 { 0 => Some(0), 2 => Some(1), 4 => Some(2), 5 => Some(3), 7 => Some(4), 9 => Some(5), _ => None }
+}
 
 struct Shared {
     song: Mutex<Song>,
@@ -207,6 +344,10 @@ struct Shared {
     /// the progression step sounding now (for the panel), usize::MAX when stopped
     at: AtomicUsize,
     volumes: [AtomicI64; 4],
+    /// the Effects and Room sliders, 0..=100
+    effects: [AtomicI64; 4],
+    room: [AtomicI64; 4],
+    bpm: AtomicI64,
     /// the 16th sounding now, from the song's start (for the grids), usize::MAX when stopped
     step: AtomicUsize,
     /// Stop was pressed: the band plays to the end of the bar, one last chord, and stops by itself
@@ -215,6 +356,12 @@ struct Shared {
     running: AtomicBool,
     /// the computer's synth is open (else nothing is queued for it)
     synth: AtomicBool,
+    /// the sound files connected, by path
+    files: Mutex<HashMap<String, File>>,
+    /// where the song was: the time of a 16th, which one (the count-in's are below 0), how long it is, and swing
+    clock: Mutex<Option<(Instant, i64, Duration, bool)>>,
+    /// notes sent to the FM-1 lately: one it sends back isn't somebody playing
+    sent: Mutex<VecDeque<(Instant, u8)>>,
     /// other gear, open, by name
     gear: Mutex<HashMap<String, MidiOutputConnection>>,
 }
@@ -223,10 +370,21 @@ impl Shared {
     fn felucca(&self) -> bool { self.fm1.lock().unwrap().as_ref().is_some_and(|f| f.1) }
     fn send(&self, to: &Place, m: [u8; 3]) {
         match to {
-            Place::Fm1 => if let Some((o, _)) = self.fm1.lock().unwrap().clone() { let _ = o.lock().unwrap().send(&m); },
+            Place::Fm1 => if let Some((o, _)) = self.fm1.lock().unwrap().clone() {
+                { let mut s = self.sent.lock().unwrap(); s.push_back((Instant::now(), m[1])); if s.len() > 64 { s.pop_front(); } }
+                let _ = o.lock().unwrap().send(&m);
+            },
             Place::Gear(n) => if let Some(o) = self.gear.lock().unwrap().get_mut(n) { let _ = o.send(&m); },
-            Place::Computer => {}
+            Place::Computer | Place::Sample(_) => {}
         }
+    }
+    fn sound(&self, path: &str) -> Option<Arc<Sound>> { match self.files.lock().unwrap().get(path) { Some(File::Ready(s)) => Some(s.clone()), _ => None } }
+    /// What plays a note inside this computer: a sample (and who its voice is), or nothing: the synth does.
+    fn sample(&self, song: &Song, part: usize, note: u8) -> Option<(Arc<Sound>, usize, u8)> {
+        if part == DRUMS { let row = drum_row(note)?; return Some((self.sound(song.kit[row].as_deref()?)?, 10 + row, note)); }
+        let p = &song.parts[part];
+        let Place::Sample(f) = &p.place else { return None };
+        Some((self.sound(f)?, part, (note as i32 + p.octave as i32 * 12).clamp(0, 127) as u8))
     }
 }
 
@@ -246,6 +404,8 @@ pub struct Band {
     pub error: Option<String>,
     /// other gear plugged in, looked for once a second
     pub outputs: Vec<String>,
+    /// the synth has its sounds (not needed when only samples play)
+    font: bool,
     scanner: Option<MidiOutput>,
     looked: Option<Instant>,
 }
@@ -281,13 +441,14 @@ pub fn bass_note(c: &Chord, next: &Chord, tone: char) -> u8 {
 
 impl Band {
     pub fn new() -> Band {
-        let song = Song { steps: vec![], bpm: 90, inversion: 0, octave: 0, style: 0, parts: default_parts(), bass_line: None, melody: Line::new(false), melody_sound: 4, key: Key { root: 0, mode: 0 }, people: true, fills: 4, smooth: true, groove: default_groove(), fm1_delay: 0, euclid: default_euclid() };
+        let song = Song { steps: vec![], bpm: 90, inversion: 0, octave: 0, style: 0, parts: default_parts(), bass_line: None, melody: Line::new(false), melody_sound: 4, key: Key { root: 0, mode: 0 }, people: true, fills: 4, smooth: true, groove: default_groove(), groove_bars: 1, kit: Default::default(), quiet: vec![], click: false, fm1_delay: 0, euclid: default_euclid() };
         let shared = Arc::new(Shared {
             song: Mutex::new(song), queue: Mutex::new(VecDeque::new()), fm1: Mutex::new(None), playing: AtomicBool::new(false),
             at: AtomicUsize::new(usize::MAX), volumes: [AtomicI64::new(100), AtomicI64::new(100), AtomicI64::new(90), AtomicI64::new(100)],
-            step: AtomicUsize::new(usize::MAX), ending: AtomicBool::new(false), running: AtomicBool::new(false), synth: AtomicBool::new(false), gear: Mutex::new(HashMap::new()),
+            effects: [0; 4].map(AtomicI64::new), room: ROOMS.map(AtomicI64::new), bpm: AtomicI64::new(90),
+            step: AtomicUsize::new(usize::MAX), ending: AtomicBool::new(false), running: AtomicBool::new(false), synth: AtomicBool::new(false), files: Mutex::new(HashMap::new()), clock: Mutex::new(None), sent: Mutex::new(VecDeque::new()), gear: Mutex::new(HashMap::new()),
         });
-        Band { shared, _stream: None, error: None, outputs: vec![], scanner: None, looked: None }
+        Band { shared, _stream: None, error: None, outputs: vec![], font: false, scanner: None, looked: None }
     }
 
     pub fn playing(&self) -> bool { self.shared.playing.load(Ordering::Relaxed) }
@@ -326,45 +487,90 @@ impl Band {
         for _ in 0..100 { if !self.shared.running.load(Ordering::Relaxed) { break; } std::thread::sleep(Duration::from_millis(1)); }
     }
 
-    /// A note of a drawn line heard as it's put, where its part plays (not while the band plays).
-    pub fn preview(&mut self, part: usize, note: u8) {
-        if self.playing() { return; }
-        let song = self.song();
-        let (p, ch) = (&song.parts[part], channel(part, &song.parts[part], self.shared.felucca()));
-        if p.place == Place::Computer {
-            if !self.open() { return; }
-            let now = Instant::now();
-            let mut q = self.shared.queue.lock().unwrap();
-            q.push_back((now, Ev::Program(ch, if part == BASS { style(song.style).bass_program } else { song.melody_sound })));
-            q.push_back((now, Ev::On(ch, note, 96)));
-            q.push_back((now + Duration::from_millis(260), Ev::Off(ch, note)));
-            q.make_contiguous().sort_by_key(|e| e.0);
-        } else {
+    /// A note heard at once, where its part plays: a drawn one, or one played in.
+    pub fn sound(&mut self, song: &Song, part: usize, note: u8, vel: u8) {
+        let p = &song.parts[part];
+        if p.place.inside() { self.notes(song, part, &[(0, note, 260)], vel); } else {
+            let ch = channel(part, p, self.shared.felucca());
             let (shared, place) = (self.shared.clone(), p.place.clone());
-            std::thread::spawn(move || { shared.send(&place, [0x90 | ch, note, 96]); std::thread::sleep(Duration::from_millis(260)); shared.send(&place, [0x80 | ch, note, 0]); });
+            std::thread::spawn(move || { shared.send(&place, [0x90 | ch, note, vel]); std::thread::sleep(Duration::from_millis(260)); shared.send(&place, [0x80 | ch, note, 0]); });
         }
     }
+    /// A few notes heard on this computer: (when in ms, note, how long in ms).
+    pub fn phrase(&mut self, song: &Song, part: usize, notes: &[(u64, u8, u64)]) { self.notes(song, part, notes, 100); }
+    fn notes(&mut self, song: &Song, part: usize, notes: &[(u64, u8, u64)], vel: u8) {
+        let p = &song.parts[part];
+        let ch = channel(part, p, self.shared.felucca());
+        if !self.open(matches!(p.place, Place::Computer) && !(part == DRUMS && song.kit.iter().any(|k| k.is_some()))) { return; }
+        let now = Instant::now();
+        let mut q = self.shared.queue.lock().unwrap();
+        q.push_back((now, Ev::Program(ch, programs_of(song)[part])));
+        for (at, note, len) in notes {
+            let (on, off) = (now + Duration::from_millis(*at), now + Duration::from_millis(at + len));
+            if let Some((s, who, n)) = self.shared.sample(song, part, *note) {
+                q.push_back((on, Ev::Play(s, who, n, vel)));
+                if part != DRUMS { q.push_back((off, Ev::Stop(who, n))); }
+            } else {
+                q.push_back((on, Ev::On(ch, *note, vel)));
+                if part != DRUMS { q.push_back((off, Ev::Off(ch, *note))); }
+            }
+        }
+        q.make_contiguous().sort_by_key(|e| e.0);
+    }
+
+    /// Reads the sound files a song uses that aren't read yet, each on a thread of its own.
+    pub fn read(&self, paths: &[String]) {
+        for p in paths {
+            let mut f = self.shared.files.lock().unwrap();
+            if f.contains_key(p) { continue; }
+            f.insert(p.clone(), File::Reading);
+            let (shared, p) = (self.shared.clone(), p.clone());
+            std::thread::spawn(move || {
+                let got = crate::analyze::mono(std::path::Path::new(&p)).and_then(|(x, rate)| Sound::new(x, rate as f32));
+                let f = match got { Ok(s) => File::Ready(Arc::new(s)), Err(e) => File::Bad(e) };
+                shared.files.lock().unwrap().insert(p, f);
+            });
+        }
+    }
+    pub fn file(&self, path: &str) -> Option<File> { self.shared.files.lock().unwrap().get(path).cloned() }
+    /// Lets go of the files read that aren't among these.
+    pub fn only(&self, paths: &[String]) { self.shared.files.lock().unwrap().retain(|p, f| matches!(f, File::Reading) || paths.contains(p)); }
+    /// Read again the next time it's asked for (the file picked once more, perhaps changed).
+    pub fn forget(&self, path: &str) { self.shared.files.lock().unwrap().remove(path); }
+
+    /// Which 16th of the song a key was played on, to the nearest (swing and the FM-1's timing allowed for), and how
+    /// long a 16th is. None: not playing, or still in the count-in.
+    pub fn when(&self, at: Instant) -> Option<(u64, Duration)> {
+        let (t, k, len, swing) = (*self.shared.clock.lock().unwrap())?;
+        let late = self.shared.song.lock().unwrap().fm1_delay.max(0) as f64 / 1000.0;
+        let d = if at >= t { (at - t).as_secs_f64() } else { -(t - at).as_secs_f64() } - late;
+        nearest_step(k as f64 + d / len.as_secs_f64(), swing).map(|s| (s, len))
+    }
+    /// A note the FM-1 sends back, not one played on its keys.
+    pub fn echo(&self, note: u8, at: Instant) -> bool { self.shared.sent.lock().unwrap().iter().any(|(t, n)| *n == note && at >= *t && at - *t < Duration::from_millis(40)) }
 
     /// 0..=127 for drums, base, chords, melody
     pub fn volume(&self, i: usize) -> i64 { self.shared.volumes[i].load(Ordering::Relaxed) }
-    pub fn set_volume(&self, i: usize, v: i64) {
-        self.shared.volumes[i].store(v, Ordering::Relaxed);
-        let ch = CHANNEL[i];
-        self.shared.queue.lock().unwrap().push_back((Instant::now(), Ev::Volume(ch, v as u8)));
-    }
+    pub fn set_volume(&self, i: usize, v: i64) { self.shared.volumes[i].store(v.clamp(0, 127), Ordering::Relaxed); }
+    /// The Effects and Room sliders, 0..=100
+    pub fn effect(&self, i: usize) -> i64 { self.shared.effects[i].load(Ordering::Relaxed) }
+    pub fn set_effect(&self, i: usize, v: i64) { self.shared.effects[i].store(v.clamp(0, 100), Ordering::Relaxed); }
+    pub fn room(&self, i: usize) -> i64 { self.shared.room[i].load(Ordering::Relaxed) }
+    pub fn set_room(&self, i: usize, v: i64) { self.shared.room[i].store(v.clamp(0, 100), Ordering::Relaxed); }
 
     /// The synth and the audio output, the first time the band plays (the SoundFont read: ~1 s).
-    fn open(&mut self) -> bool {
-        if self._stream.is_some() { return true; }
-        let Some(font) = crate::rich::font() else { self.error = Some("The drums and base need the Rich sounds (GeneralUser GS): Sound menu > Rich > Download.".into()); return false };
+    /// `synth`: with the General MIDI synth, not only for samples.
+    fn open(&mut self, synth: bool) -> bool {
+        if self._stream.is_some() && (self.font || !synth) { return true; }
+        let font = crate::rich::font();
+        if font.is_none() && synth { self.error = Some("The band's own sounds need the Rich sounds (GeneralUser GS): Sound menu > Rich > Download. Or connect your own.".into()); return false; }
+        self._stream = None;
+        self.font = font.is_some();
         let Some(device) = crate::mellotron::output() else { self.error = Some("No sound output found".into()); return false };
         let Ok(config) = device.default_output_config() else { self.error = Some("The sound output can't be opened".into()); return false };
         let rate = config.sample_rate().0;
         let channels = config.channels() as usize;
-        let mut settings = rustysynth::SynthesizerSettings::new(rate as i32);
-        settings.maximum_polyphony = 64;
-        let Ok(mut synth) = rustysynth::Synthesizer::new(&font, &settings) else { self.error = Some("The synth didn't start".into()); return false };
-        for (v, ch) in CHANNEL.iter().enumerate() { synth.process_midi_message(*ch as i32, 0xB0, 7, self.volume(v) as i32); }
+        let Some(mut mixer) = Mixer::new(font.as_ref(), rate) else { self.error = Some("The synth didn't start".into()); return false };
         let shared = self.shared.clone();
         let (mut l, mut r) = (vec![0f32; 4096], vec![0f32; 4096]);
         let mut render = move |out: &mut [f32]| {
@@ -385,17 +591,14 @@ impl Band {
                     }
                 };
                 let upto = next.as_ref().map_or(frames, |(o, _)| (*o).max(done).min(frames));
-                if upto > done { synth.render(&mut l[done..upto], &mut r[done..upto]); done = upto; }
-                match next {
-                    Some((_, Ev::On(ch, n, v))) => synth.note_on(ch as i32, n as i32, v as i32),
-                    Some((_, Ev::Off(ch, n))) => synth.note_off(ch as i32, n as i32),
-                    Some((_, Ev::Volume(ch, v))) => synth.process_midi_message(ch as i32, 0xB0, 7, v as i32),
-                    Some((_, Ev::Program(ch, p))) => synth.process_midi_message(ch as i32, 0xC0, p as i32, 0),
-                    None => break,
+                if upto > done {
+                    mixer.render(&mut l[done..upto], &mut r[done..upto], &shared);
+                    done = upto;
                 }
+                match next { Some((_, e)) => mixer.event(e), None => break }
             }
             for (i, f) in out.chunks_mut(channels).enumerate() {
-                let (a, b) = (l[i] * 3.0, r[i] * 3.0);
+                let (a, b) = (crate::mix::soft(l[i]), crate::mix::soft(r[i]));
                 for (c, s) in f.iter_mut().enumerate() { *s = if c == 0 { a } else if c == 1 { b } else { (a + b) * 0.5 }; }
             }
         };
@@ -410,16 +613,26 @@ impl Band {
         }
     }
 
-    fn wants_synth(&self) -> bool { self.shared.song.lock().unwrap().parts.iter().any(|p| p.on && p.place == Place::Computer) }
+    /// What the song needs of this computer: nothing, its samples, or its synth too.
+    fn wants(&self) -> (bool, bool) {
+        let s = self.shared.song.lock().unwrap();
+        let on = |i: usize, p: &Part| p.on || i == DRUMS && s.click;
+        // (with a drum sound of your own, the drums can play without the synth)
+        (s.parts.iter().enumerate().any(|(i, p)| on(i, p) && p.place.inside()), s.parts.iter().enumerate().any(|(i, p)| on(i, p) && p.place == Place::Computer && !(i == DRUMS && s.kit.iter().any(|k| k.is_some()))))
+    }
 
-    /// Every frame while it plays: a part moved to the computer opens its synth.
-    pub fn keep(&mut self) { if self.playing() && self._stream.is_none() && self.error.is_none() && self.wants_synth() { self.open(); } }
+    /// Every frame while it plays: a part moved to the computer opens its sound.
+    pub fn keep(&mut self) {
+        let (any, synth) = self.wants();
+        if self.playing() && any && (self._stream.is_none() || synth && !self.font) && self.error.is_none() { self.open(synth); }
+    }
 
     pub fn start(&mut self, count_in: bool) {
         if self.playing() { return; }
         self.finish();          // (the last one's thread, still letting go)
         self.error = None;
-        if self.wants_synth() && !self.open() { return; }
+        let (any, synth) = self.wants();
+        if any && !self.open(synth) { return; }
         self.shared.ending.store(false, Ordering::Relaxed);
         self.shared.playing.store(true, Ordering::Relaxed);
         self.shared.running.store(true, Ordering::Relaxed);
@@ -435,12 +648,22 @@ impl Band {
     pub fn stop(&self) { self.shared.playing.store(false, Ordering::Relaxed); }
 }
 
-pub fn default_groove() -> [[u8; 16]; 6] {
-    let row = |s: &str| { let mut a = [0u8; 16]; for (i, c) in s.chars().enumerate().take(16) { a[i] = vel(c); } a };
+pub fn default_groove() -> Groove {
+    // (the same in all four bars)
+    let row = |s: &str| { let mut a = [0u8; 64]; for (i, x) in a.iter_mut().enumerate() { *x = vel(s.as_bytes()[i % 16] as char); } a };
     [row("x.....x...x....."), row("....X.......X..."), row("................"), row("x.x.x.x.x.x.x.x."), row("..............x."), row("................")]
 }
 
 fn vel(c: char) -> u8 { match c { 'X' => 118, 'x' => 96, 'o' => 52, _ => 0 } }
+
+/// The 16th nearest to a place in the song (a swung one is later than it's written); before the first: the first, if
+/// it's near.
+fn nearest_step(pos: f64, swing: bool) -> Option<u64> {
+    let at = |k: i64| k as f64 + if swing && k.rem_euclid(4) == 2 { 0.66 } else { 0.0 };
+    let near = pos.round() as i64;
+    let k = (near - 1..=near + 1).min_by(|a, b| (at(*a) - pos).abs().total_cmp(&(at(*b) - pos).abs()))?;
+    (pos > -0.75).then_some(k.max(0) as u64)
+}
 
 /// What starts on a 16th: the part, the note, how loud, how long (16ths), and how late (microseconds).
 #[derive(Clone, PartialEq, Debug)]
@@ -469,7 +692,7 @@ const FILLS_LATIN: [&str; 4] = ["t.tt.tT.", "....ttTT", "t..t..TT", "..tt.tTt"];
 /// as you drew it), and the fills.
 fn drummer(song: &Song, st: &Style, kk: u64, seed: u64, ending: bool) -> Vec<(u8, u8)> {
     let (s, bar) = ((kk % 16) as usize, kk / 16);
-    let mut out = drum_hits(song, st, s);
+    let mut out = drum_hits(song, st, kk as usize);
     let big = matches!(song.style, 0..=2 | 8 | 9);
     let latin = matches!(song.style, 5 | 6);
     let every = song.fills as u64;
@@ -528,6 +751,11 @@ impl Hand {
     }
 }
 
+fn moved(n: u8, by: i8) -> u8 { (n as i32 + by as i32).clamp(0, 127) as u8 }
+
+/// The chord on 16th `kk`, for a line played in (the home key's first chord when there's no progression).
+pub fn chord_on(steps: &[Step], key: &Key, kk: u64) -> Chord { chord_at(steps, kk).map_or_else(|| key.stacked(0, 3), |h| h.1.clone()) }
+
 /// Everything that starts on 16th `kk` of the song.
 fn play(song: &Song, kk: u64, seed: u64, hand: &mut Hand, ending: bool) -> Vec<Hit> {
     let st = style(song.style);
@@ -537,10 +765,11 @@ fn play(song: &Song, kk: u64, seed: u64, hand: &mut Hand, ending: bool) -> Vec<H
     let here = chord_at(&song.steps, kk);
     // (with no progression, a line of your own plays over the home key's first chord)
     let home = song.key.stacked(0, 3);
-    for (note, v) in drummer(song, st, kk, seed, ending) { hits.push(hit(DRUMS, note, v, 1)); }
+    if song.click { if s % 4 == 0 { hits.push(hit(DRUMS, STICK, if s == 0 { 100 } else { 70 }, 1)); } }
+    else { for (note, v) in drummer(song, st, kk, seed, ending) { hits.push(hit(DRUMS, note, v, 1)); } }
     let chord = here.map_or(&home, |h| h.1);
     if let Some(l) = &song.bass_line {
-        if let Some(n) = l.starts(kk) { hits.push(hit(BASS, pitch(n.row, l, &song.key, chord, LOW[BASS]), if n.at % 16 == 0 { 104 } else { 92 }, n.len as u64)); }
+        if let Some(n) = l.starts(kk) { hits.push(hit(BASS, moved(pitch(n.row, l, &song.key, chord, LOW[BASS]), n.off), if n.vel > 0 { n.vel } else if n.at % 16 == 0 { 104 } else { 92 }, n.len as u64)); }
     } else if let Some((_, chord, next, _)) = here {
         for &(bs, len, tone) in st.bass {
             if bs != s { continue; }
@@ -549,7 +778,7 @@ fn play(song: &Song, kk: u64, seed: u64, hand: &mut Hand, ending: bool) -> Vec<H
             hits.push(hit(BASS, bass_note(chord, next, if up { '8' } else { tone }), if bs == 0 { 104 } else { 90 }, len as u64));
         }
     }
-    if let Some(n) = song.melody.starts(kk) { hits.push(hit(MELODY, pitch(n.row, &song.melody, &song.key, chord, LOW[MELODY]), if n.at % 4 == 0 { 100 } else { 88 }, n.len as u64)); }
+    if let Some(n) = song.melody.starts(kk) { hits.push(hit(MELODY, moved(pitch(n.row, &song.melody, &song.key, chord, LOW[MELODY]), n.off), if n.vel > 0 { n.vel } else if n.at % 4 == 0 { 100 } else { 88 }, n.len as u64)); }
     if let Some((idx, chord, _, change)) = here {
         let c = st.comp.iter().find(|c| c.0 == s).map(|c| c.1).or(if change && st.held { Some(8) } else { None });
         let rest = song.people && !change && s != 0 && st.comp.len() > 2 && chance(seed, kk, 6) < 0.12;       // a hit left out
@@ -561,6 +790,7 @@ fn play(song: &Song, kk: u64, seed: u64, hand: &mut Hand, ending: bool) -> Vec<H
             for &n in hand.to(song, idx, chord) { hits.push(hit(CHORDS, n, 92, (len as u64).min(left.max(1)))); }
         }
     }
+    if !song.quiet.is_empty() { hits.retain(|h| !song.quiet.contains(&(h.part, if h.part == DRUMS { h.note } else { 0 }, kk))); }
     if song.people { hands(&mut hits, kk, seed); }
     hits
 }
@@ -616,6 +846,7 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
         if k % 4 == 0 { song = shared.song.lock().unwrap().clone(); }   // tempo and choices take effect on the beat
         let felucca = shared.felucca();
         let sixteenth = Duration::from_secs_f64(60.0 / song.bpm.max(20) as f64 / 4.0);
+        shared.bpm.store(song.bpm as i64, Ordering::Relaxed);
         let st = style(song.style);
         let s = (k % 16) as u8;             // (the count-in is a whole bar: the song's 16ths fall the same)
         let swing_off = if st.swing && s % 4 == 2 { sixteenth.mul_f64(0.66) } else { Duration::ZERO };
@@ -624,10 +855,11 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
         let synth = shared.synth.load(Ordering::Relaxed);
         let mut q = shared.queue.lock().unwrap();
         let end = |q: &mut VecDeque<(Instant, Ev)>, out_q: &mut Vec<(Instant, Place, [u8; 3])>, h: &Held| {
-            if h.to == Place::Computer { if synth { q.push_back((at, Ev::Off(h.ch, h.note))); } } else { out_q.push((out_at, h.to.clone(), [0x80 | h.ch, h.note, 0])); }
+            if let Place::Sample(_) = h.to { if synth { q.push_back((at, Ev::Stop(h.ch as usize, h.note))); } } else if h.to == Place::Computer { if synth { q.push_back((at, Ev::Off(h.ch, h.note))); } } else { out_q.push((out_at, h.to.clone(), [0x80 | h.ch, h.note, 0])); }
         };
         // notes ending now
         held.retain(|h| if h.end <= k { end(&mut q, &mut out_q, h); false } else { true });
+        *shared.clock.lock().unwrap() = Some((t_k, k as i64 - lead as i64, sixteenth, st.swing));
         let ending = shared.ending.load(Ordering::Relaxed);
         if over.is_some_and(|o| k >= o) || (ending && k < lead) { shared.playing.store(false, Ordering::Relaxed); }
         let hits = if k < lead {
@@ -641,12 +873,10 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
             if ending && s == 0 { over = Some(k + 16); last_hits(&song, &mut hand, seed) } else { play(&song, kk, seed, &mut hand, ending) }
         };
         // the computer's sounds
-        let want = (st.bass_program, song.melody_sound);
+        let want = programs_of(&song);
         if synth && programs != Some(want) {
             programs = Some(want);
-            q.push_back((at, Ev::Program(CHANNEL[BASS], want.0)));
-            q.push_back((at, Ev::Program(CHANNEL[CHORDS], 0)));
-            q.push_back((at, Ev::Program(CHANNEL[MELODY], want.1)));
+            for i in 0..4 { q.push_back((at, Ev::Program(CHANNEL[i], want[i]))); }
         }
         // a chord or a melody note: what's still sounding of its part stops first
         for part in [CHORDS, MELODY] {
@@ -655,10 +885,15 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
         for Hit { part, note, vel: v, len, late } in hits {
             let late = Duration::from_micros(late);
             let p = &song.parts[part];
-            if !p.on { continue; }
+            if !p.on && !(song.click && part == DRUMS) { continue; }
             let ch = channel(part, p, felucca);
-            if p.place == Place::Computer {
+            if p.place.inside() {
                 if !synth { continue; }
+                if let Some((snd, who, n)) = shared.sample(&song, part, note) {
+                    q.push_back((at + late, Ev::Play(snd, who, n, v)));
+                    if part != DRUMS { held.push(Held { end: k + len.max(1), part, to: Place::Sample(String::new()), ch: who as u8, note: n }); }
+                    continue;
+                }
                 q.push_back((at + late, Ev::On(ch, note, if part == CHORDS { (v as u32 * 84 / 92) as u8 } else { v })));
                 if part == DRUMS { continue; }                  // (the synth's drums ring by themselves)
             } else {
@@ -666,7 +901,7 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
                 held.retain(|h| if h.to == p.place && h.ch == ch && h.note == note { end(&mut q, &mut out_q, h); false } else { true });
                 out_q.push((out_at + late, p.place.clone(), [0x90 | ch, note, v]));
             }
-            held.push(Held { end: k + len.max(1), part, to: p.place.clone(), ch, note });
+            held.push(Held { end: k + len.max(1), part, to: if p.place.inside() { Place::Computer } else { p.place.clone() }, ch, note });
         }
         // keep the queue in time order (swing puts some events later than the next 16th's)
         q.make_contiguous().sort_by_key(|e| e.0);
@@ -678,10 +913,11 @@ fn sequencer(shared: Arc<Shared>, count_in: bool) {
     let now = Instant::now();
     for (_, to, m) in out_q.drain(..) { if m[0] & 0xF0 == 0x80 { shared.send(&to, m); } }
     for h in held.drain(..) {
-        if h.to == Place::Computer { shared.queue.lock().unwrap().push_back((now, Ev::Off(h.ch, h.note))); } else { shared.send(&h.to, [0x80 | h.ch, h.note, 0]); }
+        if let Place::Sample(_) = h.to { shared.queue.lock().unwrap().push_back((now, Ev::Stop(h.ch as usize, h.note))); } else if h.to == Place::Computer { shared.queue.lock().unwrap().push_back((now, Ev::Off(h.ch, h.note))); } else { shared.send(&h.to, [0x80 | h.ch, h.note, 0]); }
     }
     shared.at.store(usize::MAX, Ordering::Relaxed);
     shared.step.store(usize::MAX, Ordering::Relaxed);
+    *shared.clock.lock().unwrap() = None;
     shared.running.store(false, Ordering::Relaxed);
 }
 
@@ -738,6 +974,59 @@ mod tests {
         }
     }
     #[test]
+    fn a_file_through_the_mixer() {
+        // a part's file is heard at the mixer's end, louder with its slider, and longer with more room
+        let s = Arc::new(Sound::new((0..9600).map(|i| (i as f32 * 0.03).sin()).collect(), 48_000.0).unwrap());
+        let b = Band::new();
+        let run = |vol: i64, room: i64| {
+            b.set_volume(MELODY, vol); b.set_room(MELODY, room);
+            let mut m = Mixer::new(None, 48_000).unwrap();
+            m.event(Ev::Play(s.clone(), MELODY, 60, 100));
+            let (mut l, mut r) = (vec![0f32; 24_000], vec![0f32; 24_000]);
+            for (a, b2) in l.chunks_mut(512).zip(r.chunks_mut(512)) { m.render(a, b2, &b.shared); }
+            let top = |v: &[f32]| v.iter().fold(0f32, |m, x| m.max(x.abs()));
+            (top(&l[..9600]), top(&l[20_000..]))
+        };
+        let (a, b2, c) = (run(127, 0), run(50, 0), run(127, 100));
+        assert!(a.0 > 0.2 && b2.0 < a.0 * 0.4 && a.1 < 1e-4 && c.1 > 0.01, "{a:?} {b2:?} {c:?}");
+    }
+    #[test]
+    fn sixty_four_steps() {
+        let mut song = Song { people: false, fills: 0, style: 8, ..song4(8) };
+        song.groove = [[0; 64]; 6]; song.groove[0][0] = 96; song.groove[1][63] = 118;
+        let on = |song: &Song| bars(song, 8, 1).iter().enumerate().filter(|(_, h)| h.iter().any(|h| h.part == DRUMS)).map(|(k, _)| k).collect::<Vec<_>>();
+        song.groove_bars = 4; assert_eq!(on(&song), [0, 63, 64, 127]);
+        song.groove_bars = 2; assert_eq!(on(&song), [0, 32, 64, 96]);
+        song.groove_bars = 1; assert_eq!(on(&song), [0, 16, 32, 48, 64, 80, 96, 112]);
+        song.quiet = vec![(DRUMS, KICK, 16)]; assert_eq!(on(&song), [0, 32, 48, 64, 80, 96, 112]);
+    }
+    #[test]
+    fn keys_land_on_the_beat() {
+        assert_eq!(nearest_step(4.4, false), Some(4)); assert_eq!(nearest_step(4.6, false), Some(5));
+        assert_eq!(nearest_step(-0.3, false), Some(0)); assert_eq!(nearest_step(-2.0, false), None);      // (the count-in)
+        assert_eq!(nearest_step(2.6, true), Some(2)); assert_eq!(nearest_step(2.1, true), Some(2)); assert_eq!(nearest_step(1.2, true), Some(1)); assert_eq!(nearest_step(4.0, true), Some(4));
+        assert_eq!(drum_key(60, 0), Some(0)); assert_eq!(drum_key(61, 0), None); assert_eq!(drum_key(38, 9), Some(1)); assert_eq!(drum_key(53, 0), Some(3));
+    }
+    #[test]
+    fn samples_play_in_tune() {
+        // 0.3 s of nothing, then a G3 (196 Hz) with overtones: starts at once, heard as G3, and plays any note
+        let rate = 44_100.0;
+        let mut x = vec![0f32; 13_230];
+        x.extend((0..88_200).map(|i| { let t = i as f32 / rate * std::f32::consts::TAU * 196.0; (t.sin() + 0.5 * (2.0 * t).sin() + 0.25 * (3.0 * t).sin()) * 0.2 }));
+        let s = Arc::new(Sound::new(x, rate).unwrap());
+        assert!(s.tuned); assert_eq!(s.note(), "G3"); assert!(s.x.len() > 88_000 && s.x.len() < 88_400);
+        for (note, hz) in [(55u8, 196.0f32), (67, 392.0), (48, 130.81), (60, 261.63)] {
+            let (mut l, mut r) = (vec![0f32; 9000], vec![0f32; 9000]);
+            let mut v = Voice::new(s.clone(), MELODY, note, 100, 48_000.0);
+            assert!(v.add(&mut l, &mut r, 48_000.0));
+            let got = crate::pitch::detect(&l[2000..6096], 48_000.0).unwrap();
+            assert!((1200.0 * (got / hz).log2()).abs() < 12.0, "{note}: {got} Hz");
+            v.off = true; assert!(!v.add(&mut l, &mut r, 48_000.0));           // let go: fades out
+        }
+        assert!(Sound::new(vec![0.0; 9000], rate).is_err()); assert!(Sound::new(vec![], rate).is_err());
+        assert!(!Sound::new((0..9000).map(|i| (chance(3, i, 1) - 0.5) as f32).collect(), rate).unwrap().x.is_empty());
+    }
+    #[test]
     fn smooth_chords() {
         let song = song4(0);
         let mut h = Hand::default();
@@ -761,7 +1050,7 @@ mod tests {
         assert_eq!(channel(CHORDS, &p[CHORDS], true), 15);      // the track picked on the FM-1, as before
         assert_eq!(channel(CHORDS, &p[CHORDS], false), 0);
         p[DRUMS].place = Place::Fm1; assert_eq!(channel(DRUMS, &p[DRUMS], true), 9);
-        p[BASS] = Part { on: true, place: Place::Gear("x".into()), channel: 16 }; assert_eq!(channel(BASS, &p[BASS], true), 15);
+        p[BASS] = Part { on: true, place: Place::Gear("x".into()), channel: 16, octave: 0, program: None }; assert_eq!(channel(BASS, &p[BASS], true), 15);
         p[BASS].place = Place::Computer; assert_eq!(channel(BASS, &p[BASS], true), 1);
     }
     /// The real sequencer playing a pretend synth (a MIDI port made here): every part on its channel, a part moved
@@ -781,11 +1070,11 @@ mod tests {
         let c = |root| Step { chord: Chord { root, tones: vec![0, 4, 7] }, beats: 2 };
         song.steps = vec![c(0), c(7)];
         song.bpm = 200;
-        for p in &mut song.parts { *p = Part { on: true, place: Place::Gear(name.clone()), channel: 0 }; }
+        for p in &mut song.parts { *p = Part { on: true, place: Place::Gear(name.clone()), channel: 0, octave: 0, program: None }; }
         song.parts[CHORDS].channel = 5;
-        let mut l = Line::new(true); l.put(crate::line::Note { at: 0, len: 3, row: 0 }); l.put(crate::line::Note { at: 8, len: 8, row: 4 });
+        let mut l = Line::new(true); l.put(crate::line::Note::new(0, 3, 0)); l.put(crate::line::Note::new(8, 8, 4));
         song.bass_line = Some(l);
-        song.melody.put(crate::line::Note { at: 4, len: 2, row: 7 });
+        song.melody.put(crate::line::Note::new(4, 2, 7));
         b.set_song(song.clone());
         b.look(None, &song.parts);
         assert!(b.outputs.contains(&name), "{:?}", b.outputs);

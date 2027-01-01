@@ -232,6 +232,34 @@ pub fn midi_file(steps: &[Step], bpm: u32, inversion: usize, octave: i8, bass: b
 #[derive(Clone, Copy)]
 struct Drawing { which: usize, note: crate::line::Note, was: bool, pressed: u8, moved: bool }
 
+/// Playing in: the part, and the note still held (the key, where it was put, when, and a 16th's length).
+struct Take { part: usize, held: Option<(u8, crate::line::Note, Instant, Duration)>, got: usize, /** the last note from a keyboard: the FM-1 may send it back */ kb: Option<Instant> }
+/// What a take can change.
+#[derive(Clone)]
+struct Before { groove: crate::band::Groove, groove_bars: u8, style: usize, bass: crate::line::Line, bass_mine: bool, melody: crate::line::Line }
+#[derive(Clone, PartialEq)]
+enum Ask { Open(String), New, Replace, Delete }
+
+fn file_name(path: &str) -> String { std::path::Path::new(path).file_stem().map_or_else(|| path.to_string(), |n| n.to_string_lossy().to_string()) }
+
+/// Songs are files in the settings folder, one each.
+fn songs_dir() -> Option<std::path::PathBuf> {
+    if cfg!(test) { return Some(std::env::temp_dir().join(format!("band-songs-test-{}", std::process::id()))); }
+    Some(dirs::config_dir()?.join(crate::SETTINGS_DIR).join("songs"))
+}
+/// A name that can be a file's: no slashes and the like.
+fn song_file(name: &str) -> Option<String> {
+    let n: String = name.trim().chars().map(|c| if c.is_control() || "/\\:*?\"<>|".contains(c) { '-' } else { c }).take(60).collect();
+    let n = n.trim().trim_start_matches('.').trim().to_string();
+    (!n.is_empty()).then_some(n)
+}
+fn song_list() -> Vec<String> {
+    let mut v: Vec<String> = songs_dir().and_then(|d| std::fs::read_dir(d).ok()).into_iter().flatten().flatten()
+        .filter(|e| e.path().extension().is_some_and(|x| x == "json")).filter_map(|e| Some(e.path().file_stem()?.to_string_lossy().to_string())).collect();
+    v.sort_by_key(|n| n.to_lowercase());
+    v
+}
+
 /// The panel's state.
 pub struct Chords {
     pub home: Key,
@@ -283,7 +311,24 @@ pub struct Chords {
     band_fills: u8,
     band_smooth: bool,
     band_delay: i64,
-    groove: [[u8; 16]; 6],
+    groove: crate::band::Groove,
+    groove_bars: u8,
+    groove_bar: u8,
+    /// your own sounds for the six drums, and whether their list is open
+    kit: [Option<String>; 6],
+    /// Connect: the film strip of sounds, and the folder of the user's own
+    strip: Option<crate::filmstrip::Strip>,
+    sounds_folder: Option<String>,
+    /// being played in (Record), and how it was before the last time (Undo)
+    take: Option<Take>,
+    before: Option<Before>,
+    quiet: Vec<(usize, u8, u64)>,
+    /// the song's name, how it was when last saved or opened, and a question waiting for its answer
+    song_name: String,
+    song_open: String,
+    song_saved: String,
+    song_ask: Option<Ask>,
+    song_says: String,
     euclid: [(u8, u8); 6],
     /// Analyze a song (analyze.rs) and Chord training (train.rs)
     pub analyzer: crate::analyze::Analyzer,
@@ -300,7 +345,8 @@ impl Default for Chords {
                  playing: None, sounding: vec![], held: None, release_at: None, held_since: None, current: None, heard: vec![], last_down: vec![], suggestions: vec![], note: String::new(), demo: Default::default(), rects: Default::default(),
                  band: crate::band::Band::new(), band_style: 0, band_parts: crate::band::default_parts(), bass_line: crate::line::Line::new(true), bass_mine: false, melody_line: crate::line::Line::new(false), melody_sound: 4,
                  line_bar: [0; 2], drawing: None, fm1_port: None, band_kept: None, band_looked: None,
-                 band_count_in: true, band_people: true, band_fills: 4, band_smooth: true, band_delay: 25, groove: crate::band::default_groove(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), quiz_out: Vec::new(), melody: Default::default() }
+                 band_count_in: true, band_people: true, band_fills: 4, band_smooth: true, band_delay: 25, groove: crate::band::default_groove(), groove_bars: 1, groove_bar: 0, kit: Default::default(), strip: None, sounds_folder: None, take: None, before: None, quiet: vec![],
+                 song_name: String::new(), song_open: String::new(), song_saved: String::new(), song_ask: None, song_says: String::new(), euclid: crate::band::default_euclid(), analyzer: Default::default(), trainer: Default::default(), quiz_out: Vec::new(), melody: Default::default() }
     }
 }
 
@@ -637,9 +683,11 @@ impl Chords {
     fn band_ui(&mut self, ui: &mut egui::Ui, out: &mut Vec<Vec<u8>>) {
         use crate::band::{BASS, GROOVE_ROWS, MELODY, STYLES};
         self.read_band();
+        self.played_in();
         ui.separator();
+        self.songs_ui(ui);
         ui.horizontal(|ui| {
-            ui.label(egui::RichText::new("Band").strong());
+            ui.label(egui::RichText::new("Bandleader").strong().size(20.0));
             let r = egui::ComboBox::from_id_salt("band-style").width(100.0).selected_text(STYLES[self.band_style]).show_ui(ui, |ui| {
                 for (i, n) in STYLES.iter().enumerate() { ui.selectable_value(&mut self.band_style, i, *n); }
             });
@@ -648,12 +696,13 @@ impl Chords {
                 let r = ui.button(if self.band.ending() { "■ Ending… stop now" } else { "■ Stop the band" }); self.mark("bandplay", r.rect);
                 if r.clicked() { self.band.end(); }
             } else {
-                let r = ui.add_enabled(!self.steps.is_empty() || self.band_style >= 8 || (self.bass_mine && self.band_parts[BASS].on && !self.bass_line.notes.is_empty()) || (self.band_parts[MELODY].on && !self.melody_line.notes.is_empty()), egui::Button::new("▶ Play with the band"))
+                let r = ui.add_enabled(!self.steps.is_empty() || self.band_style >= 8 || (self.bass_mine && self.band_parts[BASS].on && !self.bass_line.notes.is_empty()) || (self.band_parts[MELODY].on && !self.melody_line.notes.is_empty()), egui::Button::new("▶ Start the band"))
                     .on_hover_text("Each part plays where you pick below: play along on the FM-1's keys");
                 self.mark("bandplay", r.rect);
                 if r.clicked() { self.playing = None; self.off_all(out); self.band.start(self.band_count_in); }
             }
         });
+        self.record_ui(ui, out);
         self.plays_on(ui);
         ui.horizontal_wrapped(|ui| {
             let r = ui.checkbox(&mut self.band_people, "Like real players").on_hover_text("No two bars quite the same, small differences in timing and loudness, and a real ending when you press Stop");
@@ -677,23 +726,7 @@ impl Chords {
         });
         if self.bass_mine { self.line_ui(ui, 0); }
         if self.band_parts[crate::band::MELODY].on { self.line_ui(ui, 1); }
-        if self.band_style == 8 {
-            ui.label(egui::RichText::new("My groove: click a step to add a hit, again for an accent, again to clear").size(13.0).color(Color32::from_gray(170)));
-            let at16 = None::<usize>;
-            for (row, (name, _)) in GROOVE_ROWS.iter().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.add_sized([64.0, 18.0], egui::Label::new(egui::RichText::new(*name).size(13.0)));
-                    for st in 0..16 {
-                        let (r, resp) = ui.allocate_exact_size(egui::vec2(20.0, 18.0), Sense::click());
-                        let v = self.groove[row][st];
-                        let fill = match v { 0 => if st % 4 == 0 { Color32::from_gray(70) } else { Color32::from_gray(45) }, 1..=100 => Color32::from_rgb(214, 132, 52), _ => Color32::from_rgb(255, 196, 40) };
-                        ui.painter().rect_filled(r.shrink(1.5), 3.0, fill);
-                        if at16 == Some(st) { ui.painter().rect_stroke(r, 3.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside); }
-                        if resp.clicked() { self.groove[row][st] = match v { 0 => 96, 1..=100 => 118, _ => 0 }; }
-                    }
-                });
-            }
-        }
+        if self.band_style == 8 { self.groove_ui(ui); }
         if self.band_style == 9 {
             ui.label(egui::RichText::new("Euclid: each drum's hits spread as evenly as they go round a circle of 16 steps; turn the circle to move the accent").size(13.0).color(Color32::from_gray(170)));
             for line in 0..3 { ui.horizontal(|ui| {
@@ -729,52 +762,404 @@ impl Chords {
         }
         if let Some(e) = &self.band.error { ui.label(egui::RichText::new(e).size(13.0).color(Color32::from_rgb(255, 196, 40))); }
         // what the band plays, every frame (it reads it on the beat)
-        self.band.set_song(crate::band::Song {
-            steps: self.steps.clone(), bpm: self.bpm, inversion: self.inversion, octave: self.octave, style: self.band_style,
-            parts: self.band_parts.clone(), bass_line: self.bass_mine.then(|| self.bass_line.clone()), melody: self.melody_line.clone(), melody_sound: self.melody_sound, key: self.home,
-            people: self.band_people, fills: self.band_fills, smooth: self.band_smooth,
-            groove: self.groove, fm1_delay: self.band_delay, euclid: self.euclid,
-        });
+        let song = self.playing_song();
+        let mut files: Vec<String> = song.kit.iter().flatten().chain(self.kit.iter().flatten()).cloned().collect();
+        for p in song.parts.iter().chain(&self.band_parts) { if let crate::band::Place::Sample(f) = &p.place { files.push(f.clone()); } }
+        if let Some(s) = &self.strip { files.extend(s.near()); }
+        self.band.read(&files);
+        self.band.only(&files);
+        self.band.set_song(song);
         self.band.look(self.fm1_port.as_deref(), &self.band_parts);
         self.band.keep();
         if self.drawing.is_none() { self.keep_band(false); }
     }
 
-    /// Each part of the band: on or off, where it plays, its channel, and how loud it is on this computer.
-    fn plays_on(&mut self, ui: &mut egui::Ui) {
-        use crate::band::{Place, PARTS};
-        let outputs = self.band.outputs.clone();
-        egui::Grid::new("plays-on").num_columns(3).spacing([8.0, 6.0]).show(ui, |ui| {
-            for t in ["Part", "Plays on", "Loudness or channel"] { ui.label(egui::RichText::new(t).strong().size(16.0)); }
-            ui.end_row();
-            for (i, name) in PARTS.iter().enumerate() {
-                let p = &mut self.band_parts[i];
-                let r = ui.checkbox(&mut p.on, *name);
-                self.rects.entry(format!("part{name}")).or_insert(r.rect);
-                let gone = matches!(&p.place, Place::Gear(n) if !outputs.contains(n));
-                let text = match &p.place { Place::Computer => "Computer".to_string(), Place::Fm1 => "FM-1".into(), Place::Gear(n) if gone => format!("{n}: unplugged"), Place::Gear(n) => n.clone() };
-                let mut shown = egui::RichText::new(text); if gone { shown = shown.color(Color32::from_rgb(255, 196, 40)); }
-                let r = egui::ComboBox::from_id_salt(("plays-on", i)).width(190.0).truncate().selected_text(shown).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut p.place, Place::Computer, "Computer");
-                    ui.selectable_value(&mut p.place, Place::Fm1, "FM-1");
-                    if !outputs.is_empty() { ui.separator(); }
-                    for o in &outputs { ui.selectable_value(&mut p.place, Place::Gear(o.clone()), o); }
-                });
-                self.rects.entry(format!("on{name}")).or_insert(r.response.rect);
-                if p.place == Place::Computer {
-                    let mut v = self.band.volume(i);
-                    if ui.add(crate::proslider::ProSlider::new(&mut v, 0..=127).show_value(false)).changed() { self.band.set_volume(i, v); }
-                } else {
-                    let usual = if p.place == Place::Fm1 { if i == 0 { "Usual (10)".to_string() } else { "Usual".into() } } else { format!("Usual ({})", crate::band::channel(i, &crate::band::Part { channel: 0, ..p.clone() }, false) + 1) };
-                    let r = egui::ComboBox::from_id_salt(("channel", i)).width(84.0).selected_text(if p.channel == 0 { usual.clone() } else { p.channel.to_string() }).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut p.channel, 0, usual.clone());
-                        for c in 1..=16u8 { ui.selectable_value(&mut p.channel, c, c.to_string()); }
-                    });
-                    r.response.on_hover_text("The MIDI channel the other instrument listens to. On the FM-1, \"Usual\" is the track picked on it");
+    /// What the band plays now: with the film strip open, the sound in its light.
+    fn playing_song(&self) -> crate::band::Song {
+        let mut s = self.song();
+        if let Some((t, f)) = self.strip.as_ref().and_then(|t| Some((t, t.trying()?))) { crate::filmstrip::wear(&mut s.parts, &mut s.kit, t.part, t.drum, f); }
+        s
+    }
+    /// The song as it is.
+    fn song(&self) -> crate::band::Song {
+        use crate::band::DRUMS;
+        // (played in with no drums to hear: a stick on each beat)
+        let click = self.take.is_some() && (!self.band_parts[DRUMS].on || self.band_style == 8 && self.groove.iter().all(|r| r[..self.groove_bars as usize * 16].iter().all(|v| *v == 0)));
+        crate::band::Song {
+            steps: self.steps.clone(), bpm: self.bpm, inversion: self.inversion, octave: self.octave, style: self.band_style,
+            parts: self.band_parts.clone(), bass_line: self.bass_mine.then(|| self.bass_line.clone()), melody: self.melody_line.clone(), melody_sound: self.melody_sound, key: self.home,
+            people: self.band_people, fills: self.band_fills, smooth: self.band_smooth,
+            groove: self.groove, groove_bars: self.groove_bars, kit: self.kit.clone(), quiet: self.quiet.clone(), click, fm1_delay: self.band_delay, euclid: self.euclid,
+        }
+    }
+
+    /// The song's name, Save, Open, New and Delete.
+    fn songs_ui(&mut self, ui: &mut egui::Ui) {
+        let changed = self.changed();
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Song").strong());
+            let r = ui.add(egui::TextEdit::singleline(&mut self.song_name).hint_text("Name your song").desired_width(150.0)); self.mark("songname", r.rect);
+            let r = ui.add_enabled(song_file(&self.song_name).is_some() && (changed || self.song_name != self.song_open), egui::Button::new("Save")).on_hover_text("Keeps the chords, tempo, drums, lines and sounds"); self.mark("songsave", r.rect);
+            if r.clicked() { self.save_song(false); }
+            let r = egui::ComboBox::from_id_salt("open-song").width(70.0).selected_text("Open").show_ui(ui, |ui| {
+                let all = song_list();
+                if all.is_empty() { ui.label("No songs saved yet"); }
+                all.into_iter().find(|n| ui.selectable_label(*n == self.song_open, n).clicked())
+            });
+            self.mark("songopen", r.response.rect);
+            if let Some(n) = r.inner.flatten() { if changed { self.song_ask = Some(Ask::Open(n)); } else { self.open_song(&n); } }
+            let r = ui.button("New"); self.mark("songnew", r.rect);
+            if r.clicked() { if changed { self.song_ask = Some(Ask::New); } else { self.new_song(); } }
+            if !self.song_open.is_empty() { let r = ui.button("Delete"); self.mark("songdelete", r.rect); if r.clicked() { self.song_ask = Some(Ask::Delete); } }
+        });
+        if let Some(ask) = self.song_ask.clone() {
+            let (text, yes, no) = match &ask {
+                Ask::Open(_) | Ask::New => ("Save the song you have now first?".to_string(), "Save it", Some("Don't save")),
+                Ask::Replace => (format!("You already have a song called {}. Replace it?", song_file(&self.song_name).unwrap_or_default()), "Replace", None),
+                Ask::Delete => (format!("Delete {}?", self.song_open), "Delete", None),
+            };
+            ui.label(egui::RichText::new(text).size(15.0).color(Color32::from_rgb(255, 196, 40)));
+            ui.horizontal(|ui| {
+                let y = ui.button(yes); self.mark("askyes", y.rect);
+                let n = no.map(|n| { let r = ui.button(n); self.mark("askno", r.rect); r.clicked() }).unwrap_or(false);
+                if ui.button("Cancel").clicked() { self.song_ask = None; }
+                if y.clicked() {
+                    self.song_ask = None;
+                    match &ask {
+                        Ask::Replace => { self.save_song(true); }
+                        Ask::Delete => self.delete_song(),
+                        _ if song_file(&self.song_name).is_none() => self.song_says = "Type a name for it, then press Save.".into(),
+                        // (not saved: its name is another song's, and that's asked)
+                        _ => if self.save_song(false) { if let Ask::Open(n) = &ask { self.open_song(n); } else { self.new_song(); } }
+                    }
+                } else if n {
+                    self.song_ask = None;
+                    if let Ask::Open(n) = &ask { self.open_song(n); } else { self.new_song(); }
                 }
-                ui.end_row();
+            });
+        }
+        if !self.song_says.is_empty() { ui.label(egui::RichText::new(&self.song_says).size(13.0).color(Color32::from_gray(180))); }
+    }
+
+    /// What's in a song: the band's choices, without this computer's timing.
+    fn song_json(&self) -> String {
+        let mut v = self.band_json();
+        if let Some(o) = v.as_object_mut() { for k in ["delay", "song", "folder"] { o.remove(k); } }
+        v.to_string()
+    }
+    fn changed(&self) -> bool {
+        let now = self.song_json();
+        now != self.song_saved && !(self.song_open.is_empty() && now == Chords::default().song_json())
+    }
+    /// Writes the song under its name; false when it isn't written (another has that name: asked first).
+    fn save_song(&mut self, replace: bool) -> bool {
+        let (Some(name), Some(d)) = (song_file(&self.song_name), songs_dir()) else { return false };
+        let f = d.join(format!("{name}.json"));
+        if !replace && name != self.song_open && f.exists() { self.song_ask = Some(Ask::Replace); return false; }
+        let s = self.song_json();
+        // (beside it first, then in its place: never half a song)
+        let part = d.join(format!("{name}.part"));
+        match std::fs::create_dir_all(&d).and_then(|_| std::fs::write(&part, &s)).and_then(|_| std::fs::rename(&part, &f)) {
+            Ok(()) => { self.song_says = format!("Saved: {name}"); self.song_name = name.clone(); self.song_open = name; self.song_saved = s; true }
+            Err(e) => { self.song_says = format!("Couldn't save it: {e}"); false }
+        }
+    }
+    fn open_song(&mut self, name: &str) {
+        let got = songs_dir().and_then(|d| std::fs::read_to_string(d.join(format!("{name}.json"))).ok()).and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()).filter(|v| v.is_object());
+        let Some(v) = got else { self.song_says = format!("Couldn't read {name}"); return };
+        self.fresh(&v);
+        self.song_name = name.into(); self.song_open = name.into();
+        self.song_saved = self.song_json();
+        self.song_says = format!("Opened: {name}");
+    }
+    fn new_song(&mut self) {
+        self.fresh(&serde_json::json!({}));
+        self.song_name.clear(); self.song_open.clear(); self.song_says.clear();
+        self.song_saved = self.song_json();
+    }
+    /// Everything as in a new song, then what `v` holds.
+    fn fresh(&mut self, v: &serde_json::Value) {
+        self.stop_take();
+        self.before = None;
+        self.strip = None;
+        self.band.stop();
+        let mut base = Chords::default().band_json();
+        if let Some(o) = base.as_object_mut() { o.remove("delay"); }
+        self.take_band(&base);
+        let mut v = v.clone();
+        if let Some(o) = v.as_object_mut() { o.remove("delay"); }
+        self.take_band(&v);
+        self.view = self.home;
+    }
+    fn delete_song(&mut self) {
+        let Some(d) = songs_dir() else { return };
+        // (kept in a folder of its own, not destroyed)
+        let bin = d.join("Deleted");
+        let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        match std::fs::create_dir_all(&bin).and_then(|_| std::fs::rename(d.join(format!("{}.json", self.song_open)), bin.join(format!("{} {secs}.json", self.song_open)))) {
+            Ok(()) => { let n = std::mem::take(&mut self.song_open); self.song_name.clear(); self.song_saved.clear(); self.song_says = format!("Deleted: {n}. It's still on the screen until you open another or press New."); }
+            Err(e) => self.song_says = format!("Couldn't delete it: {e}"),
+        }
+    }
+
+    /// Record: play a part on the keys and the band keeps it.
+    fn record_ui(&mut self, ui: &mut egui::Ui, out: &mut Vec<Vec<u8>>) {
+        use crate::band::{BASS, DRUMS, MELODY};
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new("Play it in").strong());
+            for (part, name) in [(DRUMS, "Drums"), (BASS, "Bass"), (MELODY, "Melody")] {
+                let on = self.take.as_ref().is_some_and(|t| t.part == part);
+                let b = egui::Button::new(if on { format!("■ Stop {name}") } else { format!("● {name}") }).fill(if on { Color32::from_rgb(190, 40, 40) } else { Color32::from_rgb(90, 36, 36) });
+                let r = ui.add(b).on_hover_text("Press it, wait for the count-in, and play: what you play is kept, moved to the beat");
+                self.mark(format!("rec{part}"), r.rect);
+                if r.clicked() { if on { self.stop_take(); } else { self.start_take(part, out); } }
+            }
+            let r = ui.add_enabled(self.before.is_some() && self.take.is_none(), egui::Button::new("Undo")).on_hover_text("Takes off what you last played in"); self.mark("recundo", r.rect);
+            if r.clicked() { if let Some(b) = self.before.take() { self.groove = b.groove; self.groove_bars = b.groove_bars; self.band_style = b.style; self.bass_line = b.bass; self.bass_mine = b.bass_mine; self.melody_line = b.melody; } }
+        });
+        if let Some(t) = &self.take {
+            let counting = self.band.step().is_none();
+            let text = match (counting, t.part == DRUMS) {
+                (true, _) => "Get ready: 1, 2, 3, 4…".to_string(),
+                (_, true) => format!("Recording. C kick, D snare, E clap, F hat, G open hat, A ride. Hits so far: {}", t.got),
+                _ => format!("Recording, one note at a time. It goes round, so you can play over it. Notes so far: {}", t.got),
+            };
+            ui.label(egui::RichText::new(text).size(16.0).color(Color32::from_rgb(255, 120, 110)));
+            ui.ctx().request_repaint();
+        }
+    }
+    fn start_take(&mut self, part: usize, out: &mut Vec<Vec<u8>>) {
+        use crate::band::{BASS, DRUMS};
+        self.stop_take();
+        self.before = Some(Before { groove: self.groove, groove_bars: self.groove_bars, style: self.band_style, bass: self.bass_line.clone(), bass_mine: self.bass_mine, melody: self.melody_line.clone() });
+        self.band_parts[part].on = true;
+        if part == DRUMS { self.band_style = 8; } else {
+            if part == BASS { self.bass_mine = true; }
+            // (an empty line: room for four bars)
+            let l = if part == BASS { &mut self.bass_line } else { &mut self.melody_line };
+            if l.notes.is_empty() { l.bars = 4; }
+        }
+        self.quiet.clear();
+        self.take = Some(Take { part, held: None, got: 0, kb: None });
+        *crate::keys::TAP.lock().unwrap() = Some(vec![]);
+        if !self.band.playing() {
+            self.playing = None; self.off_all(out);
+            self.band.set_song(self.song());
+            self.band.start(true);
+            if !self.band.playing() { self.stop_take(); self.before = None; }
+        }
+    }
+    fn stop_take(&mut self) {
+        self.let_key_go(Instant::now(), None);
+        if self.take.take().is_some_and(|t| t.got == 0) { self.undo_nothing(); }
+        *crate::keys::TAP.lock().unwrap() = None;
+    }
+    /// Nothing was played: everything as before, and nothing to undo.
+    fn undo_nothing(&mut self) { if let Some(b) = self.before.take() { self.band_style = b.style; self.bass_mine = b.bass_mine; self.bass_line.bars = b.bass.bars; self.melody_line.bars = b.melody.bars; } }
+
+    /// The held note gets its length, never past `upto` (the next note's step).
+    fn let_key_go(&mut self, at: Instant, upto: Option<u8>) {
+        let Some(t) = self.take.as_mut() else { return };
+        let (part, Some((_, n, from, len))) = (t.part, t.held.take()) else { return };
+        let mut steps = ((at.saturating_duration_since(from).as_secs_f64() / len.as_secs_f64()).round().clamp(1.0, 64.0)) as u8;
+        if let Some(u) = upto.filter(|u| *u > n.at) { steps = steps.min(u - n.at); }
+        let l = if part == crate::band::BASS { &mut self.bass_line } else { &mut self.melody_line };
+        // (still there: not replaced since)
+        if l.notes.iter().any(|o| o.at == n.at && o.row == n.row && o.off == n.off) { l.put(crate::line::Note { len: steps, ..n }); }
+    }
+
+    /// The keys played since the last frame go into the part being played in.
+    fn played_in(&mut self) {
+        if self.take.is_none() { return; }
+        if !self.band.playing() { self.stop_take(); return; }
+        let taps = crate::keys::TAP.lock().unwrap().as_mut().map(std::mem::take).unwrap_or_default();
+        for t in taps { if let Some((k, len)) = self.band.when(t.at) { self.tap(t, k, len); } }
+        if let Some(k) = self.band.step() {
+            match self.take.as_ref().map(|t| t.part) {
+                Some(crate::band::DRUMS) => self.groove_bar = (k / 16 % self.groove_bars as usize) as u8,
+                Some(p) => { let w = (p != crate::band::BASS) as usize; let bars = if w == 0 { self.bass_line.bars } else { self.melody_line.bars }; self.line_bar[w] = (k / 16 % bars as usize) as u8; }
+                None => {}
+            }
+        }
+    }
+    /// One key, down or up, nearest to 16th `k` of the song.
+    fn tap(&mut self, t: crate::keys::Tap, k: u64, len: Duration) {
+        use crate::band::{drum_key, Place, BASS, DRUMS, GROOVE_ROWS, LOW};
+        let Some(take) = self.take.as_mut() else { return };
+        let part = take.part;
+        if t.fm1 {
+            // what the FM-1 sends back: a keyboard's note that went to it, or the band's own
+            if take.kb.is_some_and(|a| t.at.saturating_duration_since(a) < Duration::from_millis(60)) || t.on && self.band.echo(t.note, t.at) { return; }
+        } else if t.on { take.kb = Some(t.at); }
+        if part == DRUMS {
+            if !t.on { return; }
+            let Some(row) = drum_key(t.note, t.channel) else { return };
+            take.got += 1;
+            let vel = t.vel.clamp(30, 127);
+            self.groove[row][(k % (self.groove_bars as u64 * 16)) as usize] = vel;
+            self.quiet.push((DRUMS, GROOVE_ROWS[row].1, k));
+            if !(self.band_parts[DRUMS].place == Place::Fm1 && t.fm1 && t.channel == 9) { let s = self.song(); self.band.sound(&s, DRUMS, GROOVE_ROWS[row].1, vel); }
+        } else {
+            if !t.on { if take.held.as_ref().is_some_and(|h| h.0 == t.note) { self.let_key_go(t.at, None); } return; }
+            take.got += 1;
+            // a bass stays low, wherever it's played
+            let mut note = t.note as i32;
+            if part == BASS { while note > 52 { note -= 12; } }
+            let chord = crate::band::chord_on(&self.steps, &self.home, k);
+            let (key, which) = (self.home, (part != BASS) as usize);
+            let line = if part == BASS { &mut self.bass_line } else { &mut self.melody_line };
+            let at = (k % line.steps() as u64) as u8;
+            let (row, off) = crate::line::fit(note, [8, 15][which], line, &key, &chord, LOW[part]);
+            let n = crate::line::Note { off, vel: t.vel.clamp(30, 127), ..crate::line::Note::new(at, 1, row) };
+            self.let_key_go(t.at, Some(at));
+            if part == BASS { &mut self.bass_line } else { &mut self.melody_line }.put(n);
+            if let Some(take) = self.take.as_mut() { take.held = Some((t.note, n, t.at, len)); }
+            self.quiet.push((part, 0, k));
+            // (played on the FM-1, or through it: it sounded there already)
+            if self.band_parts[part].place != Place::Fm1 { let s = self.song(); self.band.sound(&s, part, note.clamp(0, 127) as u8, n.vel); }
+        }
+        if self.quiet.len() > 64 { self.quiet.remove(0); }
+    }
+
+    /// My groove: six drums, 16 steps a bar, one to four bars.
+    fn groove_ui(&mut self, ui: &mut egui::Ui) {
+        use crate::band::GROOVE_ROWS;
+        ui.label(egui::RichText::new("My groove: click a step to add a hit, again for an accent, again to clear").size(15.0).color(Color32::from_gray(190)));
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Bars");
+            for n in 1..=4u8 {
+                let r = ui.selectable_label(self.groove_bars == n, n.to_string()); self.mark(format!("gbars{n}"), r.rect);
+                if r.clicked() {
+                    // (the new bars start as the ones there, so the beat goes on)
+                    let had = self.groove_bars as usize * 16;
+                    for row in &mut self.groove { for s in had..n as usize * 16 { row[s] = row[s % had]; } }
+                    self.groove_bars = n;
+                }
+            }
+            if self.groove_bars > 1 {
+                ui.separator(); ui.label("Show bar");
+                for n in 0..self.groove_bars { let r = ui.selectable_value(&mut self.groove_bar, n, (n + 1).to_string()); self.mark(format!("gbar{n}"), r.rect); }
             }
         });
+        self.groove_bar = self.groove_bar.min(self.groove_bars - 1);
+        let first = self.groove_bar as usize * 16;
+        ui.horizontal_wrapped(|ui| {
+            if self.groove_bars > 1 {
+                let r = ui.button(format!("Copy bar {} to the others", self.groove_bar + 1)); self.mark("gcopy", r.rect);
+                if r.clicked() { for row in &mut self.groove { for s in 0..64 { row[s] = row[first + s % 16]; } } }
+            }
+            let r = ui.button(if self.groove_bars > 1 { "Clear this bar" } else { "Clear" }); self.mark("gclear", r.rect);
+            if r.clicked() { for row in &mut self.groove { row[first..first + 16].fill(0); } }
+        });
+        let now = self.band.step().map(|k| k % (self.groove_bars as usize * 16));
+        for (row, (name, _)) in GROOVE_ROWS.iter().enumerate() {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 2.0;
+                ui.add_sized([64.0, 22.0], egui::Label::new(egui::RichText::new(*name).size(14.0)));
+                for st in 0..16 {
+                    let (r, resp) = ui.allocate_exact_size(egui::vec2(21.0, 22.0), Sense::click());
+                    self.mark(format!("g{row}-{st}"), r);
+                    let v = self.groove[row][first + st];
+                    let fill = match v { 0 => if st % 4 == 0 { Color32::from_gray(70) } else { Color32::from_gray(45) }, 1..=100 => Color32::from_rgb(214, 132, 52), _ => Color32::from_rgb(255, 196, 40) };
+                    ui.painter().rect_filled(r.shrink(1.0), 3.0, fill);
+                    if now == Some(first + st) { ui.painter().rect_stroke(r, 3.0, Stroke::new(1.5, Color32::WHITE), egui::StrokeKind::Inside); }
+                    if resp.clicked() { self.groove[row][first + st] = match v { 0 => 96, 1..=100 => 118, _ => 0 }; }
+                }
+            });
+        }
+    }
+
+    /// Each instrument: on or off, where it plays, Connect, and its Loudness, Effects and Room on this computer.
+    fn plays_on(&mut self, ui: &mut egui::Ui) {
+        use crate::band::{File, Place, DRUMS, GROOVE_ROWS, PARTS};
+        use crate::proslider::ProSlider;
+        let outputs = self.band.outputs.clone();
+        let (grey, amber) = (Color32::from_gray(190), Color32::from_rgb(255, 196, 40));
+        for (i, name) in PARTS.iter().enumerate() {
+            egui::Frame::new().fill(Color32::from_gray(38)).corner_radius(6.0).inner_margin(6.0).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let p = &mut self.band_parts[i];
+                    let r = ui.add_sized([86.0, 24.0], egui::Checkbox::new(&mut p.on, egui::RichText::new(*name).size(17.0).strong()));
+                    self.rects.entry(format!("part{name}")).or_insert(r.rect);
+                    let gone = matches!(&p.place, Place::Gear(n) if !outputs.contains(n));
+                    let text = match &p.place { Place::Computer => "Computer".to_string(), Place::Fm1 => "FM-1".into(), Place::Gear(n) if gone => format!("{n}: unplugged"), Place::Gear(n) => n.clone(), Place::Sample(f) => file_name(f) };
+                    let mut shown = egui::RichText::new(text); if gone { shown = shown.color(amber); }
+                    let r = egui::ComboBox::from_id_salt(("plays-on", i)).width(170.0).truncate().selected_text(shown).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut p.place, Place::Computer, "Computer");
+                        ui.selectable_value(&mut p.place, Place::Fm1, "FM-1");
+                        if !outputs.is_empty() { ui.separator(); }
+                        for o in &outputs { ui.selectable_value(&mut p.place, Place::Gear(o.clone()), o); }
+                    });
+                    self.rects.entry(format!("on{name}")).or_insert(r.response.rect);
+                    let open = self.strip.as_ref().is_some_and(|s| s.part == i);
+                    let r = ui.add(egui::Button::new(egui::RichText::new("Connect").size(16.0)).selected(open)).on_hover_text("See and hear the sounds on a strip of film, and click the one you want: the band's, or any on this computer");
+                    self.rects.entry(format!("connect{name}")).or_insert(r.rect);
+                    if r.clicked() { let now = p.program; self.strip = if open { None } else { Some(crate::filmstrip::Strip::new(i, now)) }; }
+                });
+                if matches!(self.band_parts[i].place, Place::Computer | Place::Sample(_)) {
+                    ui.horizontal(|ui| {
+                        let w = ((ui.available_width() - 16.0) / 3.0).clamp(110.0, 170.0);
+                        ui.spacing_mut().slider_width = w;
+                        let mut one = |ui: &mut egui::Ui, title: &str, mut v: i64, top: i64| {
+                            ui.vertical(|ui| { ui.set_width(w); ui.label(egui::RichText::new(title).size(14.0).color(grey)); ui.add(ProSlider::new(&mut v, 0..=top).show_value(false)).changed().then_some(v) }).inner
+                        };
+                        if let Some(v) = one(ui, "Loudness", self.band.volume(i), 127) { self.band.set_volume(i, v); }
+                        if let Some(v) = one(ui, &format!("Effects: {}", crate::mix::EFFECTS[i]), self.band.effect(i), 100) { self.band.set_effect(i, v); }
+                        if let Some(v) = one(ui, "Room", self.band.room(i), 100) { self.band.set_room(i, v); }
+                    });
+                } else {
+                    ui.horizontal(|ui| {
+                        let p = &mut self.band_parts[i];
+                        let usual = if p.place == Place::Fm1 { if i == 0 { "Usual (10)".to_string() } else { "Usual".into() } } else { format!("Usual ({})", crate::band::channel(i, &crate::band::Part { channel: 0, ..p.clone() }, false) + 1) };
+                        ui.label(egui::RichText::new("Channel").size(14.0).color(grey));
+                        let r = egui::ComboBox::from_id_salt(("channel", i)).width(84.0).selected_text(if p.channel == 0 { usual.clone() } else { p.channel.to_string() }).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut p.channel, 0, usual.clone());
+                            for c in 1..=16u8 { ui.selectable_value(&mut p.channel, c, c.to_string()); }
+                        });
+                        r.response.on_hover_text("The MIDI channel the other instrument listens to. On the FM-1, \"Usual\" is the track picked on it");
+                        ui.label(egui::RichText::new("Its own knobs set its sound").size(14.0).color(grey));
+                    });
+                }
+                // the files connected
+                if i == DRUMS {
+                    if self.kit.iter().any(|k| k.is_some()) { ui.horizontal_wrapped(|ui| {
+                        for (d, (drum, _)) in GROOVE_ROWS.iter().enumerate() {
+                            let Some(f) = self.kit[d].clone() else { continue };
+                            let bad = matches!(self.band.file(&f), Some(File::Bad(_)));
+                            if ui.button(egui::RichText::new(format!("{drum}: {}{} ✖", file_name(&f), if bad { ", can't be read" } else { "" })).color(if bad { amber } else { Color32::WHITE })).on_hover_text("Click to take it off").clicked() { self.kit[d] = None; }
+                        }
+                    }); }
+                } else if let Place::Sample(f) = self.band_parts[i].place.clone() {
+                    ui.horizontal(|ui| match self.band.file(&f) {
+                        Some(File::Bad(e)) => { ui.label(egui::RichText::new(format!("This file can't be read ({e}). Press Connect to pick another.")).size(14.0).color(amber)); }
+                        Some(File::Ready(s)) => {
+                            ui.label(egui::RichText::new(if s.tuned { format!("In tune: its note is {}", s.note()) } else { "No clear note in it".into() }).size(14.0).color(grey));
+                            let p = &mut self.band_parts[i];
+                            ui.label("Octave");
+                            if ui.small_button("−").clicked() { p.octave = (p.octave - 1).max(-3); }
+                            ui.label(format!("{:+}", p.octave));
+                            if ui.small_button("+").clicked() { p.octave = (p.octave + 1).min(3); }
+                        }
+                        _ => { ui.spinner(); }
+                    });
+                }
+                if self.strip.as_ref().is_some_and(|s| s.part == i) { self.strip_ui(ui); }
+            });
+        }
+    }
+    fn strip_ui(&mut self, ui: &mut egui::Ui) {
+        use crate::band::{CHORDS, MELODY};
+        use crate::filmstrip::Done;
+        let Some(mut strip) = self.strip.take() else { return };
+        let song = self.song();
+        // does the band play this part now? Else the strip plays a few notes itself
+        let live = self.band.playing() && match strip.part { MELODY => song.parts[MELODY].on && !song.melody.notes.is_empty(), CHORDS => !song.steps.is_empty(), crate::band::BASS => !song.steps.is_empty() || song.bass_line.is_some(), _ => strip.drum.is_none() };
+        match strip.ui(ui, &mut self.band, &song, live, &mut self.sounds_folder) {
+            Done::No => self.strip = Some(strip),
+            Done::Close => {}
+            Done::Use(f) => crate::filmstrip::wear(&mut self.band_parts, &mut self.kit, strip.part, strip.drum, &f),
+        }
     }
 
     /// Your own line on its grid: 0 the bass, 1 the melody. Click for a note, drag right to hold it, click it to take
@@ -803,15 +1188,6 @@ impl Chords {
             if ui.small_button("+").clicked() { line.octave = (line.octave + 1).min(2); }
             if ui.add_enabled(!line.notes.is_empty(), egui::Button::new("Clear")).clicked() { line.notes.clear(); }
         });
-        if which == 1 && self.band_parts[part].place == crate::band::Place::Computer {
-            let sounds = crate::band::MELODY_SOUNDS;
-            ui.horizontal(|ui| {
-                ui.label("Sound");
-                egui::ComboBox::from_id_salt("melody-sound").selected_text(sounds.iter().find(|s| s.1 == self.melody_sound).map_or("Electric piano", |s| s.0)).show_ui(ui, |ui| {
-                    for (n, p) in sounds { ui.selectable_value(&mut self.melody_sound, p, n); }
-                });
-            });
-        }
         let line = if which == 0 { &mut self.bass_line } else { &mut self.melody_line };
         let (names, h) = (44.0, if which == 0 { 22.0 } else { 18.0 });
         let w = ((ui.available_width().min(ui.clip_rect().width() - 16.0) - names - 2.0) / 16.0).clamp(18.0, 28.0);
@@ -827,7 +1203,7 @@ impl Chords {
             if pressed && resp.contains_pointer() && p.x >= r.min.x + names {
                 let (s, row) = find(p);
                 let old = line.on_step(first + s).filter(|n| n.row == row);
-                let n = old.unwrap_or(Note { at: first + s, len: 1, row });
+                let n = old.unwrap_or(Note::new(first + s, 1, row));
                 if old.is_none() { line.put(n); hear = Some(row); }
                 self.drawing = Some(Drawing { which, note: n, was: old.is_some(), pressed: first + s, moved: false });
             } else if let Some(d) = self.drawing.as_mut().filter(|d| d.which == which && down) {
@@ -860,11 +1236,15 @@ impl Chords {
         for n in line.notes.iter().filter(|n| n.at < first + 16 && n.at + n.len > first) {
             let (a, b) = (n.at.max(first) - first, (n.at + n.len).min(first + 16) - 1 - first);
             let sounding = now.is_some_and(|s| n.at <= s && s < n.at + n.len);
-            p.rect_filled(cell(a, n.row).union(cell(b, n.row)).shrink(1.5), 4.0, if sounding { Color32::from_rgb(255, 220, 90) } else { colour });
+            let c = cell(a, n.row).union(cell(b, n.row)).shrink(1.5);
+            p.rect_filled(c, 4.0, if sounding { Color32::from_rgb(255, 220, 90) } else { colour });
+            // (played in, off its row: a sharp, a flat, or another octave)
+            if n.off != 0 { p.text(c.left_center() + egui::vec2(3.0, 0.0), egui::Align2::LEFT_CENTER, if n.off % 12 != 0 { if n.off > 0 { "#" } else { "b" } } else if n.off > 0 { "^" } else { "v" }, FontId::proportional(13.0), Color32::BLACK); }
         }
         if let Some(row) = hear {
             let note = pitch(row, line, &key, &chord, crate::band::LOW[part]);
-            self.band.preview(part, note);
+            let song = self.song();
+            self.band.sound(&song, part, note, 100);
         }
     }
 
@@ -873,10 +1253,12 @@ impl Chords {
     fn band_json(&self) -> serde_json::Value {
         use crate::band::Place;
         serde_json::json!({
-            "style": self.band_style, "people": self.band_people, "fills": self.band_fills, "smooth": self.band_smooth, "count_in": self.band_count_in, "delay": self.band_delay, "groove": self.groove, "euclid": self.euclid,
+            "style": self.band_style, "people": self.band_people, "fills": self.band_fills, "smooth": self.band_smooth, "count_in": self.band_count_in, "delay": self.band_delay, "groove": self.groove.iter().map(|r| r[..self.groove_bars as usize * 16].to_vec()).collect::<Vec<_>>(), "groove_bars": self.groove_bars, "kit": self.kit, "song": self.song_open,
+            "loud": (0..4).map(|i| self.band.volume(i)).collect::<Vec<_>>(), "effects": (0..4).map(|i| self.band.effect(i)).collect::<Vec<_>>(), "room": (0..4).map(|i| self.band.room(i)).collect::<Vec<_>>(), "folder": self.sounds_folder,
+            "steps": self.steps.iter().map(|s| serde_json::json!({ "root": s.chord.root, "tones": s.chord.tones, "beats": s.beats })).collect::<Vec<_>>(), "bpm": self.bpm, "key": [self.home.root as usize, self.home.mode], "inversion": self.inversion, "octave": self.octave, "bass_note": self.bass, "euclid": self.euclid,
             "bass_mine": self.bass_mine, "bass": self.bass_line.json(), "melody": self.melody_line.json(), "melody_sound": self.melody_sound,
-            "parts": self.band_parts.iter().map(|p| serde_json::json!({ "on": p.on, "channel": p.channel,
-                "place": match &p.place { Place::Computer => "computer", Place::Fm1 => "fm1", Place::Gear(_) => "gear" }, "gear": if let Place::Gear(n) = &p.place { n.as_str() } else { "" } })).collect::<Vec<_>>(),
+            "parts": self.band_parts.iter().map(|p| serde_json::json!({ "on": p.on, "channel": p.channel, "octave": p.octave, "program": p.program,
+                "place": match &p.place { Place::Computer => "computer", Place::Fm1 => "fm1", Place::Gear(_) => "gear", Place::Sample(_) => "sample" }, "gear": if let Place::Gear(n) | Place::Sample(n) = &p.place { n.as_str() } else { "" } })).collect::<Vec<_>>(),
         })
     }
     fn take_band(&mut self, v: &serde_json::Value) {
@@ -888,9 +1270,30 @@ impl Chords {
         if let Some(n) = v["fills"].as_u64() { self.band_fills = if matches!(n, 0 | 4 | 8) { n as u8 } else { 4 }; }
         if let Some(d) = v["delay"].as_i64() { self.band_delay = d.clamp(-150, 150); }
         for r in 0..6 {
-            for s in 0..16 { if let Some(x) = v["groove"][r][s].as_u64() { self.groove[r][s] = x.min(127) as u8; } }
+            // (a shorter one goes round)
+            if let Some(a) = v["groove"][r].as_array().filter(|a| !a.is_empty()) { for s in 0..64 { if let Some(x) = a[s % a.len().min(64)].as_u64() { self.groove[r][s] = x.min(127) as u8; } } }
             if let (Some(h), Some(t)) = (v["euclid"][r][0].as_u64(), v["euclid"][r][1].as_u64()) { self.euclid[r] = (h.min(16) as u8, t.min(15) as u8); }
         }
+        if v["groove"].is_array() { self.groove_bars = v["groove_bars"].as_u64().unwrap_or(1).clamp(1, 4) as u8; }
+        if v["kit"].is_array() { for (d, k) in self.kit.iter_mut().enumerate() { *k = v["kit"][d].as_str().filter(|p| !p.is_empty()).map(String::from); } }
+        if let Some(a) = v["steps"].as_array() {
+            self.steps = a.iter().take(256).filter_map(|s| {
+                let mut tones: Vec<u8> = s["tones"].as_array()?.iter().filter_map(|t| t.as_u64()).filter(|t| *t < 24).map(|t| t as u8).collect();
+                tones.truncate(8);
+                (!tones.is_empty()).then(|| Step { chord: Chord { root: (s["root"].as_u64().unwrap_or(0) % 12) as u8, tones }, beats: s["beats"].as_u64().unwrap_or(4).clamp(1, 16) as u32 })
+            }).collect();
+        }
+        for i in 0..4 {
+            if let Some(x) = v["loud"][i].as_i64() { self.band.set_volume(i, x); }
+            if let Some(x) = v["effects"][i].as_i64() { self.band.set_effect(i, x); }
+            if let Some(x) = v["room"][i].as_i64() { self.band.set_room(i, x); }
+        }
+        if let Some(f) = v["folder"].as_str() { self.sounds_folder = Some(f.into()); }
+        if let Some(b) = v["bpm"].as_u64() { self.bpm = b.clamp(40, 220) as u32; }
+        if let (Some(r), Some(m)) = (v["key"][0].as_u64(), v["key"][1].as_u64()) { self.home = Key { root: (r % 12) as u8, mode: (m as usize).min(MODES.len() - 1) }; }
+        if let Some(i) = v["inversion"].as_u64() { self.inversion = i.min(3) as usize; }
+        if let Some(o) = v["octave"].as_i64() { self.octave = o.clamp(-2, 2) as i8; }
+        if let Some(b) = v["bass_note"].as_bool() { self.bass = b; }
         if let Some(b) = v["bass_mine"].as_bool() { self.bass_mine = b; }
         self.bass_line = crate::line::Line::read(&v["bass"], self.bass_line.clone());
         self.melody_line = crate::line::Line::read(&v["melody"], self.melody_line.clone());
@@ -899,13 +1302,22 @@ impl Chords {
             let q = &v["parts"][i];
             if let Some(b) = q["on"].as_bool() { p.on = b; }
             if let Some(c) = q["channel"].as_u64() { p.channel = c.min(16) as u8; }
-            match (q["place"].as_str(), q["gear"].as_str()) { (Some("computer"), _) => p.place = Place::Computer, (Some("fm1"), _) => p.place = Place::Fm1, (Some("gear"), Some(n)) if !n.is_empty() => p.place = Place::Gear(n.into()), _ => {} }
+            if let Some(o) = q["octave"].as_i64() { p.octave = o.clamp(-3, 3) as i8; }
+            if !q["program"].is_null() || q["on"].is_boolean() { p.program = q["program"].as_u64().map(|n| n.min(127) as u8); }
+            match (q["place"].as_str(), q["gear"].as_str()) { (Some("computer"), _) => p.place = Place::Computer, (Some("fm1"), _) => p.place = Place::Fm1, (Some("gear"), Some(n)) if !n.is_empty() => p.place = Place::Gear(n.into()), (Some("sample"), Some(n)) if !n.is_empty() => p.place = Place::Sample(n.into()), _ => {} }
         }
     }
     fn band_path() -> Option<std::path::PathBuf> { Some(dirs::config_dir()?.join(crate::SETTINGS_DIR).join("band.json")) }
     fn read_band(&mut self) {
         if self.band_kept.is_some() || cfg!(test) { return; }
-        if let Some(v) = Self::band_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()) { self.take_band(&v); }
+        if let Some(v) = Self::band_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|s| serde_json::from_str(&s).ok()) {
+            self.take_band(&v);
+            self.view = self.home;
+            // the song that was open, and how it was saved
+            if let Some(n) = v["song"].as_str().filter(|n| !n.is_empty()) {
+                if let Some(s) = songs_dir().and_then(|d| std::fs::read_to_string(d.join(format!("{n}.json"))).ok()) { self.song_name = n.into(); self.song_open = n.into(); self.song_saved = s; }
+            }
+        }
         self.band_kept = Some(self.band_json().to_string());
     }
     pub fn keep_band(&mut self, now: bool) {
@@ -975,20 +1387,66 @@ mod tests {
             frame(c, vec![]);
         };
         go(&mut c, at(4.0, 2.0), at(4.0, 2.0));
-        assert_eq!(c.bass_line.notes, [Note { at: 4, len: 1, row: 2 }]);
+        assert_eq!(c.bass_line.notes, [Note::new(4, 1, 2)]);
         go(&mut c, at(0.0, 0.0), at(9.0, 0.0));                                // held, up to the next note
-        assert_eq!(c.bass_line.notes, [Note { at: 0, len: 4, row: 0 }, Note { at: 4, len: 1, row: 2 }]);
+        assert_eq!(c.bass_line.notes, [Note::new(0, 4, 0), Note::new(4, 1, 2)]);
         go(&mut c, at(4.0, 2.0), at(7.0, 5.0));                                // an old note made longer
-        assert_eq!(c.bass_line.notes[1], Note { at: 4, len: 4, row: 2 });
+        assert_eq!(c.bass_line.notes[1], Note::new(4, 4, 2));
         go(&mut c, at(6.0, 2.0), at(6.0, 2.0));                                // clicked: off
-        assert_eq!(c.bass_line.notes, [Note { at: 0, len: 4, row: 0 }]);
+        assert_eq!(c.bass_line.notes, [Note::new(0, 4, 0)]);
         assert!(c.melody_line.notes.is_empty());
         // kept, and read again the same
         let v: serde_json::Value = serde_json::from_str(&c.band_json().to_string()).unwrap();
-        c.band_parts[1] = crate::band::Part { on: false, place: crate::band::Place::Gear("Volca".into()), channel: 7 };
+        c.band_parts[1] = crate::band::Part { on: false, place: crate::band::Place::Gear("Volca".into()), channel: 7, octave: 1, program: Some(40) };
         let v2 = c.band_json(); let mut d = Chords::default(); d.take_band(&v2);
         assert_eq!(d.band_json(), v2); assert_ne!(v, v2);
         d.take_band(&serde_json::json!({ "parts": 3, "style": 99, "groove": [[9999]], "bass": { "notes": [[200, 200, 200], "x"] } }));
+    }
+    #[test]
+    fn played_in_and_kept() {
+        use crate::band::{Place, BASS, DRUMS, MELODY};
+        use crate::keys::Tap;
+        let mut c = Chords::default();
+        for p in &mut c.band_parts { p.place = Place::Fm1; }        // (no FM-1: nothing sounds)
+        let t0 = Instant::now();
+        let len = Duration::from_millis(100);
+        let key = |on, note, ms: u64| Tap { at: t0 + Duration::from_millis(ms), fm1: false, on, channel: 0, note, vel: 88 };
+        let take = |c: &mut Chords, part| { c.take = Some(Take { part, held: None, got: 0, kb: None }); };
+        // drums on the last step of four bars, by the white keys; black keys do nothing
+        c.groove = [[0; 64]; 6]; c.groove_bars = 4; c.band_style = 8;
+        take(&mut c, DRUMS);
+        c.tap(key(true, 62, 0), 63, len); c.tap(key(true, 61, 0), 5, len); c.tap(key(true, 60, 0), 64, len);
+        assert_eq!((c.groove[1][63], c.groove[0][0]), (88, 88)); assert_eq!(c.groove.iter().flatten().filter(|v| **v > 0).count(), 2);
+        // a melody: lengths as held, a note ends where the next starts, a black key stays one
+        c.take = None; c.melody_line.bars = 2; take(&mut c, MELODY);
+        c.tap(key(true, 64, 0), 32, len); c.tap(key(false, 64, 410), 36, len);
+        c.tap(key(true, 66, 800), 40, len); c.tap(key(true, 67, 1000), 42, len); c.tap(key(false, 66, 1100), 43, len); c.tap(key(false, 67, 1300), 45, len);
+        let m: Vec<(u8, u8)> = c.melody_line.notes.iter().map(|n| (n.at, n.len)).collect();
+        assert_eq!(m, [(0, 4), (8, 2), (10, 3)]);
+        let low = crate::band::LOW[MELODY];
+        let heard: Vec<i32> = c.melody_line.notes.iter().map(|n| crate::line::pitch(n.row, &c.melody_line, &c.home, &c.home.stacked(0, 3), low) as i32 + n.off as i32).collect();
+        assert_eq!(heard, [64, 66, 67]);
+        // what the FM-1 sends back isn't played twice
+        c.tap(Tap { fm1: true, ..key(true, 67, 1010) }, 42, len); assert_eq!(c.melody_line.notes.len(), 3);
+        // a bass played high comes down
+        c.take = None; c.bass_line.follow = false; take(&mut c, BASS);
+        c.tap(key(true, 72, 0), 0, len); c.tap(key(false, 72, 90), 1, len);
+        let n = c.bass_line.notes[0];
+        assert_eq!(crate::line::pitch(n.row, &c.bass_line, &c.home, &c.home.stacked(0, 3), crate::band::LOW[BASS]) as i32 + n.off as i32, 48);
+        c.take = None; c.before = None;
+
+        // the song kept, opened again the same, never over another unasked
+        let dir = songs_dir().unwrap(); let _ = std::fs::remove_dir_all(&dir);
+        c.steps = vec![Step { chord: c.home.stacked(3, 4), beats: 2 }]; c.bpm = 133; c.kit[2] = Some("/x/clap.wav".into()); c.band_parts[BASS].place = Place::Sample("/x/bass.wav".into());
+        assert!(c.changed()); c.song_name = " My/song ".into(); assert!(c.save_song(false)); assert!(!c.changed()); assert_eq!(c.song_open, "My-song");
+        let want = c.song_json();
+        c.band_delay = 70;
+        c.new_song(); assert!(c.steps.is_empty() && c.kit[2].is_none() && !c.changed()); assert_eq!(c.band_delay, 70);
+        c.bpm = 77; c.song_name = "My-song".into(); assert!(!c.save_song(false)); assert!(c.song_ask == Some(Ask::Replace));
+        c.open_song("My-song"); assert_eq!(c.song_json(), want); assert_eq!(c.bpm, 133); assert_eq!(c.groove[1][63], 88);
+        assert_eq!(song_list(), ["My-song"]); c.delete_song(); assert!(song_list().is_empty()); assert_eq!(std::fs::read_dir(dir.join("Deleted")).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(song_file("../.."), Some("-..".into())); assert_eq!(song_file(" .. "), None);
     }
     #[test]
     fn c_major_triads() {

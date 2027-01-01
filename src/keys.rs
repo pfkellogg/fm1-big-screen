@@ -366,6 +366,11 @@ pub const SCREEN_KEYS: &str = "Keyboard on the screen";
 /// A keyboard let go counts as playing this long (staccato, a change of chord), then only the others do.
 const LINGER: std::time::Duration = std::time::Duration::from_millis(1200);
 
+/// A key played, with its time: for the band's recording (chords.rs), while TAP is on (Some).
+#[derive(Clone, Copy, Debug)]
+pub struct Tap { pub at: std::time::Instant, pub fm1: bool, pub on: bool, pub channel: u8, pub note: u8, pub vel: u8 }
+pub static TAP: Mutex<Option<Vec<Tap>>> = Mutex::new(None);
+
 /// Notes played on `port`: the spyglass's first line follows them. True: a key went down or up.
 pub fn hand(port: &str, bytes: &[u8]) -> bool {
     let mut hands = HANDS.lock().unwrap();
@@ -379,6 +384,12 @@ pub fn hand(port: &str, bytes: &[u8]) -> bool {
     let moved = before != (h.played.note_ons, h.played.down);
     if moved {
         h.at = std::time::Instant::now();
+        if let Some(tap) = TAP.lock().unwrap().as_mut() {
+            for n in 0..128u8 {
+                let (was, now) = (before.1[n as usize], h.played.down[n as usize]);
+                if was != now && tap.len() < 4096 { tap.push(Tap { at: h.at, fm1: port == FM1_KEYS, on: now, channel: h.parser.status & 15, note: n, vel: h.played.last_velocity.max(1) }); }
+            }
+        }
     }
     moved
 }
