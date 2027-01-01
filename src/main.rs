@@ -3056,7 +3056,8 @@ impl App {
         self.guitar_textures(ctx);
         if self.chords.guitars.is_empty() { self.chords.guitars = self.guitar_tex.clone(); }
         let main = ctx.input(|i| i.viewport().outer_rect);
-        let (w, h) = (1060.0, 860.0);
+        // FM1_BAND_SIZE=1600x900: that size (filming)
+        let (w, h) = std::env::var("FM1_BAND_SIZE").ok().and_then(|v| { let (w, h) = v.split_once('x')?; Some((w.parse().ok()?, h.parse().ok()?)) }).unwrap_or((1060.0f32, 860.0f32));
         let mut builder = egui::ViewportBuilder::default().with_title("Bandleader").with_icon(app_icon()).with_inner_size([w, h]).with_min_inner_size([860.0, 560.0]);
         if let Some(r) = main {
             let x = if r.max.x + 8.0 + w <= 1920.0 { r.max.x + 8.0 } else if r.min.x - 8.0 - w >= 0.0 { r.min.x - 8.0 - w } else { 1920.0 - w - 8.0 };
@@ -4958,14 +4959,6 @@ impl App {
                 if whistling {
                     ctx.request_repaint_after(Duration::from_millis(250));
                 }
-                if Self::toggle(ui, self.sampler_open, tr("Sampler"))
-                    .on_hover_text(tr("Sampler: 16 pads of sounds beside the FM-1, in a window of its own. One-shot, Loop, Slice and Keys; 16 steps, 4 patterns; a mixer, echo and room. Record the FM-1, or Auto-sample it note by note and play it up and down your keyboard. It plays on this computer's sound."))
-                    .clicked() {
-                    self.sampler_open = !self.sampler_open;
-                    if !self.sampler_open {
-                        self.sampler_ui.close();
-                    }
-                }
                 if Self::toggle(ui, self.voice.is_some(), tr("Sweeten Voice"))
                     .on_hover_text(tr("Sweeten Voice: your microphone cleaned and polished, out of this computer's sound. Removes hiss and rumble, evens loud and soft, tames sharp S sounds and harsh ringing, adds warmth and air. Use headphones. Key: W"))
                     .clicked() {
@@ -6537,11 +6530,19 @@ impl eframe::App for App {
             egui::TopBottomPanel::bottom("settings_fold").exact_height(60.0).show_separator_line(false)
                 .frame(egui::Frame::new().fill(LID_BG).inner_margin(egui::Margin { left: 24, right: 24, top: 8, bottom: 14 }))
                 .show(ctx, |ui| {
-                    // Settings in the middle, Mute FM-1 beside it (always in plain view)
+                    // Settings in the middle, the Sampler and Mute FM-1 beside it (always in plain view)
                     let at = Rect::from_center_size(egui::pos2(ui.max_rect().center().x, ui.max_rect().top() + 17.0), egui::vec2(200.0, 34.0));
                     let label = if self.settings_open { tr("Hide settings") } else { tr("Settings") };
                     if ui.put(at, egui::Button::new(egui::RichText::new(label).size(18.0))).clicked() {
                         self.settings_open = !self.settings_open;
+                    }
+                    // the Sampler on the other side, lit while it's open
+                    let b = egui::Button::new(egui::RichText::new(tr("Sampler")).size(18.0)).selected(self.sampler_open);
+                    if ui.put(at.translate(egui::vec2(-216.0, 0.0)), b)
+                        .on_hover_text(tr("Sampler: 16 pads of sounds beside the FM-1, in a window of its own. One-shot, Loop, Slice and Keys; 16 steps, 4 patterns; a mixer, echo and room. Record the FM-1, or Auto-sample it note by note and play it up and down your keyboard. It plays on this computer's sound."))
+                        .clicked() {
+                        self.sampler_open = !self.sampler_open;
+                        if !self.sampler_open { self.sampler_ui.close(); }
                     }
                     if self.link.is_some() {
                         self.mute_button(ui, at.translate(egui::vec2(216.0, 0.0)));
