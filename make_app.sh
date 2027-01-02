@@ -21,6 +21,11 @@ cp icon/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"   # (tools/make_icon
 [ "$LITE" = 1 ] || cp -R assets/mellotron "$APP/Contents/Resources/mellotron"   # the Mellotron's strips (src/mellotron.rs)
 lipo -create -output "$APP/Contents/MacOS/fm1-mirror" \
     target/aarch64-apple-darwin/release/fm1-mirror target/x86_64-apple-darwin/release/fm1-mirror
+# The Intel half runs from macOS 10.15 (Catalina) on. Built with a newer SDK (Xcode 26+) it asks for Apple's Swift libraries
+# by @rpath, and doesn't start: never release that (on GitHub the build stops here).
+if otool -arch x86_64 -L "$APP/Contents/MacOS/fm1-mirror" | grep -q "@rpath"; then
+    echo "The Intel half needs an @rpath library: it would not start"; [ -z "$CI" ] || exit 1
+fi
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -34,7 +39,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleVersion</key><string>$VER</string>
   <key>CFBundleShortVersionString</key><string>$VER</string>
-  <key>LSMinimumSystemVersion</key><string>11.0</string>
+  <key>LSMinimumSystemVersion</key><string>10.15</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSMicrophoneUsageDescription</key><string>The spyglass shows the waveform of the FM-1's own sound, which arrives over its USB cable as an audio input. FM-1 Big Screen listens only to the FM-1, and to your microphone only while you turn on Sweeten Voice.</string>
 </dict>
