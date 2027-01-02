@@ -60,6 +60,11 @@ Linux and Android, and iPhone and iPad are coming.
 
 > **SHRUB is no longer supported (December 30, 2026).** SHRUB is a wonderful synth, but it is not built to share its screen in an optimized way, so its picture arrives slowly. It may still show in this app, but it will not be fixed or improved here any more. For SHRUB, please use Steve Duda's own [online editor](https://shrub.audio/editor/), or his [plug-in](https://shrub.audio/plugin/) in your favorite DAW. The older notes about SHRUB on this page are kept as history.
 
+### New in 1.4.34: SPLFM-MINI1, and older Macs
+
+- **SPLFM-MINI1** ([splntrAVdesigns/splfm-mini1](https://github.com/splntrAVdesigns/splfm-mini1)), a new synth firmware for the FM-1, by SPLNTR: the app now finds the FM-1 when it runs it. Big Screen is already inside that firmware.
+- **Macs with macOS 10.15 (Catalina)**: the app is now made to open there too. It is not tried on a real Catalina Mac yet: please tell us if it opens. The first time, right-click the app and choose **Open**.
+
 ### New in 1.4.33: Bandleader, sounds into FM-1 slots, and Master sync
 
 Watch it and hear it (5 minutes): [English](https://youtu.be/ccCb-p3IYkI), [español](https://youtu.be/WSZjbCKFC6w), [Deutsch](https://youtu.be/V8w0VJbA5W0), [français](https://youtu.be/1lWJNWuJVgY).
